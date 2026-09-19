@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { getDb } from "@/db";
-import { authSessions, staffAccounts } from "@/db/schema";
+import { staffAccounts } from "@/db/schema";
 import { APP_CONFIG } from "@/config/app.config";
-import { clientIp, createSession, deviceFromUA, tokenCookie, writeAudit } from "@/server/auth";
+import { clientIp, createSession, deviceFromUA, readCookie, tokenCookie, writeAudit } from "@/server/auth";
+import { verifyOAuthState } from "@/server/oauth-state";
 
 export const dynamic = "force-dynamic";
 
@@ -16,23 +17,41 @@ interface DiscordUser {
 }
 
 /**
- * GET /api/auth/discord/callback — exchanges the OAuth code, matches the Discord account to a
- * staff account, enforces account status, and issues a signed access token.
+ * GET /api/auth/discord/callback — exchanges the OAuth code, matches the Discord account
+ * to a staff account, enforces account status, and issues a signed access token.
+ *
+ * Phase 2 state validation: the `state` parameter must be present, match the HttpOnly
+ * cookie issued at flow start, verify its HMAC signature, and be unexpired — anything
+ * else is rejected before any Discord exchange happens. The post-login destination comes
+ * from the signed state payload and is re-validated, preventing open redirects.
  */
 export async function GET(request: Request) {
   const url = new URL(request.url);
-  const code = url.searchParams.get("code");
-  const state = url.searchParams.get("state");
   const origin = url.origin;
-  const fail = (message: string, status = 400) => NextResponse.redirect(`${origin}/login?error=${encodeURIComponent(message)}&status=${status}`);
+  const stateCookieName = APP_CONFIG.auth.oauthStateCookieName;
+  const clearStateCookie = `${stateCookieName}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`;
+  /** Every terminal response consumes the one-time state cookie. */
+  const done = (res: NextResponse): NextResponse => {
+    res.headers.append("Set-Cookie", clearStateCookie);
+    return res;
+  };
+  const fail = (message: string) => done(NextResponse.redirect(`${origin}/login?error=${encodeURIComponent(message)}`));
 
   if (APP_CONFIG.environment !== "production") return fail("Discord sign-in is unavailable in this environment.");
   const clientId = process.env.DISCORD_CLIENT_ID;
   const clientSecret = process.env.DISCORD_CLIENT_SECRET;
-  if (!code || !clientId || !clientSecret) return fail("Discord sign-in is not configured on this deployment.");
+  if (!clientId || !clientSecret) return fail("Discord sign-in is not configured on this deployment.");
 
-  const cookieState = request.headers.get("cookie")?.split(";").map((c) => c.trim()).find((c) => c.startsWith("ph_oauth_state="))?.split("=")[1];
-  if (state && cookieState && state !== cookieState) return fail("Sign-in state mismatch. Please try again.");
+  // --- State validation (before any external call) ---
+  const code = url.searchParams.get("code");
+  const stateParam = url.searchParams.get("state");
+  const cookieState = readCookie(request.headers.get("cookie"), stateCookieName);
+  const stateCheck = verifyOAuthState(stateParam, cookieState);
+  if (!stateCheck.ok) {
+    await writeAudit({ actorId: null, actorName: "discord-oauth", action: "auth.login_failed", severity: "warning", summary: `OAuth state rejected (${stateCheck.code})`, detail: stateCheck.message, ip: clientIp(request) });
+    return fail(stateCheck.message);
+  }
+  if (!code) return fail("Discord did not return an authorization code. Please try again.");
 
   let token: string;
   try {
@@ -66,15 +85,13 @@ export async function GET(request: Request) {
   }
   if (account.status !== "active") {
     await writeAudit({ actorId: account.id, actorName: account.displayName, action: "auth.login_failed", severity: account.status === "terminated" ? "critical" : "warning", summary: `Discord sign-in blocked — account ${account.status}`, detail: account.statusReason, ip });
-    return fail(account.status === "terminated" ? "Your staff account has been terminated." : "Your account has been temporarily disabled. Ask administration in Discord for details.", 403);
+    return fail(account.status === "terminated" ? "Your staff account has been terminated." : "Your account has been temporarily disabled. Ask administration in Discord for details.");
   }
 
-  await getDb().delete(authSessions).where(eq(authSessions.userId, account.id));
   const session = await createSession(account, { device, location: "Discord OAuth", ip });
   await writeAudit({ actorId: account.id, actorName: account.displayName, action: "auth.login", severity: "info", summary: "Signed in with Discord", detail: `Token v${account.tokenVersion} · session ${session.sessionId}`, targetType: "session", targetId: session.sessionId, ip });
 
-  const response = NextResponse.redirect(`${origin}/dashboard`);
-  response.headers.append("Set-Cookie", tokenCookie(session.token));
-  response.headers.append("Set-Cookie", "ph_oauth_state=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax");
-  return response;
+  const response = NextResponse.redirect(`${origin}${stateCheck.next}`);
+  response.headers.append("Set-Cookie", tokenCookie(session.token, { remember: true }));
+  return done(response);
 }

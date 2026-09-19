@@ -1,8 +1,10 @@
-# Deployment and build setup — Phase 1
+# Deployment and build setup — Phase 1 + Phase 2
 
-This document covers deterministic builds and Vercel configuration. It does **not**
-claim that the staff portal is ready for real staff data: authentication/security
-hardening and production business-data persistence remain later phases.
+This document covers deterministic builds and Vercel configuration. Phase 1
+established deterministic builds; Phase 2 added the authentication/security
+foundations (see the Phase 2 section below). It does **not** claim that the staff
+portal is ready for real staff data: production business-data persistence remains a
+later phase.
 
 ## Supported toolchain
 
@@ -48,8 +50,8 @@ expect runtime environment changes to convert those client assets to production.
 | `NEXT_PUBLIC_API_BASE_URL` | Public, build-time; optional | Default `/api`. Same-origin endpoints are the supported deployment arrangement. Do not point a user's browser at a sandbox/developer localhost. |
 | `NEXT_PUBLIC_TOKEN_TTL_MINUTES` | Public, build-time policy setting; optional | Default `60`; existing application behavior is unchanged. |
 | `NEXT_PUBLIC_SESSION_TTL_HOURS` | Public, build-time policy setting; optional | Default `12`; existing absolute-session behavior is unchanged. |
-| `NEXT_PUBLIC_IDLE_TIMEOUT_MINUTES` | Public, build-time configuration; optional | Default `45`. **Not currently enforced as a server idle timeout.** Setting it does not implement that policy. |
-| `PH_TOKEN_COOKIE` | Non-public middleware configuration; optional | Keep `ph_token`. Middleware reads this variable, but the auth implementation still uses a fixed name. Customization is not supported until a later auth fix. |
+| `NEXT_PUBLIC_IDLE_TIMEOUT_MINUTES` | Public, build-time policy setting; optional | Default `45`. **Enforced server-side since Phase 2**: a session unused for longer than this window must re-authenticate, even inside its absolute lifetime. Empty/invalid values fall back to the default. |
+| `PH_TOKEN_COOKIE` | Non-public cookie configuration; optional | Default `ph_token`. Since Phase 2 the middleware and the server auth code read the same resolved name (`APP_CONFIG.auth.cookieName`), so the Phase 1 mismatch is resolved. Renaming it signs everyone out; keep the default. |
 | `NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME` | Public, build-time; optional upload adapter setting | Set with the upload preset if using the existing Cloudinary path. |
 | `NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET` | Public, build-time; optional upload adapter setting | Use a tightly restricted unsigned preset; never expose a Cloudinary API secret. Without these settings the existing data-URL fallback remains, which is not durable production media persistence. |
 | `SEED_PASSWORD` | Manual **disposable demo** provisioning only | Not a build/runtime requirement. The existing seed script is not safe production provisioning and must not run automatically or against production. |
@@ -234,6 +236,138 @@ to make the build pass. Real runtime DB/auth validation is a separate gate.
 - npm's ESLint and esbuild-kit deprecation notices remain. They are not install or
   production compilation failures in validation.
 
+## Phase 2 — authentication and security foundations
+
+Phase 2 fixed two production bugs discovered after the Phase 1 deployment and laid
+down the server-authoritative authentication base. Nothing in this phase converts the
+app to a client-only SPA: the App Router, the persistent `(portal)` layout, protected
+routes, public routes, deep links, and browser history behavior are unchanged.
+
+### Production bug fixes
+
+**1. Initial authentication flicker ("Validating your token").** The persisted portal
+layout used to render a client-side loading state while `AuthProvider` re-validated the
+session over the network after hydration — even for perfectly valid sessions. The
+`(portal)` layout now resolves the session **server-side at request time**
+(signature, expiry, token version, session row, idle window, account status):
+
+- invalid session → server redirect to `/login?next=<path+search>` (the middleware
+  forwards the original path and query via `x-ph-path`, so deep links survive);
+- valid session → the client auth state is bootstrapped synchronously from the
+  verified snapshot, so the first paint is the real dashboard shell — no flash.
+
+Public routes (`/`, `/login`) no longer initialize protected-session state. In
+production `/login` checks the cookie server-side and redirects already-signed-in
+visitors before rendering; otherwise it renders the form with no session fetch.
+Demo/beta keeps its existing client-side mock validation and loading states.
+No protected content is exposed before authentication: the server verifies first.
+
+**2. Successful-login redirect loop.** Multiple real session defects combined to send
+users back to `/login` after a successful sign-in; all are fixed:
+
+- **Cookie name inconsistency** — middleware read `PH_TOKEN_COOKIE` while auth code
+  used a hardcoded `ph_token`. Both now read the single resolved name from
+  `APP_CONFIG.auth.cookieName`.
+- **Tokens expired at birth** — `Number(envVar ?? default)` treated an empty Vercel
+  value as `0`, issuing already-expired tokens. Policy numbers now fall back to
+  defaults for empty/invalid/non-positive values (`parsePolicyNumber`).
+- **No real renewal** — production `extendSession` fell back to the mock service and
+  only touched localStorage. Renewal is now server-side (below).
+- **Client-held session state** — the client no longer caches tokens/session blobs in
+  localStorage; the HttpOnly cookie is the only credential and all state comes from
+  API responses. Stale Phase 1 storage entries are cleaned up on load.
+
+### Session lifecycle (production)
+
+- **Access token**: signed HMAC-SHA256, TTL `NEXT_PUBLIC_TOKEN_TTL_MINUTES` (60m).
+- **Session row** (`auth_sessions`): absolute lifetime `NEXT_PUBLIC_SESSION_TTL_HOURS`
+  (12h); revocation via `revoked_at`; token-version binding.
+- **Idle timeout**: enforced server-side — `NEXT_PUBLIC_IDLE_TIMEOUT_MINUTES` (45m)
+  without activity requires re-authentication.
+- **Renewal**: `GET /api/auth/session` and the protected layout transparently reissue
+  the token when it lapsed but the session row is still valid (not revoked, inside
+  absolute + idle lifetime, account active, token version current). Explicit renewal:
+  `POST /api/auth/session/renew` ("Stay signed in"). Renewal can never extend a
+  session past its absolute expiry or revive a revoked one.
+- **Remember me**: checked → persistent cookie bounded by the session lifetime;
+  unchecked → browser-session cookie. The server session row is authoritative either
+  way.
+- **Concurrent sessions**: sign-in no longer wipes existing sessions; each session is
+  individually revocable from Settings (`/api/auth/sessions`).
+- **Logout** revokes the session row and clears auth + impersonation cookies.
+
+### Discord OAuth hardening
+
+`state` is an HMAC-signed, expiring payload stored in an HttpOnly cookie at flow
+start. The callback rejects, before any Discord exchange: missing state, missing
+cookie, unverifiable/invalid state, expired state, and mismatched state. The
+post-login destination is carried inside the signed state and validated again with
+`safeReturnPath` (single leading slash, no `//`, no backslash, no control chars, no
+authority smuggling) — the flow cannot be used as an open redirect. One-time state
+cookies are cleared on every terminal path.
+
+### Account/session security enforcement (server-side)
+
+- Account status (active/disabled/terminated) blocks sign-in **and** session
+  resolution; reasons are surfaced on the blocked screen.
+- `mustChangePassword` (first-login) blocks the dashboard behind a password-change
+  gate, and the server independently rejects every authenticated mutation except the
+  password change itself until the flag clears.
+- Session revocation, token-version rotation, and account status changes are
+  admin/owner-only with a **rank ceiling**: the actor's rank is read from the
+  DB-backed session, the target is loaded from the database, and admins cannot act at
+  or above their own rank (`canManageRole`). Client-provided roles/permissions/target
+  ids are never trusted.
+- **Rate limiting** on `POST /api/auth/login` (5 attempts per identifier per 10
+  minutes; 30 per IP per 10 minutes) and `POST /api/auth/password`. Caveat: the
+  limiter is in-memory **per serverless instance** — it blunts bursts against a given
+  instance but is not a shared-store limiter. A future phase can swap the store.
+
+### Read-only impersonation
+
+Impersonation is now server-side: `POST /api/auth/impersonation` validates the
+actor's rank-based `view:impersonation` permission (role defaults only — client
+overrides are ignored), requires the target to exist, be active, and be strictly
+below the actor's rank (no escalation), then sets a signed HttpOnly marker cookie
+bound to the actor. Every authenticated mutation endpoint (password change, session
+revocation, account administration, impersonation start) rejects requests made while
+impersonating — UI hiding is not the control. Ending impersonation
+(`DELETE /api/auth/impersonation`) and all impersonation activity is written to the
+real audit log.
+
+### Database & configuration
+
+- **No schema changes and no migrations** were required: Phase 1's tables already
+  support sessions, revocation, token versions, account status, and audit.
+- No new environment variables were added. `PH_TOKEN_COOKIE` is now consistent (see
+  above); keep its default.
+- Production authentication never falls back to the mock layer. Missing
+  `DATABASE_URL`/`AUTH_SECRET` still fails closed at first use.
+- Nothing seeds, migrates, or mutates the production database during builds or
+  deploys; `scripts/seed.mjs` remains manual, disposable-demo tooling.
+
+### Phase 2 verification
+
+- `npm ci`, typecheck, lint (baseline 55 errors / 17 warnings — unchanged pre-existing
+  debt), production + demo builds, and the test suites all pass.
+- `tests/auth-security.test.mjs` (17 tests) covers: cookie-name consistency between
+  middleware and server auth, policy-number fallbacks, token sign/verify/tamper/expiry,
+  session resolution (revocation, token version, account status, absolute expiry),
+  idle-timeout enforcement, renewal of expired-but-valid sessions only, remember-me
+  cookie semantics, impersonation marker signing/binding, OAuth state
+  missing/invalid/expired/mismatch rejection, open-redirect path validation,
+  rate-limit windows, and the administrative rank ceiling. Unit doubles never connect
+  to a database.
+- HTTP-level runtime probes against `next start` confirmed: unauthenticated `/` →
+  `/dashboard` → `/login?next=…` redirects with query-preserving deep links; invalid
+  cookies are rejected by the layout (no protected HTML served); unauthenticated
+  session API returns 401; login fails closed without a DB; login rate limiting
+  returns 429 after the budget; unconfigured Discord returns 503; forged/missing/
+  mismatched OAuth state redirects back to `/login` with an error.
+- Full database-backed flows (real sign-in, renewal, revocation, administration)
+  require the Vercel preview with the configured PostgreSQL — this sandbox has no
+  database, matching the Phase 1 validation limitation.
+
 ## Original failed deployment: still unverified
 
 - Deployment: `dpl_9t97jKq5WJqBKeQwbJTg1eDCLn1b`.
@@ -257,12 +391,14 @@ Real deployment still needs the correct environment scopes, a reachable intended
 DB with approved schema setup, and matching Discord callbacks. No database was
 created, connected, migrated, seeded, or modified during this phase.
 
-The following remain for Phase 2 and later: real session renewal and consistent
-login metadata; strict OAuth state and return-path handling; administrative target
-rank checks; forced-password-change enforcement; server-enforced read-only
-impersonation; account/permission backend integration; session/remember/idle and
-rate-limiting policies; production business-data persistence and uploads; and the
-previously documented history/sorting/date/evaluation/team/notification/application
-workflow gaps. Production mode still uses mock business services in many places.
+Phase 2 delivered: real session renewal and consistent login metadata; strict OAuth
+state and return-path handling; administrative target rank checks;
+forced-password-change enforcement; server-enforced read-only impersonation;
+production account/session administration APIs; idle/remember/rate-limiting policies.
+The following remain for Phase 3 and later: account/permission backend integration
+(staff directory, permission overrides), production business-data persistence and
+uploads; and the previously documented history/sorting/date/evaluation/team/
+notification/application workflow gaps. Production mode still uses mock business
+services in many places.
 
 Do not interpret a deterministic build as approval to expose real staff data.

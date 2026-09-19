@@ -1,26 +1,14 @@
 import "server-only";
-import { createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
+import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { auditLogs, authSessions, staffAccounts } from "@/db/schema";
 import { APP_CONFIG } from "@/config/app.config";
 import type { AuthTokenClaims, LoginErrorCode, Role } from "@/lib/types";
+import { getSecret, signPayload, signToken, verifyPayload, verifyToken, type TokenCheck } from "./token";
 
-/* ------------------------------------------------------------------ */
-/*  Secrets                                                            */
-/* ------------------------------------------------------------------ */
-/**
- * In production AUTH_SECRET must be provided (Vercel env var). It is never exposed to the
- * client bundle — this module is server-only.
- */
-export function getSecret(): string {
-  const secret = process.env.AUTH_SECRET;
-  if (secret && secret.length >= 32) return secret;
-  if (APP_CONFIG.environment === "production") {
-    throw new Error("AUTH_SECRET (min 32 chars) must be set in production.");
-  }
-  return "pridehaven-development-secret-do-not-use-in-production";
-}
+export { getSecret, signToken, verifyToken };
+export type { TokenCheck };
 
 /* ------------------------------------------------------------------ */
 /*  Password hashing (scrypt)                                          */
@@ -41,65 +29,77 @@ export function verifyPassword(password: string, stored: string | null): boolean
 }
 
 /* ------------------------------------------------------------------ */
-/*  Signed access tokens (HMAC-SHA256, compact JSON payload)           */
-/* ------------------------------------------------------------------ */
-const b64u = (input: Buffer | string) => Buffer.from(input).toString("base64url");
-const unb64u = (input: string) => Buffer.from(input, "base64url").toString("utf8");
-
-export function signToken(claims: Omit<AuthTokenClaims, "iat" | "exp" | "iss">, ttlMinutes = APP_CONFIG.auth.accessTokenTtlMinutes): string {
-  const now = Math.floor(Date.now() / 1000);
-  const payload: AuthTokenClaims = { ...claims, iat: now, exp: now + ttlMinutes * 60, iss: APP_CONFIG.auth.issuer };
-  const body = b64u(JSON.stringify(payload));
-  const sig = createHmac("sha256", getSecret()).update(body).digest("base64url");
-  return `${body}.${sig}`;
-}
-
-export interface TokenCheck {
-  ok: boolean;
-  claims?: AuthTokenClaims;
-  code?: LoginErrorCode;
-}
-
-export function verifyToken(token: string | undefined | null): TokenCheck {
-  if (!token || !token.includes(".")) return { ok: false, code: "invalid_credentials" };
-  const [body, sig] = token.split(".");
-  if (!body || !sig) return { ok: false, code: "invalid_credentials" };
-  const expected = createHmac("sha256", getSecret()).update(body).digest("base64url");
-  const a = Buffer.from(sig);
-  const b = Buffer.from(expected);
-  if (a.length !== b.length || !timingSafeEqual(a, b)) return { ok: false, code: "invalid_credentials" };
-  let claims: AuthTokenClaims;
-  try {
-    claims = JSON.parse(unb64u(body)) as AuthTokenClaims;
-  } catch {
-    return { ok: false, code: "invalid_credentials" };
-  }
-  if (claims.iss !== APP_CONFIG.auth.issuer) return { ok: false, code: "invalid_credentials" };
-  if (claims.exp * 1000 < Date.now()) return { ok: false, code: "token_expired", claims };
-  return { ok: true, claims };
-}
-
-/* ------------------------------------------------------------------ */
 /*  Cookies                                                            */
 /* ------------------------------------------------------------------ */
-export function tokenCookie(value: string | null, maxAgeSeconds?: number): string {
+
+export interface TokenCookieOptions {
+  /**
+   * "Remember me": persist the cookie for the full server-side session lifetime.
+   * Otherwise a browser-session cookie is set (cleared when the browser closes);
+   * the server session row remains the authority either way.
+   */
+  remember?: boolean;
+  /** Explicit max-age in seconds (overrides `remember`). */
+  maxAgeSeconds?: number;
+}
+
+/** Builds the Set-Cookie header for the signed access token (single cookie-name source). */
+export function tokenCookie(value: string | null, options: TokenCookieOptions = {}): string {
   const name = APP_CONFIG.auth.cookieName;
   if (value === null) return `${name}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`;
   const secure = APP_CONFIG.environment === "production" ? "; Secure" : "";
-  return `${name}=${value}; Path=/; Max-Age=${maxAgeSeconds ?? APP_CONFIG.auth.accessTokenTtlMinutes * 60}; HttpOnly; SameSite=Lax${secure}`;
+  const maxAge = options.maxAgeSeconds ?? (options.remember ? APP_CONFIG.auth.sessionTtlHours * 3600 : undefined);
+  return `${name}=${value}; Path=/;${maxAge !== undefined ? ` Max-Age=${maxAge};` : ""} HttpOnly; SameSite=Lax${secure}`;
 }
 
 export function readTokenCookie(header: string | null): string | null {
+  return readCookie(header, APP_CONFIG.auth.cookieName);
+}
+
+/** Generic cookie reader used for the token, OAuth-state and impersonation cookies. */
+export function readCookie(header: string | null, name: string): string | null {
   if (!header) return null;
-  const name = `${APP_CONFIG.auth.cookieName}=`;
-  const part = header.split(";").map((c) => c.trim()).find((c) => c.startsWith(name));
-  return part ? decodeURIComponent(part.slice(name.length)) : null;
+  const prefix = `${name}=`;
+  const part = header.split(";").map((c) => c.trim()).find((c) => c.startsWith(prefix));
+  return part ? decodeURIComponent(part.slice(prefix.length)) : null;
+}
+
+/* ---- Read-only impersonation marker (signed, HttpOnly) ------------- */
+
+interface ImpersonationPayload {
+  /** Impersonated staff id. */
+  sub: string;
+  /** The administrator actually signed in. */
+  actor: string;
+  iat: number;
+}
+
+export function impersonationCookie(targetId: string, actorId: string): string {
+  const name = APP_CONFIG.auth.impersonationCookieName;
+  const value = signPayload({ sub: targetId, actor: actorId, iat: Math.floor(Date.now() / 1000) });
+  const secure = APP_CONFIG.environment === "production" ? "; Secure" : "";
+  // Browser-session cookie: impersonation never survives a browser restart.
+  return `${name}=${value}; Path=/; HttpOnly; SameSite=Lax${secure}`;
+}
+
+export function clearImpersonationCookie(): string {
+  return `${APP_CONFIG.auth.impersonationCookieName}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`;
+}
+
+/** Returns the impersonated staff id if a valid signed marker is present. */
+export function readImpersonationTarget(cookieHeader: string | null, actorId: string): string | null {
+  const raw = readCookie(cookieHeader, APP_CONFIG.auth.impersonationCookieName);
+  if (!raw) return null;
+  const payload = verifyPayload<ImpersonationPayload>(raw);
+  if (!payload || typeof payload.sub !== "string" || payload.actor !== actorId) return null;
+  return payload.sub;
 }
 
 /* ------------------------------------------------------------------ */
 /*  Account lookup & session resolution                                */
 /* ------------------------------------------------------------------ */
 export type AccountRow = typeof staffAccounts.$inferSelect;
+export type SessionRow = typeof authSessions.$inferSelect;
 
 export async function findAccountByIdentifier(identifier: string): Promise<AccountRow | null> {
   const needle = identifier.trim().toLowerCase();
@@ -107,40 +107,115 @@ export async function findAccountByIdentifier(identifier: string): Promise<Accou
   return rows.find((r) => r.username.toLowerCase() === needle || (r.email ?? "").toLowerCase() === needle || r.modId.toLowerCase() === needle || r.discordId === identifier.trim()) ?? null;
 }
 
+export async function findAccountById(id: string): Promise<AccountRow | null> {
+  const [account] = await getDb().select().from(staffAccounts).where(eq(staffAccounts.id, id)).limit(1);
+  return account ?? null;
+}
+
 export interface ResolvedSession {
   ok: boolean;
   claims?: AuthTokenClaims;
   account?: AccountRow;
-  session?: typeof authSessions.$inferSelect;
+  session?: SessionRow;
   code?: LoginErrorCode;
   message?: string;
 }
 
-/**
- * Full server-side authorization check:
- * signature → expiry → account exists → token version current → session not revoked → account active.
- */
-export async function resolveSession(token: string | null | undefined): Promise<ResolvedSession> {
-  const check = verifyToken(token);
-  if (!check.ok || !check.claims) return { ok: false, code: check.code ?? "invalid_credentials", message: "Sign-in required." };
-  const claims = check.claims;
-  if (claims.exp * 1000 < Date.now()) return { ok: false, code: "token_expired", claims, message: "Your access token expired. Please sign in again." };
-
+/** Shared post-token checks: account → version → session row → idle window → status. */
+async function checkSessionRow(claims: AuthTokenClaims, now = Date.now()): Promise<ResolvedSession> {
   const [account] = await getDb().select().from(staffAccounts).where(eq(staffAccounts.id, claims.sub)).limit(1);
   if (!account) return { ok: false, code: "invalid_credentials", claims, message: "Account not found." };
   if (account.tokenVersion !== claims.tv) return { ok: false, code: "token_version", claims, account, message: "Your session was invalidated by an administrator. Please sign in again." };
 
   const [session] = await getDb().select().from(authSessions).where(and(eq(authSessions.id, claims.sid), eq(authSessions.userId, account.id))).limit(1);
   if (!session || session.revokedAt) return { ok: false, code: "token_version", claims, account, message: "This session has been revoked." };
-  if (session.expiresAt.getTime() < Date.now()) return { ok: false, code: "token_expired", claims, account, message: "Your session expired. Please sign in again." };
+  if (session.expiresAt.getTime() < now) return { ok: false, code: "token_expired", claims, account, message: "Your session expired. Please sign in again." };
+
+  // Server-enforced idle timeout (Phase 2): a session unused for longer than the
+  // configured window must re-authenticate even inside its absolute lifetime.
+  const idleMs = now - session.lastActiveAt.getTime();
+  if (idleMs > APP_CONFIG.auth.idleTimeoutMinutes * 60_000) {
+    return { ok: false, code: "token_expired", claims, account, message: "You were signed out after inactivity. Please sign in again." };
+  }
 
   if (account.status === "disabled") return { ok: false, code: "account_disabled", claims, account, message: account.statusReason ?? "This account has been temporarily disabled." };
   if (account.status === "terminated") return { ok: false, code: "account_terminated", claims, account, message: account.statusReason ?? "This account has been terminated." };
 
-  await getDb().update(authSessions).set({ lastActiveAt: new Date() }).where(eq(authSessions.id, session.id));
   return { ok: true, claims, account, session };
 }
 
+/**
+ * Full server-side authorization check:
+ * signature → expiry → account exists → token version current → session not revoked
+ * → absolute session expiry → idle timeout → account status.
+ */
+export async function resolveSession(token: string | null | undefined): Promise<ResolvedSession> {
+  const check = verifyToken(token);
+  if (!check.ok || !check.claims) {
+    // Claims are preserved on expiry so the renewal path can re-check the session row.
+    return { ok: false, code: check.code ?? "invalid_credentials", claims: check.claims, message: "Sign-in required." };
+  }
+  const claims = check.claims;
+  if (claims.exp * 1000 < Date.now()) return { ok: false, code: "token_expired", claims, message: "Your access token expired. Please sign in again." };
+
+  const resolved = await checkSessionRow(claims);
+  if (!resolved.ok || !resolved.session) return resolved;
+
+  await getDb().update(authSessions).set({ lastActiveAt: new Date() }).where(eq(authSessions.id, resolved.session.id));
+  return resolved;
+}
+
+export interface RenewedSession {
+  token: string;
+  tokenExpiresAt: Date;
+  sessionExpiresAt: Date;
+  sessionId: string;
+}
+
+/** Issues a fresh access token for an existing, still-valid session row. */
+export async function renewSession(account: AccountRow, session: SessionRow): Promise<RenewedSession> {
+  const token = signToken(claimsFor(account, session.id));
+  const now = new Date();
+  await getDb().update(authSessions).set({ lastActiveAt: now }).where(eq(authSessions.id, session.id));
+  return {
+    token,
+    tokenExpiresAt: new Date(Date.now() + APP_CONFIG.auth.accessTokenTtlMinutes * 60_000),
+    sessionExpiresAt: session.expiresAt,
+    sessionId: session.id,
+  };
+}
+
+export interface ResolvedOrRenewed extends ResolvedSession {
+  /** Present when an expired-but-valid session was transparently renewed. */
+  renewed?: RenewedSession;
+}
+
+/**
+ * Resolve a session, renewing the access token when it has lapsed but the underlying
+ * server session is still valid (not revoked, inside its absolute + idle lifetime,
+ * account active, token version current). This is the real production renewal path:
+ * activity keeps a session alive without re-entering credentials.
+ */
+export async function resolveOrRenewSession(token: string | null | undefined): Promise<ResolvedOrRenewed> {
+  const strict = await resolveSession(token);
+  if (strict.ok) return strict;
+  if (strict.code !== "token_expired" || !strict.claims) return strict;
+
+  // The token's signature was valid but it expired — check whether the session row
+  // still authorizes access, and reissue if so.
+  const claims = strict.claims;
+  const raw = verifyToken(token);
+  if (raw.code !== "token_expired") return strict;
+  const recheck = await checkSessionRow(claims);
+  if (!recheck.ok || !recheck.account || !recheck.session) return recheck;
+
+  const renewed = await renewSession(recheck.account, recheck.session);
+  return { ok: true, claims: { ...claims, exp: Math.floor(renewed.tokenExpiresAt.getTime() / 1000) }, account: recheck.account, session: recheck.session, renewed };
+}
+
+/* ------------------------------------------------------------------ */
+/*  Claims + session creation                                          */
+/* ------------------------------------------------------------------ */
 export function claimsFor(account: AccountRow, sessionId: string): Omit<AuthTokenClaims, "iat" | "exp" | "iss"> {
   return {
     sub: account.id,
@@ -173,6 +248,72 @@ export async function createSession(account: AccountRow, meta: { device: string;
   return { token, sessionId, expiresAt };
 }
 
+/* ------------------------------------------------------------------ */
+/*  Guards                                                             */
+/* ------------------------------------------------------------------ */
+
+export type GuardResult = { ok: true } | { ok: false; code: LoginErrorCode; message: string };
+
+/**
+ * First-login requirement: while `mustChangePassword` is set, the ONLY authenticated
+ * mutation a session may perform is the password change itself. Enforced server-side so
+ * the client-side gate is purely presentational.
+ */
+export function requirePasswordChanged(account: AccountRow): GuardResult {
+  if (!account.mustChangePassword) return { ok: true };
+  return { ok: false, code: "password_change_required", message: "Set your own password before using this feature." };
+}
+
+/** Read-only impersonation: mutations are rejected (UI hiding is not the control). */
+export function requireNotImpersonating(impersonatingTargetId: string | null): GuardResult {
+  if (!impersonatingTargetId) return { ok: true };
+  return { ok: false, code: "impersonation_read_only", message: "This action is blocked in read-only impersonation." };
+}
+
+/* ------------------------------------------------------------------ */
+/*  Public user payload (shared by session bootstrap + API routes)     */
+/* ------------------------------------------------------------------ */
+export interface PublicUser {
+  id: string;
+  modId: string;
+  username: string;
+  discordUsername: string | null;
+  discordId: string | null;
+  displayName: string;
+  avatar: string | null;
+  banner: string | null;
+  rank: Role;
+  birthday: string | null;
+  mustChangePassword: boolean;
+  tokenVersion: number;
+  sessionId: string | null;
+  sessionExpiresAt: string | null;
+  tokenExpiresAt: string | null;
+}
+
+export function publicUser(account: AccountRow, extras: { sessionId?: string | null; sessionExpiresAt?: Date | null; tokenExpiresAt?: Date | null } = {}): PublicUser {
+  return {
+    id: account.id,
+    modId: account.modId,
+    username: account.username,
+    discordUsername: account.discordUsername,
+    discordId: account.discordId,
+    displayName: account.displayName,
+    avatar: account.avatarUrl,
+    banner: account.bannerUrl,
+    rank: account.rank as Role,
+    birthday: account.birthday,
+    mustChangePassword: account.mustChangePassword,
+    tokenVersion: account.tokenVersion,
+    sessionId: extras.sessionId ?? null,
+    sessionExpiresAt: extras.sessionExpiresAt?.toISOString() ?? null,
+    tokenExpiresAt: extras.tokenExpiresAt?.toISOString() ?? null,
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/*  Audit                                                              */
+/* ------------------------------------------------------------------ */
 export async function writeAudit(entry: {
   actorId: string | null;
   actorName: string;

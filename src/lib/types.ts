@@ -121,7 +121,17 @@ export interface SessionInfo {
   tokenVersion: number;
 }
 
-export type LoginErrorCode = "invalid_credentials" | "account_disabled" | "account_terminated" | "token_expired" | "token_version" | "rate_limited" | "server_error";
+export type LoginErrorCode =
+  | "invalid_credentials"
+  | "account_disabled"
+  | "account_terminated"
+  | "token_expired"
+  | "token_version"
+  | "rate_limited"
+  | "password_change_required"
+  | "impersonation_read_only"
+  | "forbidden"
+  | "server_error";
 
 export interface LoginFailure {
   code: LoginErrorCode;

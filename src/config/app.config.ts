@@ -23,6 +23,18 @@ import type { Role } from "@/lib/types";
 
 export type AppEnvironment = "demo" | "beta" | "production";
 
+/**
+ * Parses a numeric NEXT_PUBLIC_* policy variable. Vercel environment variables can be
+ * set to an empty string, and `Number("")` is 0 — which for a token TTL would issue
+ * tokens that are expired at birth (a real production login-loop failure mode). Any
+ * missing, non-finite, or non-positive value therefore falls back to the default.
+ */
+export function parsePolicyNumber(value: string | undefined, fallback: number): number {
+  if (value === undefined) return fallback;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+}
+
 export interface AppConfig {
   appName: string;
   shortName: string;
@@ -37,8 +49,16 @@ export interface AppConfig {
 
   /** Authentication + token policy. */
   auth: {
-    /** Cookie that carries the signed access token. */
+    /**
+     * Cookie that carries the signed access token. Single source of truth for BOTH the
+     * edge middleware and the server auth code (Phase 2 resolved the Phase 1 mismatch
+     * where middleware read PH_TOKEN_COOKIE while auth used a hardcoded name).
+     */
     cookieName: string;
+    /** Cookie carrying the signed, expiring Discord OAuth state (Phase 2). */
+    oauthStateCookieName: string;
+    /** Cookie carrying the signed read-only impersonation marker (Phase 2). */
+    impersonationCookieName: string;
     /** Access token lifetime. After this the user must re-authenticate. */
     accessTokenTtlMinutes: number;
     /** Hard cap on a session, even with activity. */
@@ -51,7 +71,7 @@ export interface AppConfig {
     /** Demo-only credential accepted by the mock auth service. */
     demoPassword: string;
     /** Discord OAuth (production). Configured via server env vars. */
-    discord: { redirectPath: string; scope: string };
+    discord: { redirectPath: string; scope: string; stateTtlSeconds: number };
   };
 
   /** Identity used while the backend is not connected (demo/beta only). */
@@ -87,14 +107,18 @@ export const APP_CONFIG: AppConfig = {
   api: { baseUrl: process.env.NEXT_PUBLIC_API_BASE_URL ?? "/api" },
 
   auth: {
-    cookieName: "ph_token",
-    accessTokenTtlMinutes: Number(process.env.NEXT_PUBLIC_TOKEN_TTL_MINUTES ?? 60),
-    sessionTtlHours: Number(process.env.NEXT_PUBLIC_SESSION_TTL_HOURS ?? 12),
-    idleTimeoutMinutes: Number(process.env.NEXT_PUBLIC_IDLE_TIMEOUT_MINUTES ?? 45),
+    // PH_TOKEN_COOKIE, when set, is honored consistently by the middleware AND the
+    // server auth code (both read this value). Defaults to "ph_token".
+    cookieName: (process.env.PH_TOKEN_COOKIE ?? "").trim() || "ph_token",
+    oauthStateCookieName: "ph_oauth_state",
+    impersonationCookieName: "ph_impersonating",
+    accessTokenTtlMinutes: parsePolicyNumber(process.env.NEXT_PUBLIC_TOKEN_TTL_MINUTES, 60),
+    sessionTtlHours: parsePolicyNumber(process.env.NEXT_PUBLIC_SESSION_TTL_HOURS, 12),
+    idleTimeoutMinutes: parsePolicyNumber(process.env.NEXT_PUBLIC_IDLE_TIMEOUT_MINUTES, 45),
     expiryWarningMinutes: 5,
     issuer: "pridehaven-staff-portal",
     demoPassword: "pridehaven",
-    discord: { redirectPath: "/api/auth/discord/callback", scope: "identify email" },
+    discord: { redirectPath: "/api/auth/discord/callback", scope: "identify email", stateTtlSeconds: 600 },
   },
 
   demoUser: { id: "PH-0001", username: "carlos", displayName: "Carlos", role: "owner" },

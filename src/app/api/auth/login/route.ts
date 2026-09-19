@@ -1,9 +1,7 @@
 import { NextResponse } from "next/server";
-import { eq } from "drizzle-orm";
-import { getDb } from "@/db";
-import { authSessions } from "@/db/schema";
 import { APP_CONFIG } from "@/config/app.config";
-import { clientIp, createSession, deviceFromUA, findAccountByIdentifier, tokenCookie, verifyPassword, writeAudit } from "@/server/auth";
+import { clientIp, createSession, deviceFromUA, findAccountByIdentifier, publicUser, tokenCookie, verifyPassword, writeAudit } from "@/server/auth";
+import { consumeRateLimit } from "@/server/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +12,11 @@ export const dynamic = "force-dynamic";
  * Production sign-in. Verifies credentials against the database, then enforces:
  * account status (active/disabled/terminated) → issues a signed, expiring access token
  * bound to a server-side session row.
+ *
+ * Phase 2: per-identifier + per-IP rate limiting, consistent session metadata, and
+ * real remember-me semantics (persistent cookie for the session lifetime vs a
+ * browser-session cookie). Existing sessions are NOT wiped: concurrent sessions are
+ * supported and individually revocable via /api/auth/sessions.
  */
 export async function POST(request: Request) {
   if (APP_CONFIG.environment !== "production") {
@@ -28,12 +31,30 @@ export async function POST(request: Request) {
 
   const identifier = (body.identifier ?? "").trim();
   const password = body.password ?? "";
+  const remember = body.remember !== false;
   if (!identifier || !password) {
+    return NextResponse.json({ code: "invalid_credentials", error: "Enter your username and password." }, { status: 400 });
+  }
+  if (identifier.length > 320 || password.length > 1024) {
     return NextResponse.json({ code: "invalid_credentials", error: "Enter your username and password." }, { status: 400 });
   }
 
   const ip = clientIp(request);
   const device = deviceFromUA(request.headers.get("user-agent"));
+
+  // Rate limiting: tight per-account, broader per-IP (per function instance; see DEPLOYMENT.md).
+  const idKey = `login:id:${identifier.toLowerCase()}`;
+  const ipKey = ip ? `login:ip:${ip}` : null;
+  const idCheck = consumeRateLimit(idKey, 5, 10 * 60_000);
+  const ipCheck = ipKey ? consumeRateLimit(ipKey, 30, 10 * 60_000) : { ok: true, retryAfterSeconds: 0, remaining: 0 };
+  if (!idCheck.ok || !ipCheck.ok) {
+    const retryAfter = Math.max(idCheck.retryAfterSeconds, ipCheck.retryAfterSeconds);
+    return NextResponse.json(
+      { code: "rate_limited", error: "Too many sign-in attempts. Try again shortly." },
+      { status: 429, headers: { "Retry-After": String(retryAfter) } },
+    );
+  }
+
   const account = await findAccountByIdentifier(identifier);
 
   // Always run a hash comparison to avoid user enumeration timing differences.
@@ -56,29 +77,17 @@ export async function POST(request: Request) {
     );
   }
 
-  // Retire stale sessions for this account.
-  await getDb().delete(authSessions).where(eq(authSessions.userId, account.id));
-  const { token, sessionId } = await createSession(account, { device, location: account.birthday ? "—" : "—", ip });
-  await writeAudit({ actorId: account.id, actorName: account.displayName, action: "auth.login", severity: "info", summary: "Signed in with username and password", detail: `Token v${account.tokenVersion} · session ${sessionId}`, targetType: "session", targetId: sessionId, ip });
+  const session = await createSession(account, { device, location: "Unknown", ip });
+  await writeAudit({ actorId: account.id, actorName: account.displayName, action: "auth.login", severity: "info", summary: "Signed in with username and password", detail: `Token v${account.tokenVersion} · session ${session.sessionId}${remember ? "" : " · browser session"}`, targetType: "session", targetId: session.sessionId, ip });
 
   const response = NextResponse.json({
-    user: {
-      id: account.id,
-      modId: account.modId,
-      username: account.username,
-      discordUsername: account.discordUsername,
-      discordId: account.discordId,
-      displayName: account.displayName,
-      avatar: account.avatarUrl,
-      banner: account.bannerUrl,
-      rank: account.rank,
-      birthday: account.birthday,
-      mustChangePassword: account.mustChangePassword,
-      tokenVersion: account.tokenVersion,
-      sessionId,
-    },
+    user: publicUser(account, {
+      sessionId: session.sessionId,
+      sessionExpiresAt: session.expiresAt,
+      tokenExpiresAt: new Date(Date.now() + APP_CONFIG.auth.accessTokenTtlMinutes * 60_000),
+    }),
     expiresAt: new Date(Date.now() + APP_CONFIG.auth.accessTokenTtlMinutes * 60_000).toISOString(),
   });
-  response.headers.append("Set-Cookie", tokenCookie(token));
+  response.headers.append("Set-Cookie", tokenCookie(session.token, { remember }));
   return response;
 }

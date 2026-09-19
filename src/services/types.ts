@@ -47,10 +47,14 @@ export interface AuthService {
   revokeSession(sessionId: string, userId: string): Promise<void>;
   revokeOtherSessions(userId: string): Promise<void>;
   getLoginHistory(userId: string): Promise<Array<{ id: string; at: string; device: string; location: string; success: boolean }>>;
-  /** Demo-only: push the expiry out again ("stay signed in"). */
+  /**
+   * Push the token expiry out again ("stay signed in"). Demo: local expiry bump.
+   * Production: real server-side renewal — reissues the signed token while the session
+   * row is still valid; resolves `null` when the server refuses (expired/revoked).
+   */
   extendSession(): Promise<Session | null>;
-  /** Begins the Discord OAuth flow (production only). */
-  loginWithDiscord(): Promise<void>;
+  /** Begins the Discord OAuth flow (production only). `next` must be a same-origin path. */
+  loginWithDiscord(next?: string): Promise<void>;
 }
 
 export interface StaffFilters {

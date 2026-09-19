@@ -10,6 +10,7 @@
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "next typegen && tsc --noEmit",
+    "test": "node --test \"tests/*.test.mjs\"",
     "test:build": "node --test tests/build-initialization.test.mjs"
   },
   "dependencies": {
