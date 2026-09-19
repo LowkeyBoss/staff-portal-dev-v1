@@ -1,7 +1,7 @@
 import "server-only";
 import { createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { and, eq } from "drizzle-orm";
-import { db } from "@/db";
+import { getDb } from "@/db";
 import { auditLogs, authSessions, staffAccounts } from "@/db/schema";
 import { APP_CONFIG } from "@/config/app.config";
 import type { AuthTokenClaims, LoginErrorCode, Role } from "@/lib/types";
@@ -103,7 +103,7 @@ export type AccountRow = typeof staffAccounts.$inferSelect;
 
 export async function findAccountByIdentifier(identifier: string): Promise<AccountRow | null> {
   const needle = identifier.trim().toLowerCase();
-  const rows = await db.select().from(staffAccounts);
+  const rows = await getDb().select().from(staffAccounts);
   return rows.find((r) => r.username.toLowerCase() === needle || (r.email ?? "").toLowerCase() === needle || r.modId.toLowerCase() === needle || r.discordId === identifier.trim()) ?? null;
 }
 
@@ -126,18 +126,18 @@ export async function resolveSession(token: string | null | undefined): Promise<
   const claims = check.claims;
   if (claims.exp * 1000 < Date.now()) return { ok: false, code: "token_expired", claims, message: "Your access token expired. Please sign in again." };
 
-  const [account] = await db.select().from(staffAccounts).where(eq(staffAccounts.id, claims.sub)).limit(1);
+  const [account] = await getDb().select().from(staffAccounts).where(eq(staffAccounts.id, claims.sub)).limit(1);
   if (!account) return { ok: false, code: "invalid_credentials", claims, message: "Account not found." };
   if (account.tokenVersion !== claims.tv) return { ok: false, code: "token_version", claims, account, message: "Your session was invalidated by an administrator. Please sign in again." };
 
-  const [session] = await db.select().from(authSessions).where(and(eq(authSessions.id, claims.sid), eq(authSessions.userId, account.id))).limit(1);
+  const [session] = await getDb().select().from(authSessions).where(and(eq(authSessions.id, claims.sid), eq(authSessions.userId, account.id))).limit(1);
   if (!session || session.revokedAt) return { ok: false, code: "token_version", claims, account, message: "This session has been revoked." };
   if (session.expiresAt.getTime() < Date.now()) return { ok: false, code: "token_expired", claims, account, message: "Your session expired. Please sign in again." };
 
   if (account.status === "disabled") return { ok: false, code: "account_disabled", claims, account, message: account.statusReason ?? "This account has been temporarily disabled." };
   if (account.status === "terminated") return { ok: false, code: "account_terminated", claims, account, message: account.statusReason ?? "This account has been terminated." };
 
-  await db.update(authSessions).set({ lastActiveAt: new Date() }).where(eq(authSessions.id, session.id));
+  await getDb().update(authSessions).set({ lastActiveAt: new Date() }).where(eq(authSessions.id, session.id));
   return { ok: true, claims, account, session };
 }
 
@@ -160,7 +160,7 @@ export function claimsFor(account: AccountRow, sessionId: string): Omit<AuthToke
 export async function createSession(account: AccountRow, meta: { device: string; location: string; ip: string | null }): Promise<{ token: string; sessionId: string; expiresAt: Date }> {
   const sessionId = randomBytes(12).toString("hex");
   const expiresAt = new Date(Date.now() + APP_CONFIG.auth.sessionTtlHours * 3_600_000);
-  await db.insert(authSessions).values({
+  await getDb().insert(authSessions).values({
     id: sessionId,
     userId: account.id,
     tokenVersion: account.tokenVersion,
@@ -187,7 +187,7 @@ export async function writeAudit(entry: {
   ip?: string | null;
 }): Promise<void> {
   try {
-    await db.insert(auditLogs).values({
+    await getDb().insert(auditLogs).values({
       id: randomBytes(10).toString("hex"),
       actorId: entry.actorId,
       actorName: entry.actorName,
