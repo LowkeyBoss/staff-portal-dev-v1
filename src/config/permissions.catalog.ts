@@ -1,0 +1,118 @@
+import type { Permission } from "@/lib/permissions";
+
+export interface PermissionInfo {
+  id: Permission;
+  label: string;
+  description: string;
+  kind: "view" | "do";
+}
+export interface PermissionGroup {
+  id: string;
+  label: string;
+  description: string;
+  items: PermissionInfo[];
+}
+
+/**
+ * Human-readable catalogue of every permission in the portal.
+ * Used by the read-only Permissions settings panel and the owner-only
+ * Global Permissions Manager on the Tools page.
+ */
+export const PERMISSION_CATALOG: PermissionGroup[] = [
+  {
+    id: "core",
+    label: "Core access",
+    description: "The pages every staff member can open.",
+    items: [
+      { id: "view:dashboard", label: "Dashboard", description: "See the team overview, activity and upcoming items.", kind: "view" },
+      { id: "view:profile", label: "My profile", description: "View and edit your own staff profile.", kind: "view" },
+      { id: "view:directory", label: "Staff directory", description: "Browse the staff roster and open profiles.", kind: "view" },
+      { id: "view:birthdays", label: "Birthdays", description: "See staff birthdays and the birthday calendar.", kind: "view" },
+      { id: "view:calendar", label: "Calendar", description: "Meetings, events, deadlines and maintenance.", kind: "view" },
+      { id: "view:announcements", label: "Announcements", description: "Read the private staff announcement feed.", kind: "view" },
+      { id: "view:notifications", label: "Notifications", description: "Receive and read personal notifications.", kind: "view" },
+      { id: "view:settings", label: "Settings", description: "Configure your own account and appearance.", kind: "view" },
+      { id: "view:teams", label: "Teams", description: "See mini-teams, mentors and the global leaderboard.", kind: "view" },
+    ],
+  },
+  {
+    id: "knowledge",
+    label: "Knowledge base",
+    description: "Handbook, resources and moderation reference.",
+    items: [
+      { id: "view:handbook", label: "Staff handbook", description: "Read every handbook article.", kind: "view" },
+      { id: "view:resources", label: "Resources", description: "Browse templates, guides and policies; bookmark items.", kind: "view" },
+      { id: "view:moderation", label: "Moderation guide", description: "Quick-reference procedures and punishment ladder.", kind: "view" },
+      { id: "view:training", label: "Training centre", description: "Take modules and quizzes for your rank.", kind: "view" },
+    ],
+  },
+  {
+    id: "performance",
+    label: "Performance",
+    description: "Your own performance data and, for leadership, the team's.",
+    items: [
+      { id: "view:standing", label: "My standing", description: "See your standing, score and performance history.", kind: "view" },
+      { id: "view:evaluations", label: "My evaluations", description: "Read evaluations written about you.", kind: "view" },
+      { id: "view:activity", label: "My activity", description: "Reports, tickets, moderations and engagement.", kind: "view" },
+      { id: "view:team_standings", label: "Team standings", description: "See every staff member's standing and score.", kind: "view" },
+      { id: "view:team_evaluations", label: "Team evaluations", description: "Read evaluations for the whole team.", kind: "view" },
+      { id: "view:analytics", label: "Analytics", description: "Team-wide statistics and the advanced analytics page.", kind: "view" },
+    ],
+  },
+  {
+    id: "community",
+    label: "Community",
+    description: "Requests and suggestions.",
+    items: [
+      { id: "view:suggestions", label: "Suggestions", description: "Read, post and upvote staff suggestions.", kind: "view" },
+      { id: "view:requests", label: "Requests", description: "Submit and track your own staff requests.", kind: "view" },
+      { id: "manage:requests", label: "Review requests", description: "Approve, deny or resolve other people's requests.", kind: "do" },
+      { id: "manage:suggestions", label: "Manage suggestions", description: "Change the status of any suggestion.", kind: "do" },
+    ],
+  },
+  {
+    id: "management",
+    label: "Management",
+    description: "Leadership tools — restricted by rank and by the permissions manager.",
+    items: [
+      { id: "view:management", label: "Staff management", description: "Open the staff management console.", kind: "view" },
+      { id: "view:staff_history", label: "Staff history", description: "See promotions, demotions and milestones.", kind: "view" },
+      { id: "view:audit", label: "Audit log", description: "See every recorded action taken inside the portal.", kind: "view" },
+      { id: "view:mentorship", label: "Mentorship", description: "See your mentor team, or all teams as an administrator.", kind: "view" },
+      { id: "view:sensitive_info", label: "Sensitive information", description: "Emails, Discord IDs and other private fields.", kind: "view" },
+      { id: "manage:staff", label: "Manage staff", description: "Change roles, standing, leave status and remove staff.", kind: "do" },
+      { id: "manage:evaluations", label: "Manage evaluations", description: "Schedule and complete evaluations for others.", kind: "do" },
+      { id: "manage:training", label: "Manage training", description: "Assign tracks and modules to staff.", kind: "do" },
+      { id: "manage:announcements", label: "Manage announcements", description: "Publish announcements to the staff team.", kind: "do" },
+      { id: "manage:warnings", label: "Issue warnings", description: "Record formal staff warnings against a member.", kind: "do" },
+      { id: "view:impersonation", label: "Impersonate staff", description: "View the portal as another staff member (read-only).", kind: "do" },
+      { id: "manage:admins", label: "Manage administrators", description: "Change the role of administrators.", kind: "do" },
+      { id: "manage:permissions", label: "Global permissions", description: "Override view/do permissions by rank or by person.", kind: "do" },
+      { id: "manage:portal", label: "Portal administration", description: "Tools, token rotation and portal-wide settings.", kind: "do" },
+      { id: "view:tools", label: "Tools page", description: "Open the portal tools hub.", kind: "view" },
+      { id: "manage:teams", label: "Manage teams", description: "Create, rename, archive and delete teams; assign mentors and members.", kind: "do" },
+      { id: "manage:applications", label: "Staff applications", description: "Open and close public staff applications.", kind: "do" },
+    ],
+  },
+  {
+    id: "team",
+    label: "Team & mentor actions",
+    description: "Granular control over what a mentor may do inside their own team. Revoke any of these to hide or disable the matching control.",
+    items: [
+      { id: "team:edit_profile", label: "Edit team profile", description: "Change the team name, description, avatar and banner.", kind: "do" },
+      { id: "team:post_bulletin", label: "Post bulletins", description: "Publish notes to the team bulletin board.", kind: "do" },
+      { id: "team:assign_training", label: "Assign training", description: "Assign tracks and modules with a due date to team members.", kind: "do" },
+      { id: "team:issue_warning", label: "Issue warnings", description: "Record verbal, documented or final warnings.", kind: "do" },
+      { id: "team:commend", label: "Commend members", description: "Record positive recognition for a team member.", kind: "do" },
+      { id: "team:change_rank", label: "Promote & demote", description: "Move team members between Junior Moderator and Moderator.", kind: "do" },
+      { id: "team:schedule_evaluation", label: "Schedule evaluations", description: "Move a quarterly evaluation inside its quarter window.", kind: "do" },
+      { id: "team:publish_evaluation", label: "Publish evaluations", description: "Make a scheduled evaluation visible to the staff member.", kind: "do" },
+    ],
+  },
+];
+
+export const ALL_PERMISSIONS: PermissionInfo[] = PERMISSION_CATALOG.flatMap((g) => g.items);
+
+export function permissionInfo(id: Permission): PermissionInfo {
+  return ALL_PERMISSIONS.find((p) => p.id === id) ?? { id, label: id, description: "", kind: "view" };
+}

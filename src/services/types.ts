@@ -1,0 +1,321 @@
+import type {
+  AppearanceSettings, Commendation, EvaluationSchedule, ProfileLink, StaffApplicationSettings, Team, TeamFocus, TeamStats, UserSettings,
+  AccountStatus, ActivityItem, Announcement, AnnouncementPriority, AuditAction, AuditEntry, AuditSeverity, CalendarEvent,
+  Evaluation, EvaluationScores, HandbookArticle, HistoryEvent, Mentorship, ModerationProcedure, Notification, PermissionOverride,
+  PunishmentGuideline, RequestStatus, RequestType, Resource, Role, SearchResult, Session, SessionInfo, StaffMember, StaffRequest,
+  StaffStatus, StaffWarning, Standing, Suggestion, SuggestionStatus, TrainingModule, TrainingProgressRecord, TrainingTrack, UserPreferences,
+  WarningSeverity,
+} from "@/lib/types";
+
+/**
+ * Service contracts. The UI only ever talks to these interfaces.
+ * Swap `mock*` implementations for `api*` implementations (hitting /api/...) without touching components.
+ */
+
+export interface NewStaffInput {
+  displayName: string;
+  username: string;
+  discordUsername: string;
+  discordId: string;
+  email?: string;
+  role: Role;
+  pronouns: string;
+  timezone: string;
+  /** MM-DD */
+  birthday: string;
+  birthYear?: number | null;
+  /** MM-DD-YYYY */
+  staffSince: string;
+  /** Temporary password — the member must change it at first sign-in. */
+  tempPassword: string;
+  avatar?: string | null;
+  banner?: string | null;
+  mentorId?: string | null;
+}
+
+export interface AuthService {
+  /** Throws `AuthError` with a specific code for disabled/terminated accounts. */
+  login(identifier: string, password: string, remember: boolean): Promise<StaffMember>;
+  logout(): Promise<void>;
+  getSession(): Session | null;
+  getCurrentUser(): Promise<StaffMember | null>;
+  updateProfile(userId: string, patch: Partial<Pick<StaffMember, "displayName" | "pronouns" | "bio" | "timezone" | "birthdayVisible" | "avatar" | "banner">>): Promise<StaffMember>;
+  changePassword(userId: string, current: string, next: string): Promise<void>;
+  getDemoRole(): Role | null;
+  setDemoRole(role: Role | null): Promise<void>;
+  listSessions(userId: string): Promise<SessionInfo[]>;
+  revokeSession(sessionId: string, userId: string): Promise<void>;
+  revokeOtherSessions(userId: string): Promise<void>;
+  getLoginHistory(userId: string): Promise<Array<{ id: string; at: string; device: string; location: string; success: boolean }>>;
+  /** Demo-only: push the expiry out again ("stay signed in"). */
+  extendSession(): Promise<Session | null>;
+  /** Begins the Discord OAuth flow (production only). */
+  loginWithDiscord(): Promise<void>;
+}
+
+export interface StaffFilters {
+  query?: string;
+  role?: Role | "all";
+  status?: StaffStatus | "all";
+  includeTerminated?: boolean;
+}
+
+export interface TeamAnalytics {
+  total: number;
+  active: number;
+  onLeave: number;
+  needsAttention: number;
+  averageScore: number;
+  standingDistribution: Array<{ standing: Standing; count: number }>;
+  roleDistribution: Array<{ role: Role; count: number }>;
+  weeklyTeamActivity: number[];
+  totals: { reports: number; tickets: number; moderations: number };
+  topReportHandlers: Array<{ staff: StaffMember; value: number }>;
+  trainingByTrack: Array<{ trackId: string; title: string; icon: string; completion: number }>;
+}
+
+export interface StaffService {
+  list(filters?: StaffFilters): Promise<StaffMember[]>;
+  getById(id: string): Promise<StaffMember | null>;
+  getHistory(staffId?: string): Promise<HistoryEvent[]>;
+  getActivity(limit?: number, staffId?: string): Promise<ActivityItem[]>;
+  getTeamAnalytics(): Promise<TeamAnalytics>;
+  changeRole(staffId: string, role: Role, actorId: string, note: string): Promise<StaffMember>;
+  changeStanding(staffId: string, standing: Standing, score: number, actorId: string, note: string): Promise<StaffMember>;
+  setStatus(staffId: string, status: StaffStatus, actorId: string, note: string): Promise<StaffMember>;
+  remove(staffId: string, actorId: string, note: string): Promise<void>;
+  add(input: NewStaffInput, actorId: string): Promise<StaffMember>;
+}
+
+export interface EvaluationService {
+  listForStaff(staffId: string): Promise<Evaluation[]>;
+  listAll(): Promise<Evaluation[]>;
+  getById(id: string): Promise<Evaluation | null>;
+  acknowledge(id: string): Promise<Evaluation>;
+  schedule(input: { staffId: string; evaluatorId: string; date: string; period: string }): Promise<Evaluation>;
+  complete(id: string, input: { scores: EvaluationScores; strengths: string[]; improvements: string[]; notes: string }): Promise<Evaluation>;
+}
+
+export interface ResourceService {
+  list(): Promise<Resource[]>;
+  getBySlug(slug: string): Promise<Resource | null>;
+  getFavorites(userId: string): Promise<string[]>;
+  toggleFavorite(userId: string, resourceId: string): Promise<string[]>;
+}
+
+export interface HandbookService {
+  list(): Promise<HandbookArticle[]>;
+  getBySlug(slug: string): Promise<HandbookArticle | null>;
+}
+
+export interface ModerationService {
+  getGuide(): Promise<{ procedures: ModerationProcedure[]; punishments: PunishmentGuideline[] }>;
+}
+
+export interface SearchService {
+  search(query: string, user: StaffMember): Promise<SearchResult[]>;
+}
+
+export interface TrainingService {
+  getTracks(): Promise<TrainingTrack[]>;
+  getModule(moduleId: string): Promise<{ module: TrainingModule; track: TrainingTrack } | null>;
+  getProgress(staffId: string): Promise<TrainingProgressRecord[]>;
+  startModule(staffId: string, moduleId: string): Promise<TrainingProgressRecord>;
+  completeModule(staffId: string, moduleId: string, score: number | null): Promise<TrainingProgressRecord>;
+  assign(staffId: string, moduleId: string, dueDate: string, assignedBy: string): Promise<TrainingProgressRecord>;
+}
+
+export interface AnnouncementService {
+  list(): Promise<Announcement[]>;
+  create(input: { title: string; content: string; priority: AnnouncementPriority; pinned: boolean }, authorId: string): Promise<Announcement>;
+  markRead(id: string, userId: string): Promise<void>;
+  markAllRead(userId: string): Promise<void>;
+}
+
+export interface NotificationService {
+  list(userId: string): Promise<Notification[]>;
+  markRead(id: string): Promise<void>;
+  markAllRead(userId: string): Promise<void>;
+}
+
+export interface CalendarService {
+  listEvents(): Promise<CalendarEvent[]>;
+  getUpcoming(limit: number): Promise<CalendarEvent[]>;
+}
+
+export interface DashboardSummary {
+  staffOnline: number;
+  staffTotal: number;
+  evaluationsPending: number;
+  evaluationsCompletedThisQuarter: number;
+  trainingProgress: number;
+  upcomingBirthdays: number;
+  nextBirthday: StaffMember | null;
+  activity: ActivityItem[];
+  announcements: Announcement[];
+  upcoming: CalendarEvent[];
+}
+
+export interface DashboardService {
+  getSummary(userId: string): Promise<DashboardSummary>;
+}
+
+export interface RequestService {
+  listMine(staffId: string): Promise<StaffRequest[]>;
+  listAll(): Promise<StaffRequest[]>;
+  create(input: { staffId: string; type: RequestType; title: string; description: string; startDate: string | null; endDate: string | null }): Promise<StaffRequest>;
+  updateStatus(id: string, status: RequestStatus, reviewerId: string, note: string): Promise<StaffRequest>;
+}
+
+export interface SuggestionService {
+  list(): Promise<Suggestion[]>;
+  create(input: { title: string; description: string; category: string; authorId: string }): Promise<Suggestion>;
+  toggleVote(id: string, userId: string): Promise<Suggestion>;
+  updateStatus(id: string, status: SuggestionStatus): Promise<Suggestion>;
+}
+
+/* ------------------------------------------------------------------ */
+/*  Governance                                                         */
+/* ------------------------------------------------------------------ */
+export interface AuditFilters {
+  query?: string;
+  action?: AuditAction | "all";
+  severity?: AuditSeverity | "all";
+  actorId?: string | null;
+  targetId?: string | null;
+  limit?: number;
+}
+export interface AuditStats {
+  total: number;
+  today: number;
+  critical: number;
+  byAction: Array<{ action: string; count: number }>;
+  bySeverity: Array<{ severity: AuditSeverity; count: number }>;
+  byActor: Array<{ actor: string; count: number }>;
+  timeline: Array<{ label: string; value: number }>;
+}
+export interface AuditService {
+  list(filters?: AuditFilters): Promise<AuditEntry[]>;
+  record(entry: { actorId: string | null; action: AuditAction; targetType?: AuditEntry["targetType"]; targetId?: string | null; severity?: AuditSeverity; summary: string; detail?: string | null; impersonating?: string | null }): Promise<void>;
+  stats(): Promise<AuditStats>;
+}
+
+export interface PermissionsService {
+  list(): Promise<PermissionOverride[]>;
+  setOverride(input: { scope: "rank" | "user"; target: string; permission: string; effect: "allow" | "deny"; note?: string | null }, actorId: string): Promise<PermissionOverride[]>;
+  removeOverride(id: string, actorId: string): Promise<PermissionOverride[]>;
+  reset(actorId: string): Promise<PermissionOverride[]>;
+}
+
+export interface SessionService {
+  list(userId: string): Promise<SessionInfo[]>;
+  revoke(sessionId: string, actorId: string): Promise<void>;
+  revokeOthers(userId: string, actorId: string): Promise<void>;
+  rotateTokenVersion(staffId: string, actorId: string): Promise<number>;
+  setAccountStatus(staffId: string, status: AccountStatus, reason: string, actorId: string): Promise<StaffMember>;
+}
+
+export interface MentorshipService {
+  listMentorships(): Promise<Mentorship[]>;
+  assignMentor(menteeId: string, mentorId: string, actorId: string): Promise<Mentorship[]>;
+  listWarnings(staffId?: string): Promise<StaffWarning[]>;
+  issueWarning(input: { staffId: string; severity: WarningSeverity; reason: string; expectations: string; reviewDate: string | null }, actorId: string): Promise<StaffWarning>;
+  acknowledgeWarning(id: string, staffId: string): Promise<StaffWarning>;
+}
+
+export interface PortalMetrics {
+  generatedAt: string;
+  team: {
+    total: number; active: number; away: number; onLeave: number; inactive: number; newThisQuarter: number; avgTenureMonths: number;
+    byRole: Array<{ label: string; value: number; hex: string }>;
+    byTimezone: Array<{ label: string; value: number }>;
+  };
+  standing: {
+    average: number;
+    distribution: Array<{ label: string; value: number; hex: string }>;
+    migrations: Array<{ from: string; to: string; count: number }>;
+    trend: number[];
+  };
+  moderation: {
+    reports: number; tickets: number; actions: number;
+    mix: Array<{ label: string; value: number; hex: string }>;
+    avgResponseMinutes: number;
+    hourly: number[];
+    weekly: number[];
+    perMember: Array<{ label: string; value: number }>;
+  };
+  training: {
+    completion: number; quizAverage: number; overdue: number; assigned: number;
+    byTrack: Array<{ label: string; value: number }>;
+    funnel: Array<{ label: string; started: number; completed: number; total: number }>;
+  };
+  evaluations: {
+    completed: number; scheduled: number; avgScore: number; acknowledgementRate: number;
+    scoreDistribution: number[];
+    byCategory: Array<{ label: string; value: number }>;
+  };
+  requests: { total: number; avgResolutionHours: number; slaBreaches: number; byType: Array<{ label: string; value: number }>; byStatus: Array<{ label: string; value: number }> };
+  suggestions: { total: number; implementationRate: number; totalVotes: number; byStatus: Array<{ label: string; value: number }>; topVoted: Array<{ label: string; value: number }> };
+  engagement: { messages: number; voiceHours: number; activityByRole: Array<{ label: string; value: number }>; busiest: Array<{ label: string; value: number }> };
+  security: { sessionsActive: number; sessionsExpired: number; failedLogins: number; impersonations: number; accountsDisabled: number; accountsTerminated: number; auditEvents: number; criticalEvents: number; permissionOverrides: number; warnings: number };
+  portal: { pageViews: Array<{ label: string; value: number }>; searchQueries: Array<{ label: string; value: number }>; featureAdoption: Array<{ label: string; value: number }>; deviceMix: Array<{ label: string; value: number }> };
+}
+
+export interface AnalyticsService {
+  getMetrics(): Promise<PortalMetrics>;
+}
+
+
+/* ------------------------------------------------------------------ */
+/*  Per-account settings, uploads and profile links                    */
+/* ------------------------------------------------------------------ */
+export interface SettingsService {
+  /** Loads the signed-in member's saved settings (theme, accent, palette, appearance). */
+  load(): Promise<UserSettings | null>;
+  saveAppearance(appearance: AppearanceSettings): Promise<void>;
+  saveTheme(patch: Partial<Pick<UserSettings, "theme" | "accentId" | "accentCustom" | "paletteId" | "paletteCustom">>): Promise<void>;
+  saveNotifications(notifications: UserPreferences["notifications"]): Promise<void>;
+  reset(): Promise<void>;
+  listLinks(staffId: string): Promise<ProfileLink[]>;
+  addLink(staffId: string, input: { staffId?: string | null; displayName: string; avatar?: string | null; relationship: ProfileLink["relationship"]; since?: string | null; note?: string | null }, actorId: string): Promise<ProfileLink[]>;
+  confirmLink(staffId: string, linkId: string): Promise<ProfileLink[]>;
+  removeLink(staffId: string, linkId: string): Promise<ProfileLink[]>;
+}
+
+export interface UploadService {
+  /** True when Cloudinary credentials are present. */
+  isConfigured(): boolean;
+  /** Uploads to Cloudinary and returns the secure URL stored in the backend. */
+  uploadImage(file: File, folder?: string): Promise<string>;
+  /** Validates a pasted URL — stored directly, bypassing Cloudinary. */
+  useUrl(url: string): Promise<string>;
+}
+
+/* ------------------------------------------------------------------ */
+/*  Teams                                                              */
+/* ------------------------------------------------------------------ */
+export interface TeamService {
+  list(includeArchived?: boolean): Promise<Team[]>;
+  getById(id: string): Promise<Team | null>;
+  getForStaff(staffId: string): Promise<Team | null>;
+  create(input: { name: string; description?: string; focus?: TeamFocus; color?: string; avatar?: string | null; banner?: string | null; bannerPosition?: number; mentorIds?: string[]; memberIds?: string[] }, actorId: string): Promise<Team>;
+  update(teamId: string, patch: Partial<Pick<Team, "name" | "description" | "focus" | "color" | "avatar" | "banner" | "bannerPosition">>, actorId: string): Promise<Team>;
+  setArchived(teamId: string, archived: boolean, actorId: string): Promise<Team>;
+  remove(teamId: string, actorId: string): Promise<void>;
+  setMembers(teamId: string, memberIds: string[], actorId: string): Promise<Team>;
+  setMentors(teamId: string, mentorIds: string[], actorId: string): Promise<Team>;
+  postBulletin(teamId: string, body: string, authorId: string): Promise<Team>;
+  removeBulletin(teamId: string, bulletinId: string): Promise<Team>;
+  getStats(): Promise<TeamStats[]>;
+  listCommendations(staffId?: string): Promise<Commendation[]>;
+  commend(input: { staffId: string; title: string; body: string }, actorId: string): Promise<Commendation>;
+  listSchedules(filter?: { staffId?: string; mentorId?: string; publishedOnly?: boolean }): Promise<EvaluationSchedule[]>;
+  publishSchedule(id: string, actorId: string): Promise<EvaluationSchedule>;
+  rescheduleSchedule(id: string, date: string, actorId: string): Promise<EvaluationSchedule>;
+  sweepMissed(actorId: string | null): Promise<number>;
+}
+
+export interface ApplicationsService {
+  get(): Promise<StaffApplicationSettings>;
+  set(patch: Partial<Pick<StaffApplicationSettings, "open" | "closedMessage" | "opensAt">>, actorId: string): Promise<StaffApplicationSettings>;
+}

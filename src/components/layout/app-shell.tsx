@@ -1,0 +1,195 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { ChevronRight, Eye, Lock } from "lucide-react";
+import { APP_CONFIG } from "@/config/app.config";
+import { findNavItem } from "@/config/navigation";
+import { cn } from "@/lib/utils";
+import { useAuth } from "@/providers/auth-provider";
+import { useTheme } from "@/providers/theme-provider";
+import { useToast } from "@/components/ui/toast";
+import { Button } from "@/components/ui/button";
+import { Avatar } from "@/components/ui/avatar";
+import { AmbientBackground, Logo } from "@/components/domain/logo";
+import { BackToTop } from "./back-to-top";
+import { Sidebar } from "./sidebar";
+import { TopBar } from "./topbar";
+import { MobileNav } from "./mobile-nav";
+import { GlobalSearch } from "./global-search";
+import { SessionGuard } from "./session-guard";
+
+/** Breadcrumb + live URL strip (off by default, toggle in Appearance settings). */
+function UrlBar({ pathname }: { pathname: string }) {
+  const current = findNavItem(pathname);
+  const parts = pathname.split("/").filter(Boolean);
+  return (
+    <div className="mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-surface/60 px-3 py-2 text-xs text-muted backdrop-blur">
+      <Lock className="h-3.5 w-3.5 text-subtle" aria-hidden />
+      <nav aria-label="Breadcrumb" className="flex min-w-0 flex-wrap items-center gap-1">
+        {parts.map((part, i) => {
+          const href = `/${parts.slice(0, i + 1).join("/")}`;
+          const last = i === parts.length - 1;
+          return (
+            <span key={href} className="flex items-center gap-1">
+              {i > 0 && <ChevronRight className="h-3 w-3 text-subtle" aria-hidden />}
+              {last ? <span className="font-medium text-fg">{decodeURIComponent(part)}</span> : <Link href={href} className="transition hover:text-accent">{decodeURIComponent(part)}</Link>}
+            </span>
+          );
+        })}
+      </nav>
+      <span className="ml-auto hidden font-mono text-[11px] text-subtle sm:inline">{current ? `${current.label} · ` : ""}{pathname}</span>
+    </div>
+  );
+}
+
+function ImpersonationBanner() {
+  const { impersonating, stopImpersonation, realUser } = useAuth();
+  const router = useRouter();
+  if (!impersonating || !realUser) return null;
+  return (
+    <div className="sticky top-16 z-20 mb-4 flex flex-col gap-2 rounded-2xl border border-amber-500/40 bg-amber-500/12 p-3 backdrop-blur sm:flex-row sm:items-center">
+      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-amber-500/20 text-amber-600 dark:text-amber-300"><Eye className="h-4.5 w-4.5" /></span>
+      <div className="min-w-0 flex-1">
+        <p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-fg">
+          Impersonating {impersonating.displayName}
+          <span className="rounded-md bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-200">Read-only</span>
+        </p>
+        <p className="text-xs text-muted">
+          You are viewing the portal as {impersonating.displayName}. Changes are blocked
+          {realUser.role === "owner" ? "" : " and sensitive fields are hidden"} — every impersonation session is written to the audit log.
+        </p>
+      </div>
+      <div className="flex shrink-0 items-center gap-2">
+        <Avatar name={impersonating.displayName} src={impersonating.avatar} size="sm" rank={impersonating.role} />
+        <Button size="sm" variant="secondary" onClick={() => void stopImpersonation().then(() => router.push("/dashboard"))}>Back to my account</Button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Cross-fades route content in place. The shell (sidebar, top bar, background) never
+ * unmounts, so navigation feels like a single-page app with no flicker or reflow.
+ */
+function RouteTransition({ pathname, children }: { pathname: string; children: ReactNode }) {
+  const { appearance } = useTheme();
+  const [shown, setShown] = useState(children);
+  const [phase, setPhase] = useState<"in" | "out">("in");
+  const previous = useRef(pathname);
+
+  useEffect(() => {
+    if (previous.current === pathname) {
+      setShown(children);
+      return;
+    }
+    if (appearance.reduceMotion) {
+      previous.current = pathname;
+      setShown(children);
+      window.scrollTo({ top: 0 });
+      return;
+    }
+    setPhase("out");
+    const t = setTimeout(() => {
+      previous.current = pathname;
+      setShown(children);
+      setPhase("in");
+      window.scrollTo({ top: 0, behavior: "auto" });
+    }, 110);
+    return () => clearTimeout(t);
+  }, [pathname, children, appearance.reduceMotion]);
+
+  return (
+    <div
+      className="min-h-[60vh] transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none"
+      style={{ opacity: phase === "out" ? 0 : 1, transform: phase === "out" ? "translateY(6px)" : "none" }}
+    >
+      {shown}
+    </div>
+  );
+}
+
+export function AppShell({ children }: { children: ReactNode }) {
+  const { status, logout, realUser, impersonating } = useAuth();
+  const { appearance } = useTheme();
+  const router = useRouter();
+  const pathname = usePathname();
+  const toast = useToast();
+  const [collapsed, setCollapsed] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+
+  useEffect(() => {
+    setCollapsed(localStorage.getItem(APP_CONFIG.storage.sidebar) === "true");
+  }, []);
+
+  useEffect(() => {
+    if (status === "unauthenticated") router.replace(`/login?next=${encodeURIComponent(pathname)}`);
+  }, [status, router, pathname]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setSearchOpen((o) => !o);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const toggleCollapsed = useCallback(() => {
+    setCollapsed((c) => {
+      localStorage.setItem(APP_CONFIG.storage.sidebar, String(!c));
+      return !c;
+    });
+  }, []);
+
+  const handleLogout = useCallback(async () => {
+    await logout();
+    toast.info("Signed out", "See you next shift.");
+    router.replace("/login");
+  }, [logout, router, toast]);
+
+  if (status !== "authenticated") {
+    return (
+      <div className="grid min-h-screen place-items-center bg-bg">
+        <AmbientBackground />
+        <div className="flex animate-fade-in flex-col items-center gap-4">
+          <Logo size={56} className="animate-pulse-soft" />
+          <p className="text-sm text-muted">{status === "loading" ? "Validating your access token…" : "Redirecting to sign in…"}</p>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen">
+      <AmbientBackground />
+      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-xl focus:bg-surface focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:shadow-pop">
+        Skip to content
+      </a>
+      <Sidebar collapsed={collapsed} onToggleCollapsed={toggleCollapsed} mobileOpen={mobileOpen} onCloseMobile={() => setMobileOpen(false)} onLogout={() => void handleLogout()} />
+      <div className={cn("flex min-h-screen flex-col transition-[padding] duration-300", collapsed ? "lg:pl-[76px]" : "lg:pl-[272px]", impersonating && "impersonating-outline")} style={{ ["--sidebar-w" as string]: collapsed ? "76px" : "272px" }}>
+        <TopBar onOpenMenu={() => setMobileOpen(true)} onOpenSearch={() => setSearchOpen(true)} onLogout={() => void handleLogout()} />
+        <main id="main" className="flex-1 px-4 pb-28 pt-5 sm:px-6 sm:pt-6 lg:px-8 lg:pb-12">
+          <div className="mx-auto w-full max-w-[1600px]">
+            {appearance.urlBar && <UrlBar pathname={pathname} />}
+            <ImpersonationBanner />
+            <RouteTransition pathname={pathname}>{children}</RouteTransition>
+          </div>
+        </main>
+        <MobileNav />
+      </div>
+      <GlobalSearch open={searchOpen} onClose={() => setSearchOpen(false)} />
+      <SessionGuard />
+      <BackToTop />
+      {realUser && (
+        <p className="sr-only" aria-live="polite">
+          Signed in as {realUser.displayName}. {impersonating ? `Impersonating ${impersonating.displayName} in read-only mode.` : ""}
+        </p>
+      )}
+    </div>
+  );
+}

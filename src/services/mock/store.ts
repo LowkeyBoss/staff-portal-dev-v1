@@ -1,0 +1,326 @@
+import { APP_CONFIG } from "@/config/app.config";
+import type {
+  ActivityItem, Announcement, AuditAction, AuditEntry, AuditSeverity, CalendarEvent, Commendation, Evaluation,
+  EvaluationSchedule, HistoryEvent, Mentorship, Notification, PermissionOverride, ProfileLink, SessionInfo, StaffApplicationSettings,
+  StaffMember, StaffRequest, StaffWarning, Suggestion, Team, TrainingProgressRecord,
+} from "@/lib/types";
+import { sleep, uid } from "@/lib/utils";
+import { STAFF_SEED } from "@/data/staff";
+import { EVALUATIONS_SEED } from "@/data/evaluations";
+import { TRAINING_PROGRESS_SEED } from "@/data/training";
+import { ACTIVITY_SEED, ANNOUNCEMENTS_SEED, CALENDAR_SEED, HISTORY_SEED, NOTIFICATIONS_SEED } from "@/data/feed";
+import { REQUESTS_SEED, SUGGESTIONS_SEED } from "@/data/community";
+
+/**
+ * In-memory mock database. Mutations persist to localStorage for the current day so demo
+ * changes survive reloads, while relative dates in the seed stay fresh.
+ */
+export interface MockState {
+  version: number;
+  seededOn: string;
+  staff: StaffMember[];
+  evaluations: Evaluation[];
+  announcements: Announcement[];
+  notifications: Notification[];
+  requests: StaffRequest[];
+  suggestions: Suggestion[];
+  history: HistoryEvent[];
+  activity: ActivityItem[];
+  calendar: CalendarEvent[];
+  trainingProgress: TrainingProgressRecord[];
+  favorites: Record<string, string[]>;
+  audit: AuditEntry[];
+  overrides: PermissionOverride[];
+  mentorships: Mentorship[];
+  warnings: StaffWarning[];
+  sessions: SessionInfo[];
+  counters: { failedLogins: number; impersonations: number; searches: number };
+  teams: Team[];
+  commendations: Commendation[];
+  schedules: EvaluationSchedule[];
+  profileLinks: Record<string, ProfileLink[]>;
+  applications: StaffApplicationSettings;
+}
+
+export const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+const todayKey = () => new Date().toISOString().slice(0, 10);
+export const nowIso = () => new Date().toISOString();
+
+const ACTIVITY_TO_ACTION: Record<string, AuditAction> = {
+  promotion: "staff.role_changed",
+  training: "training.completed",
+  evaluation: "evaluation.completed",
+  suggestion: "suggestion.created",
+  request: "request.created",
+  announcement: "announcement.created",
+  join: "staff.added",
+  leave: "staff.status_changed",
+  standing: "staff.standing_changed",
+  moderation: "staff.profile_updated",
+};
+
+function seedAudit(staff: StaffMember[], history: HistoryEvent[], activity: ActivityItem[]): AuditEntry[] {
+  const name = (id: string | null) => staff.find((s) => s.id === id)?.displayName ?? "System";
+  const fromHistory: AuditEntry[] = history.map((h) => ({
+    id: `AU-h-${h.id}`,
+    at: h.date,
+    actorId: h.actorId,
+    actorName: name(h.actorId),
+    impersonating: null,
+    action: (h.type === "promotion" || h.type === "demotion" ? "staff.role_changed" : h.type === "standing_change" ? "staff.standing_changed" : h.type === "added" ? "staff.added" : h.type === "removed" ? "staff.removed" : h.type === "leave" || h.type === "return" ? "staff.status_changed" : "staff.profile_updated") as AuditAction,
+    targetType: "staff",
+    targetId: h.staffId,
+    targetName: name(h.staffId),
+    severity: h.type === "removed" || h.type === "demotion" ? "warning" : "notice",
+    summary: h.note,
+    detail: `${h.from ?? "—"} → ${h.to ?? "—"}`,
+    ip: "10.0.0.42",
+  }));
+  const fromActivity: AuditEntry[] = activity.map((a) => ({
+    id: `AU-a-${a.id}`,
+    at: a.createdAt,
+    actorId: a.staffId,
+    actorName: name(a.staffId),
+    impersonating: null,
+    action: ACTIVITY_TO_ACTION[a.type] ?? "settings.updated",
+    targetType: null,
+    targetId: null,
+    targetName: null,
+    severity: "info",
+    summary: a.message,
+    detail: null,
+    ip: "10.0.0.42",
+  }));
+  const authEvents: AuditEntry[] = [
+    { id: "AU-1", at: nowIso(), actorId: "PH-0001", actorName: "Carlos", impersonating: null, action: "auth.login", targetType: "session", targetId: "ses-current", targetName: "This device", severity: "info", summary: "Signed in with username and password", detail: "Token version 1 · TTL 60m", ip: "10.0.0.42" },
+    { id: "AU-2", at: new Date(Date.now() - 3_600_000 * 26).toISOString(), actorId: "PH-0013", actorName: "Kai Petrova", impersonating: null, action: "auth.login_failed", targetType: null, targetId: null, targetName: null, severity: "warning", summary: "Failed sign-in attempt (incorrect password)", detail: "3 attempts in 5 minutes", ip: "84.12.9.7" },
+    { id: "AU-3", at: new Date(Date.now() - 3_600_000 * 50).toISOString(), actorId: "PH-0002", actorName: "Priya Nair", impersonating: null, action: "auth.token_rotated", targetType: "portal", targetId: "PH-0014", targetName: "Lena Marsh", severity: "critical", summary: "Token version rotated — all sessions invalidated", detail: "Account disabled pending review", ip: "10.0.0.44" },
+    { id: "AU-4", at: new Date(Date.now() - 3_600_000 * 74).toISOString(), actorId: "PH-0004", actorName: "Dana Whitfield", impersonating: null, action: "warning.issued", targetType: "staff", targetId: "PH-0013", targetName: "Kai Petrova", severity: "warning", summary: "Documented warning issued for activity below minimum", detail: "Review in 30 days", ip: "10.0.0.51" },
+    { id: "AU-5", at: new Date(Date.now() - 3_600_000 * 96).toISOString(), actorId: "PH-0001", actorName: "Carlos", impersonating: "PH-0015", action: "auth.impersonate", targetType: "staff", targetId: "PH-0015", targetName: "Ezra Coleman", severity: "critical", summary: "Started a read-only impersonation session", detail: "Ended after 12 minutes", ip: "10.0.0.42" },
+  ];
+  return [...authEvents, ...fromHistory, ...fromActivity].sort((a, b) => b.at.localeCompare(a.at));
+}
+
+function seed(): MockState {
+  const staff = clone(STAFF_SEED);
+  const history = clone(HISTORY_SEED);
+  const activity = clone(ACTIVITY_SEED);
+  return {
+    version: APP_CONFIG.mock.seedVersion,
+    seededOn: todayKey(),
+    staff,
+    evaluations: clone(EVALUATIONS_SEED),
+    announcements: clone(ANNOUNCEMENTS_SEED),
+    notifications: clone(NOTIFICATIONS_SEED),
+    requests: clone(REQUESTS_SEED),
+    suggestions: clone(SUGGESTIONS_SEED),
+    history,
+    activity,
+    calendar: clone(CALENDAR_SEED),
+    trainingProgress: clone(TRAINING_PROGRESS_SEED),
+    favorites: { "PH-0001": ["RS-raids", "RS-warning-template", "RS-evaluation-template"] },
+    audit: seedAudit(staff, history, activity),
+    overrides: [
+      { id: "PO-1", scope: "rank", target: "senior_mod", permission: "view:analytics", effect: "allow", note: "Senior moderators get read-only analytics during the Q3 pilot.", updatedBy: "PH-0001", updatedAt: new Date(Date.now() - 86_400_000 * 12).toISOString() },
+    ],
+    mentorships: staff.filter((s) => s.mentorId).map((s) => ({ id: `MN-${s.id}`, mentorId: s.mentorId!, menteeId: s.id, startedAt: s.staffSince, notes: null })),
+    warnings: [
+      { id: "WN-1", staffId: "PH-0013", issuedBy: "PH-0004", severity: "documented", reason: "Activity below the moderator minimum for four consecutive weeks.", expectations: "15 report actions per week and complete Moderator Training module 1 before the review date.", createdAt: new Date(Date.now() - 86_400_000 * 4).toISOString(), acknowledgedAt: new Date(Date.now() - 86_400_000 * 3).toISOString(), reviewDate: new Date(Date.now() + 86_400_000 * 26).toISOString() },
+      { id: "WN-2", staffId: "PH-0014", issuedBy: "PH-0004", severity: "final", reason: "No contact for five weeks and unresponsive to staff pings.", expectations: "Make contact with an administrator before the review date or removal will be considered.", createdAt: new Date(Date.now() - 86_400_000 * 20).toISOString(), acknowledgedAt: null, reviewDate: new Date(Date.now() + 86_400_000 * 10).toISOString() },
+      { id: "WN-3", staffId: "PH-0019", issuedBy: "PH-0005", severity: "verbal", reason: "Posted a warning without using the template.", expectations: "Use the warning template for every formal warning.", createdAt: new Date(Date.now() - 86_400_000 * 9).toISOString(), acknowledgedAt: new Date(Date.now() - 86_400_000 * 9).toISOString(), reviewDate: null },
+    ],
+    sessions: [
+      { id: "ses-current", device: "This device · Chrome · macOS", location: "New York, US", issuedAt: new Date(Date.now() - 3_600_000).toISOString(), lastActive: nowIso(), expiresAt: new Date(Date.now() + 3_600_000).toISOString(), current: true, tokenVersion: 1 },
+      { id: "ses-2", device: "iPhone · Discord in-app browser", location: "New York, US", issuedAt: new Date(Date.now() - 86_400_000).toISOString(), lastActive: new Date(Date.now() - 3_600_000 * 19).toISOString(), expiresAt: new Date(Date.now() + 3_600_000 * 5).toISOString(), current: false, tokenVersion: 1 },
+      { id: "ses-3", device: "Windows · Firefox", location: "London, UK", issuedAt: new Date(Date.now() - 86_400_000 * 2).toISOString(), lastActive: new Date(Date.now() - 3_600_000 * 70).toISOString(), expiresAt: new Date(Date.now() - 3_600_000 * 10).toISOString(), current: false, tokenVersion: 0 },
+    ],
+    counters: { failedLogins: 1, impersonations: 1, searches: 0 },
+    teams: seedTeams(),
+    commendations: [
+      { id: "CM-1", staffId: "PH-0010", issuedBy: "PH-0006", title: "Outstanding event moderation", body: "Ran voice moderation for Drag Trivia Night single-handedly and kept it joyful.", createdAt: new Date(Date.now() - 86_400_000 * 5).toISOString() },
+      { id: "CM-2", staffId: "PH-0015", issuedBy: "PH-0005", title: "Fastest Academy completion", body: "Finished the Junior Moderator Academy with a 95% assessment score.", createdAt: new Date(Date.now() - 86_400_000 * 11).toISOString() },
+    ],
+    schedules: seedSchedules(staff),
+    profileLinks: {
+      "PH-0005": [{ id: "PL-1", staffId: "PH-0010", displayName: "Jamie Chen", avatar: null, relationship: "partner", since: new Date(Date.now() - 86_400_000 * 420).toISOString(), note: "Met in the Pride Haven art channels.", confirmed: true }],
+      "PH-0010": [{ id: "PL-2", staffId: "PH-0005", displayName: "Taylor Quinn", avatar: null, relationship: "partner", since: new Date(Date.now() - 86_400_000 * 420).toISOString(), note: null, confirmed: true }],
+      "PH-0003": [{ id: "PL-3", staffId: null, displayName: "Sasha", avatar: null, relationship: "spouse", since: null, note: "Not on the staff team.", confirmed: true }],
+    },
+    applications: { open: true, closedMessage: "Staff applications are currently closed. Watch #announcements for the next recruitment round.", opensAt: null, updatedBy: "PH-0001", updatedAt: nowIso() },
+  };
+}
+
+const TEAM_COLORS = ["#a78bfa", "#60a5fa", "#34d399", "#f472b6", "#fbbf24"];
+
+function seedTeams(): Team[] {
+  const base = [
+    { name: "Aurora Team", slug: "aurora", focus: "support" as const, mentors: ["PH-0002"], members: ["PH-0006", "PH-0010", "PH-0011", "PH-0018"], description: "EU and Africa daytime coverage. Owns the ticket queue and member support." },
+    { name: "Nova Team", slug: "nova", focus: "appeals" as const, mentors: ["PH-0004"], members: ["PH-0005", "PH-0008", "PH-0013", "PH-0014"], description: "Policy stewardship and the punishment appeals process." },
+    { name: "Zenith Team", slug: "zenith", focus: "partnerships" as const, mentors: ["PH-0003"], members: ["PH-0007", "PH-0012", "PH-0009"], description: "Server partnerships, events and APAC coverage." },
+    { name: "Dawn Team", slug: "dawn", focus: "training" as const, mentors: ["PH-0005"], members: ["PH-0015", "PH-0016", "PH-0017", "PH-0019"], description: "The Academy cohort — onboarding and developing our newest moderators." },
+  ];
+  return base.map((t, i) => ({
+    id: `TM-${i + 1}`,
+    name: t.name,
+    slug: t.slug,
+    description: t.description,
+    focus: t.focus,
+    avatar: null,
+    banner: null,
+    bannerPosition: 50,
+    color: TEAM_COLORS[i % TEAM_COLORS.length]!,
+    mentorIds: t.mentors,
+    memberIds: t.members,
+    createdAt: new Date(Date.now() - 86_400_000 * (200 - i * 20)).toISOString(),
+    createdBy: "PH-0001",
+    archived: false,
+    bulletins: i === 3
+      ? [{ id: "BL-1", authorId: "PH-0005", body: "Academy cohort: module 4 is due Friday. Ping me if anything is unclear.", createdAt: new Date(Date.now() - 86_400_000 * 2).toISOString(), pinned: true }]
+      : i === 0
+        ? [{ id: "BL-2", authorId: "PH-0002", body: "Great work clearing the weekend report backlog — 312 reports handled.", createdAt: new Date(Date.now() - 86_400_000 * 4).toISOString(), pinned: false }]
+        : [],
+  }));
+}
+
+/** Quarter helpers: the year is split into four equal windows. */
+export const quarterOf = (d: Date): 1 | 2 | 3 | 4 => (Math.floor(d.getMonth() / 3) + 1) as 1 | 2 | 3 | 4;
+export const quarterStart = (year: number, q: number) => new Date(year, (q - 1) * 3, 1, 0, 0, 0, 0);
+export const quarterEnd = (year: number, q: number) => new Date(year, q * 3, 0, 23, 59, 59, 999);
+
+/**
+ * Auto-schedules one evaluation per remaining quarter from the member's join date.
+ * Someone who joins in Q2 gets three slots, not four.
+ */
+function seedSchedules(staff: StaffMember[]): EvaluationSchedule[] {
+  const year = new Date().getFullYear();
+  const nowQ = quarterOf(new Date());
+  const out: EvaluationSchedule[] = [];
+  staff.forEach((m) => {
+    if (m.account.status === "terminated") return;
+    const joined = new Date(m.staffSince);
+    const firstQ = joined.getFullYear() < year ? 1 : quarterOf(joined);
+    for (let q = firstQ; q <= 4; q++) {
+      const start = quarterStart(year, q);
+      const mid = new Date(start.getFullYear(), start.getMonth() + 1, 15, 17, 0, 0, 0);
+      out.push({
+        id: `ES-${m.id}-${year}Q${q}`,
+        staffId: m.id,
+        mentorId: m.mentorId,
+        year,
+        quarter: q as 1 | 2 | 3 | 4,
+        scheduledFor: mid.toISOString(),
+        published: q < nowQ || (q === nowQ && Math.random() > 0.45),
+        completed: q < nowQ,
+        evaluationId: null,
+        missed: false,
+        createdAt: m.staffSince,
+      });
+    }
+  });
+  return out;
+}
+
+let state: MockState | null = null;
+
+export function getState(): MockState {
+  if (state) return state;
+  if (typeof window !== "undefined") {
+    try {
+      const raw = window.localStorage.getItem(APP_CONFIG.storage.mockStore);
+      if (raw) {
+        const parsed = JSON.parse(raw) as MockState;
+        if (parsed.version === APP_CONFIG.mock.seedVersion && parsed.seededOn === todayKey() && parsed.audit && parsed.teams) {
+          state = parsed;
+          return state;
+        }
+      }
+    } catch {
+      /* ignore corrupted storage */
+    }
+  }
+  state = seed();
+  return state;
+}
+
+const listeners = new Set<() => void>();
+/** Subscribe to data mutations (used to keep global UI such as the notification bell fresh). */
+export function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+export function commit(): void {
+  if (typeof window === "undefined" || !state) return;
+  try {
+    window.localStorage.setItem(APP_CONFIG.storage.mockStore, JSON.stringify(state));
+  } catch {
+    /* storage full or unavailable */
+  }
+  listeners.forEach((fn) => fn());
+}
+
+export function resetState(): void {
+  state = seed();
+  commit();
+}
+
+/** Simulated network latency so loading states are exercised. */
+export async function delay(factor = 1): Promise<void> {
+  const { minDelayMs, maxDelayMs } = APP_CONFIG.mock;
+  await sleep((minDelayMs + Math.random() * (maxDelayMs - minDelayMs)) * factor);
+}
+
+export function pushNotification(userId: string, type: Notification["type"], title: string, body: string, href: string | null): void {
+  getState().notifications.unshift({ id: uid("NT"), userId, type, title, body, href, read: false, createdAt: nowIso() });
+}
+
+/** Records an activity item and, automatically, a matching audit-log entry. */
+export function pushActivity(staffId: string, type: ActivityItem["type"], message: string, href: string | null, actorId: string | null = null): void {
+  const at = nowIso();
+  getState().activity.unshift({ id: uid("AC"), staffId, type, message, href, createdAt: at });
+  pushAudit({ at, actorId: actorId ?? staffId, action: ACTIVITY_TO_ACTION[type] ?? "settings.updated", targetType: "staff", targetId: staffId, severity: "info", summary: message });
+}
+
+export function pushHistory(entry: Omit<HistoryEvent, "id" | "date">): void {
+  getState().history.unshift({ id: uid("HS"), date: nowIso(), ...entry });
+}
+
+export interface AuditInput {
+  at?: string;
+  actorId: string | null;
+  action: AuditAction;
+  targetType?: AuditEntry["targetType"];
+  targetId?: string | null;
+  severity?: AuditSeverity;
+  summary: string;
+  detail?: string | null;
+  impersonating?: string | null;
+}
+
+export function pushAudit(input: AuditInput): void {
+  const s = getState();
+  const actor = input.actorId ? s.staff.find((x) => x.id === input.actorId) : null;
+  const target = input.targetId ? s.staff.find((x) => x.id === input.targetId) : null;
+  s.audit.unshift({
+    id: uid("AU"),
+    at: input.at ?? nowIso(),
+    actorId: input.actorId,
+    actorName: actor?.displayName ?? (input.actorId ? "Unknown staff" : "System"),
+    impersonating: input.impersonating ?? null,
+    action: input.action,
+    targetType: input.targetType ?? null,
+    targetId: input.targetId ?? null,
+    targetName: target?.displayName ?? null,
+    severity: input.severity ?? "info",
+    summary: input.summary,
+    detail: input.detail ?? null,
+    ip: "10.0.0.42",
+  });
+  if (s.audit.length > 600) s.audit.length = 600;
+}
+
+export function findStaff(id: string): StaffMember | undefined {
+  return getState().staff.find((s) => s.id === id);
+}
+
+export const staffName = (id: string | null): string => (id ? findStaff(id)?.displayName ?? "Former staff" : "System");
