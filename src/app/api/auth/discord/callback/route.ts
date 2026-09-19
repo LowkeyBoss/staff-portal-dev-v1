@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
-import { db } from "@/db";
+import { getDb } from "@/db";
 import { authSessions, staffAccounts } from "@/db/schema";
 import { APP_CONFIG } from "@/config/app.config";
 import { clientIp, createSession, deviceFromUA, tokenCookie, writeAudit } from "@/server/auth";
@@ -56,7 +56,7 @@ export async function GET(request: Request) {
     return fail("Could not reach Discord. Please try again.");
   }
 
-  const [account] = await db.select().from(staffAccounts).where(eq(staffAccounts.discordId, discordUser.id)).limit(1);
+  const [account] = await getDb().select().from(staffAccounts).where(eq(staffAccounts.discordId, discordUser.id)).limit(1);
   const ip = clientIp(request);
   const device = deviceFromUA(request.headers.get("user-agent"));
 
@@ -69,7 +69,7 @@ export async function GET(request: Request) {
     return fail(account.status === "terminated" ? "Your staff account has been terminated." : "Your account has been temporarily disabled. Ask administration in Discord for details.", 403);
   }
 
-  await db.delete(authSessions).where(eq(authSessions.userId, account.id));
+  await getDb().delete(authSessions).where(eq(authSessions.userId, account.id));
   const session = await createSession(account, { device, location: "Discord OAuth", ip });
   await writeAudit({ actorId: account.id, actorName: account.displayName, action: "auth.login", severity: "info", summary: "Signed in with Discord", detail: `Token v${account.tokenVersion} · session ${session.sessionId}`, targetType: "session", targetId: session.sessionId, ip });
 

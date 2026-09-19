@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
-import { db } from "@/db";
+import { getDb } from "@/db";
 import { authSessions } from "@/db/schema";
 import { APP_CONFIG } from "@/config/app.config";
 import { clientIp, createSession, deviceFromUA, findAccountByIdentifier, tokenCookie, verifyPassword, writeAudit } from "@/server/auth";
@@ -57,7 +57,7 @@ export async function POST(request: Request) {
   }
 
   // Retire stale sessions for this account.
-  await db.delete(authSessions).where(eq(authSessions.userId, account.id));
+  await getDb().delete(authSessions).where(eq(authSessions.userId, account.id));
   const { token, sessionId } = await createSession(account, { device, location: account.birthday ? "—" : "—", ip });
   await writeAudit({ actorId: account.id, actorName: account.displayName, action: "auth.login", severity: "info", summary: "Signed in with username and password", detail: `Token v${account.tokenVersion} · session ${sessionId}`, targetType: "session", targetId: sessionId, ip });
 

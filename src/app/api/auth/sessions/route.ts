@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { and, desc, eq, isNull, ne } from "drizzle-orm";
-import { db } from "@/db";
+import { getDb } from "@/db";
 import { authSessions, staffAccounts } from "@/db/schema";
 import { readTokenCookie, resolveSession, writeAudit } from "@/server/auth";
 
@@ -11,7 +11,7 @@ export async function GET(request: Request) {
   const resolved = await resolveSession(readTokenCookie(request.headers.get("cookie")));
   if (!resolved.ok || !resolved.account) return NextResponse.json({ error: resolved.message ?? "Sign-in required." }, { status: 401 });
 
-  const rows = await db
+  const rows = await getDb()
     .select()
     .from(authSessions)
     .where(and(eq(authSessions.userId, resolved.account.id), isNull(authSessions.revokedAt)))
@@ -42,14 +42,14 @@ export async function POST(request: Request) {
   const body = (await request.json().catch(() => ({}))) as { sessionId?: string; others?: boolean };
 
   if (body.others) {
-    await db.update(authSessions).set({ revokedAt: new Date() }).where(and(eq(authSessions.userId, resolved.account.id), isNull(authSessions.revokedAt), ne(authSessions.id, resolved.session?.id ?? "")));
+    await getDb().update(authSessions).set({ revokedAt: new Date() }).where(and(eq(authSessions.userId, resolved.account.id), isNull(authSessions.revokedAt), ne(authSessions.id, resolved.session?.id ?? "")));
     await writeAudit({ actorId: resolved.account.id, actorName: resolved.account.displayName, action: "auth.session_revoked", severity: "warning", summary: "Signed out all other sessions" });
     return NextResponse.json({ ok: true });
   }
   if (!body.sessionId) return NextResponse.json({ error: "Provide a sessionId." }, { status: 400 });
   if (body.sessionId === resolved.session?.id) return NextResponse.json({ error: "You can't revoke the session you're currently using." }, { status: 400 });
 
-  await db.update(authSessions).set({ revokedAt: new Date() }).where(and(eq(authSessions.id, body.sessionId), eq(authSessions.userId, resolved.account.id)));
+  await getDb().update(authSessions).set({ revokedAt: new Date() }).where(and(eq(authSessions.id, body.sessionId), eq(authSessions.userId, resolved.account.id)));
   await writeAudit({ actorId: resolved.account.id, actorName: resolved.account.displayName, action: "auth.session_revoked", severity: "warning", summary: `Revoked session ${body.sessionId}`, targetType: "session", targetId: body.sessionId });
   return NextResponse.json({ ok: true });
 }
@@ -73,12 +73,12 @@ export async function PATCH(request: Request) {
     patch.statusSince = new Date().toISOString();
   }
   if (body.rotateToken || (body.status && body.status !== "active")) {
-    const [target] = await db.select().from(staffAccounts).where(eq(staffAccounts.id, body.staffId)).limit(1);
+    const [target] = await getDb().select().from(staffAccounts).where(eq(staffAccounts.id, body.staffId)).limit(1);
     if (target) patch.tokenVersion = target.tokenVersion + 1;
   }
-  await db.update(staffAccounts).set(patch).where(eq(staffAccounts.id, body.staffId));
+  await getDb().update(staffAccounts).set(patch).where(eq(staffAccounts.id, body.staffId));
   if (patch.tokenVersion) {
-    await db.update(authSessions).set({ revokedAt: new Date() }).where(and(eq(authSessions.userId, body.staffId), isNull(authSessions.revokedAt)));
+    await getDb().update(authSessions).set({ revokedAt: new Date() }).where(and(eq(authSessions.userId, body.staffId), isNull(authSessions.revokedAt)));
   }
   await writeAudit({
     actorId: resolved.account.id,

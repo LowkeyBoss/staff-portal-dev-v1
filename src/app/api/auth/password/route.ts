@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
-import { db } from "@/db";
+import { getDb } from "@/db";
 import { staffAccounts } from "@/db/schema";
 import { hashPassword, readTokenCookie, resolveSession, verifyPassword, writeAudit } from "@/server/auth";
 
@@ -17,7 +17,7 @@ export async function POST(request: Request) {
   if (next.length < 10) return NextResponse.json({ error: "New password must be at least 10 characters." }, { status: 400 });
   if (!/[0-9]/.test(next) || !/[A-Za-z]/.test(next)) return NextResponse.json({ error: "Use a mix of letters and numbers." }, { status: 400 });
 
-  await db.update(staffAccounts).set({ passwordHash: hashPassword(next), mustChangePassword: false, updatedAt: new Date() }).where(eq(staffAccounts.id, resolved.account.id));
+  await getDb().update(staffAccounts).set({ passwordHash: hashPassword(next), mustChangePassword: false, updatedAt: new Date() }).where(eq(staffAccounts.id, resolved.account.id));
   await writeAudit({ actorId: resolved.account.id, actorName: resolved.account.displayName, action: "auth.password_changed", severity: "notice", summary: "Password changed" });
   return NextResponse.json({ ok: true });
 }

@@ -1,0 +1,32 @@
+# Dependencies
+node_modules/
+
+# Next.js / Vercel output and local project linkage
+.next/
+.vercel/
+next-env.d.ts
+
+# Generated build, test, and cache artifacts
+out/
+build/
+dist/
+coverage/
+playwright-report/
+test-results/
+.cache/
+.turbo/
+.eslintcache
+*.tsbuildinfo
+
+# Local environment files and secrets (keep the documented template)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Local logs and operating-system files
+logs/
+*.log
+.DS_Store
+Thumbs.db

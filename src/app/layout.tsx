@@ -1,12 +1,26 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
-import { Inter, Sora } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 import { AppProviders } from "@/providers/app-providers";
 import { APP_CONFIG } from "@/config/app.config";
 
-const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
-const sora = Sora({ subsets: ["latin"], variable: "--font-sora", display: "swap", weight: ["500", "600", "700"] });
+const inter = localFont({
+  src: "../assets/fonts/Inter-Variable.woff2",
+  variable: "--font-inter",
+  display: "swap",
+  weight: "100 900",
+  style: "normal",
+});
+const sora = localFont({
+  src: [
+    { path: "../assets/fonts/Sora-Variable.woff2", weight: "500", style: "normal" },
+    { path: "../assets/fonts/Sora-Variable.woff2", weight: "600", style: "normal" },
+    { path: "../assets/fonts/Sora-Variable.woff2", weight: "700", style: "normal" },
+  ],
+  variable: "--font-sora",
+  display: "swap",
+});
 
 export const metadata: Metadata = {
   title: { default: APP_CONFIG.appName, template: `%s · ${APP_CONFIG.shortName}` },
