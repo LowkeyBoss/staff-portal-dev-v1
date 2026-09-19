@@ -2,12 +2,22 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import type { PermissionOverride, Role, StaffMember } from "@/lib/types";
-import { APP_CONFIG } from "@/config/app.config";
-import { hasAnyPermission, hasPermission, setPermissionOverrides, type Permission } from "@/lib/permissions";
+import { APP_CONFIG, IS_PRODUCTION } from "@/config/app.config";
+import { hasPermission, setPermissionOverrides, type Permission } from "@/lib/permissions";
 import { AuthError } from "@/lib/auth-error";
 import { auditService, authService, permissionsService, staffService, subscribeToChanges } from "@/services";
+import { clearLegacyClientAuthStorage, mergeProfile, apiStartImpersonation, apiStopImpersonation, type ApiUser } from "@/services/api/auth";
 
 export type AuthStatus = "loading" | "authenticated" | "unauthenticated";
+
+/**
+ * Server-verified session snapshot (production). Built by the (portal) layout at request
+ * time so the first client render is already authenticated — no "validating token" flash.
+ */
+export interface AuthBootstrap {
+  user: ApiUser;
+  impersonating: ApiUser | null;
+}
 
 interface AuthContextValue {
   /** The identity the portal is currently rendering (impersonated, if impersonating). */
@@ -43,17 +53,40 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-export function AuthProvider({ children }: { children: ReactNode }) {
-  const [realUser, setRealUser] = useState<StaffMember | null>(null);
-  const [status, setStatus] = useState<AuthStatus>("loading");
+/** Synchronous identity derivation from a server bootstrap payload. */
+function bootstrapUser(bootstrap: AuthBootstrap): { realUser: StaffMember; impersonating: StaffMember | null } {
+  const realUser = mergeProfile(null, bootstrap.user, bootstrap.user.tokenExpiresAt ?? null);
+  const impersonating = bootstrap.impersonating ? mergeProfile(null, bootstrap.impersonating, null) : null;
+  return { realUser, impersonating };
+}
+
+export function AuthProvider({
+  children,
+  bootstrap = null,
+  autoValidate = true,
+}: {
+  children: ReactNode;
+  /** Production: server-verified session snapshot for this request (skips the loading state). */
+  bootstrap?: AuthBootstrap | null;
+  /** Demo: validate the local mock session on mount. Login sets this false in production. */
+  autoValidate?: boolean;
+}) {
+  const initial = useMemo(() => (bootstrap ? bootstrapUser(bootstrap) : null), [bootstrap]);
+  const [realUser, setRealUser] = useState<StaffMember | null>(initial?.realUser ?? null);
+  const [status, setStatus] = useState<AuthStatus>(initial ? "authenticated" : autoValidate ? "loading" : "unauthenticated");
   const [demoRole, setDemoRoleState] = useState<Role | null>(null);
-  const [impersonating, setImpersonating] = useState<StaffMember | null>(null);
+  const [impersonating, setImpersonating] = useState<StaffMember | null>(initial?.impersonating ?? null);
   const [overrides, setOverrides] = useState<PermissionOverride[]>([]);
-  const [sessionExpiresAt, setSessionExpiresAt] = useState<string | null>(null);
-  const [tokenVersion, setTokenVersion] = useState<number | null>(null);
+  const [sessionExpiresAt, setSessionExpiresAt] = useState<string | null>(initial ? (bootstrap?.user.tokenExpiresAt ?? null) : null);
+  const [tokenVersion, setTokenVersion] = useState<number | null>(initial ? (bootstrap?.user.tokenVersion ?? null) : null);
   const [secondsRemaining, setSecondsRemaining] = useState<number | null>(null);
 
   const user = impersonating ?? realUser;
+
+  /* Production: drop stale Phase 1 client-side auth artifacts once. */
+  useEffect(() => {
+    if (IS_PRODUCTION) clearLegacyClientAuthStorage();
+  }, []);
 
   const reloadOverrides = useCallback(async () => {
     try {
@@ -85,9 +118,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  // Session bootstrap already happened server-side in production; only the demo mock
+  // session needs client-side validation on mount.
   useEffect(() => {
-    void refresh().catch(() => undefined);
-  }, [refresh]);
+    if (!initial && autoValidate) void refresh().catch(() => undefined);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if (status === "authenticated") void reloadOverrides();
@@ -153,6 +189,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const startImpersonation = useCallback(
     async (staffId: string) => {
       if (!realUser) return;
+      if (IS_PRODUCTION) {
+        // Server-side authorization (rank, target lookup) + signed marker cookie + audit.
+        const target = await apiStartImpersonation(staffId);
+        setImpersonating(mergeProfile(null, target, null));
+        return;
+      }
       const target = await staffService.getById(staffId);
       if (!target) throw new Error("Staff member not found.");
       setImpersonating(target);
@@ -164,13 +206,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const stopImpersonation = useCallback(async () => {
     if (!realUser || !impersonating) return;
+    if (IS_PRODUCTION) {
+      await apiStopImpersonation();
+      setImpersonating(null);
+      return;
+    }
     await auditService.record({ actorId: realUser.id, action: "auth.impersonate_end", targetType: "staff", targetId: impersonating.id, severity: "notice", summary: `Ended impersonation of ${impersonating.displayName}` });
     setImpersonating(null);
     if (typeof window !== "undefined") window.localStorage.removeItem(APP_CONFIG.storage.impersonation);
   }, [realUser, impersonating]);
 
-  /* Restore an impersonation session across reloads. */
+  /* Restore a demo impersonation session across reloads (production uses the server cookie,
+     delivered via the bootstrap payload instead). */
   useEffect(() => {
+    if (IS_PRODUCTION) return;
     if (status !== "authenticated" || !realUser || !APP_CONFIG.features.impersonation) return;
     const saved = typeof window !== "undefined" ? window.localStorage.getItem(APP_CONFIG.storage.impersonation) : null;
     if (!saved || saved === impersonating?.id) return;
@@ -200,8 +249,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (next) {
       setSessionExpiresAt(next.expiresAt);
       setTokenVersion(next.tokenVersion);
+    } else {
+      // The server refused renewal (expired/revoked) — re-validate so the guard signs out.
+      await refresh();
     }
-  }, []);
+  }, [refresh]);
 
   const value = useMemo<AuthContextValue>(
     () => ({

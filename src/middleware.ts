@@ -1,23 +1,33 @@
 import { NextResponse, type NextRequest } from "next/server";
-
-const COOKIE = process.env.PH_TOKEN_COOKIE ?? "ph_token";
-const IS_PRODUCTION = process.env.NEXT_PUBLIC_APP_ENV === "production";
+import { APP_CONFIG } from "@/config/app.config";
 
 /**
  * Edge guard for production deployments.
  *
  * Middleware cannot verify the HMAC signature (node:crypto is unavailable on the edge),
  * so it enforces the first line of defence: no token cookie → no dashboard. The signed
- * token, its expiry, its version and the account status are then validated server-side by
- * /api/auth/session, and the client redirects on any 401.
+ * token, its expiry, its version, the idle window and the account status are then
+ * validated server-side by the (portal) layout and /api/auth/session, and the client
+ * redirects on any 401.
+ *
+ * The cookie name comes from APP_CONFIG.auth.cookieName — the SAME source the server
+ * auth code uses (Phase 2 resolved the Phase 1 middleware/env-var mismatch).
+ *
+ * The original path + query is forwarded via `x-ph-path` so the protected layout can
+ * preserve the full deep link (including query string) in its `?next=` redirect.
  *
  * In demo/beta this is a no-op so the mock service layer controls access.
  */
 export function middleware(request: NextRequest) {
-  if (!IS_PRODUCTION) return NextResponse.next();
   const { pathname, search } = request.nextUrl;
-  const token = request.cookies.get(COOKIE)?.value;
-  if (token) return NextResponse.next();
+  if (APP_CONFIG.environment !== "production") return NextResponse.next();
+
+  const token = request.cookies.get(APP_CONFIG.auth.cookieName)?.value;
+  if (token) {
+    const headers = new Headers(request.headers);
+    headers.set("x-ph-path", pathname + search);
+    return NextResponse.next({ request: { headers } });
+  }
 
   const login = request.nextUrl.clone();
   login.pathname = "/login";

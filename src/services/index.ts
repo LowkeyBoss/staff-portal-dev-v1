@@ -1,11 +1,12 @@
 /**
  * Service registry — the single integration boundary between the UI and data.
  *
- * The UI imports services from here only. Authentication swaps to the real API
- * automatically in production (`NEXT_PUBLIC_APP_ENV=production`); every other service
- * still runs on the mock layer until its `/api/*` counterpart exists. To finish the
- * migration, implement the interfaces in `./types.ts` against the API and swap the
- * assignments below — no component changes required.
+ * The UI imports services from here only. Authentication and account/session
+ * administration swap to the real API automatically in production
+ * (`NEXT_PUBLIC_APP_ENV=production`); every other service still runs on the mock layer
+ * until its `/api/*` counterpart exists. To finish the migration, implement the
+ * interfaces in `./types.ts` against the API and swap the assignments below — no
+ * component changes required.
  */
 import { IS_PRODUCTION } from "@/config/app.config";
 import type {
@@ -15,6 +16,7 @@ import type {
   TeamService, TrainingService, UploadService,
 } from "./types";
 import { apiAuthService } from "./api/auth";
+import { apiSessionService } from "./api/sessions";
 import { mockAuthService } from "./mock/auth";
 import { mockStaffService } from "./mock/staff";
 import { mockEvaluationService } from "./mock/performance";
@@ -43,7 +45,7 @@ export const requestService: RequestService = mockRequestService;
 export const suggestionService: SuggestionService = mockSuggestionService;
 export const auditService: AuditService = mockAuditService;
 export const permissionsService: PermissionsService = mockPermissionsService;
-export const sessionService: SessionService = mockSessionService;
+export const sessionService: SessionService = IS_PRODUCTION ? apiSessionService : mockSessionService;
 export const mentorshipService: MentorshipService = mockMentorshipService;
 export const analyticsService: AnalyticsService = mockAnalyticsService;
 export const settingsService: SettingsService = mockSettingsService;
