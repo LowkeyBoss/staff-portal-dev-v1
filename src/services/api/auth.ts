@@ -117,8 +117,9 @@ export const apiAuthService: AuthService = {
     return identityFromUser(data.user);
   },
 
-  async updateProfile() {
-    throw new Error("Profile persistence is not yet available in production.");
+  async updateProfile(userId, patch) {
+    const { staff } = await call<{ staff: StaffMember }>(`/staff/${encodeURIComponent(userId)}`, { method: "PATCH", body: JSON.stringify(patch) });
+    return staff;
   },
 
   async changePassword(_userId, current, next) {

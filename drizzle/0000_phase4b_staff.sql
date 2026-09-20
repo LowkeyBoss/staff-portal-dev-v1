@@ -90,7 +90,8 @@ CREATE TABLE IF NOT EXISTS "mentorships" (
 	"started_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"ended_at" timestamp with time zone,
 	"extended_until" timestamp with time zone,
-	"goals" text DEFAULT '' NOT NULL,
+	"expected_end" timestamp with time zone,
+	"goals" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"notes" text DEFAULT '' NOT NULL,
 	"created_by" text,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
@@ -274,4 +275,5 @@ ALTER TABLE "staff_accounts" ADD COLUMN IF NOT EXISTS "staff_since" timestamp wi
 ALTER TABLE "staff_accounts" ADD COLUMN IF NOT EXISTS "staff_until" timestamp with time zone;
 --> statement-breakpoint
 ALTER TABLE "staff_accounts" ADD COLUMN IF NOT EXISTS "standing" text;
+ALTER TABLE "mentorships" ADD COLUMN IF NOT EXISTS "expected_end" timestamp with time zone;
 --> statement-breakpoint

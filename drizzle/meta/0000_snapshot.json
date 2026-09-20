@@ -740,10 +740,11 @@
         },
         "goals": {
           "name": "goals",
-          "type": "text",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": true,
-          "default": "''"
+          "autoincrement": false,
+          "default": "'[]'::jsonb"
         },
         "notes": {
           "name": "notes",
@@ -771,6 +772,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "expected_end": {
+          "name": "expected_end",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         }
       },
       "indexes": {

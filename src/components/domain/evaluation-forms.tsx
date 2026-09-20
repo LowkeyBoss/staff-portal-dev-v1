@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import type { Evaluation, EvaluationScores, StaffMember } from "@/lib/types";
-import { ROLE_META, STANDING_META, standingFromScore, standingMeta } from "@/lib/permissions";
+import { ROLE_META, standingMeta } from "@/lib/permissions";
 import { overallFromScores } from "@/data/evaluations";
 import { evaluationService } from "@/services";
 import { useCurrentUser } from "@/providers/auth-provider";
@@ -88,7 +88,6 @@ export function CompleteEvaluationModal({ evaluation, staff, open, onClose, onCo
 
   if (!evaluation) return null;
   const overall = overallFromScores(scores);
-  const standing = standingFromScore(overall);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -100,7 +99,7 @@ export function CompleteEvaluationModal({ evaluation, staff, open, onClose, onCo
     setBusy(true);
     try {
       const done = await evaluationService.complete(evaluation.id, { scores, strengths: s, improvements: i, notes: notes.trim() });
-      toast.success("Evaluation completed", `${staff?.displayName ?? "Staff member"} now has ${STANDING_META[done.standing].label} (${done.overallScore}).`);
+      toast.success("Evaluation completed", `${staff?.displayName ?? "Staff member"} received an overall of ${done.overallScore}/10. Standing is unchanged and stays a separate decision.`);
       onCompleted(done);
       onClose();
     } catch (err) {
@@ -117,7 +116,7 @@ export function CompleteEvaluationModal({ evaluation, staff, open, onClose, onCo
           <div className="flex items-center gap-3 rounded-2xl border border-border bg-surface-2/60 p-3">
             <Avatar name={staff.displayName} src={staff.avatar} size="md" />
             <div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold text-fg">{staff.displayName}</p><p className="text-xs text-muted">Current: <StandingIcon standing={staff.standing} className="h-4 w-4" /> {standingMeta(staff.standing).label}</p></div>
-            <div className="text-right"><p className="text-[11px] uppercase tracking-wider text-subtle">New overall</p><p className="font-display text-xl font-semibold text-fg">{overall.toFixed(1)} <span className="text-sm"><StandingIcon standing={standing} className="h-4 w-4" /></span></p></div>
+            <div className="text-right"><p className="text-[11px] uppercase tracking-wider text-subtle">New overall</p><p className="font-display text-xl font-semibold text-fg">{overall.toFixed(1)} <span className="text-sm text-muted">/ 10</span></p></div>
           </div>
         )}
         {error && <p role="alert" className="rounded-xl border border-danger/30 bg-danger/8 px-3 py-2 text-sm text-danger">{error}</p>}

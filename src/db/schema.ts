@@ -254,7 +254,8 @@ export const mentorships = pgTable(
     endedAt: timestamp("ended_at", { withTimezone: true }),
     /** Academy extension deadline (up to 8 extra weeks). */
     extendedUntil: timestamp("extended_until", { withTimezone: true }),
-    goals: text("goals").notNull().default(""),
+    expectedEnd: timestamp("expected_end", { withTimezone: true }),
+    goals: jsonb("goals").notNull().default([]),
     notes: text("notes").notNull().default(""),
     createdBy: text("created_by"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

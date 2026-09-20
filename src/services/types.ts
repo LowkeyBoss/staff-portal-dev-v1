@@ -5,6 +5,7 @@ import type {
   PunishmentGuideline, RequestStatus, RequestType, Resource, Role, SearchResult, Session, SessionInfo, StaffMember, StaffRequest,
   StaffStatus, StaffWarning, Standing, Suggestion, SuggestionStatus, TrainingModule, TrainingProgressRecord, TrainingTrack, UserPreferences,
   WarningSeverity,
+  ChangelogCategory, ChangelogEntry, StaffRecord, StaffRecordKind,
 } from "@/lib/types";
 
 /**
@@ -221,7 +222,7 @@ export interface SessionService {
 
 export interface MentorshipService {
   listMentorships(): Promise<Mentorship[]>;
-  assignMentor(menteeId: string, mentorId: string, actorId: string): Promise<Mentorship[]>;
+  assignMentor(menteeId: string, mentorId: string, actorId: string, kind?: "academy" | "mentorship"): Promise<Mentorship[]>;
   listWarnings(staffId?: string): Promise<StaffWarning[]>;
   issueWarning(input: { staffId: string; severity: WarningSeverity; reason: string; expectations: string; reviewDate: string | null }, actorId: string): Promise<StaffWarning>;
   acknowledgeWarning(id: string, staffId: string): Promise<StaffWarning>;
@@ -269,6 +270,21 @@ export interface AnalyticsService {
   getMetrics(): Promise<PortalMetrics>;
 }
 
+
+export interface RecordsService {
+  list(staffId?: string): Promise<StaffRecord[]>;
+  create(input: { staffId: string; kind: StaffRecordKind; severity?: WarningSeverity | null; title: string; body: string; reviewAt?: string | null }): Promise<StaffRecord>;
+  resolve(id: string, resolutionNote: string): Promise<void>;
+  acknowledge(id: string): Promise<void>;
+}
+
+export interface ChangelogService {
+  /** Published entries for everyone; drafts and archived entries for managers. */
+  list(): Promise<ChangelogEntry[]>;
+  create(input: { version: string; title: string; summary: string; sections: Array<{ category: ChangelogCategory; items: string[] }>; status: "draft" | "published"; releasedAt?: string | null }): Promise<ChangelogEntry>;
+  update(id: string, patch: Partial<Pick<ChangelogEntry, "title" | "summary" | "status">> & { sections?: Array<{ category: ChangelogCategory; items: string[] }> }): Promise<ChangelogEntry>;
+  remove(id: string): Promise<void>;
+}
 
 /* ------------------------------------------------------------------ */
 /*  Per-account settings, uploads and profile links                    */

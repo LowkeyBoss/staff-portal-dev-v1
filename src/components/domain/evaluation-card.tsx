@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { CalendarClock, CheckCheck, ChevronRight, Sparkles, Target } from "lucide-react";
 import type { Evaluation, StaffMember } from "@/lib/types";
-import { STANDING_META } from "@/lib/permissions";
+import { standingMeta } from "@/lib/permissions";
 import { cn, formatDate } from "@/lib/utils";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -25,7 +25,7 @@ const scoreTone = (v: number): "success" | "brand" | "warning" | "danger" => (v 
 
 export function EvaluationCard({ evaluation, staff, evaluator, onOpen, showStaff, onComplete }: { evaluation: Evaluation; staff?: StaffMember | null; evaluator?: StaffMember | null; onOpen(): void; showStaff?: boolean; onComplete?(): void }) {
   const scheduled = evaluation.status !== "completed";
-  const m = STANDING_META[evaluation.standing];
+  const m = standingMeta(evaluation.standing);
   return (
     <article className={cn("card-hover relative flex flex-col overflow-hidden rounded-2xl border border-border bg-surface p-5 shadow-card", !evaluation.acknowledged && !scheduled && "ring-1 ring-accent/30")}>
       {!evaluation.acknowledged && !scheduled && <span className="absolute right-4 top-4 h-2 w-2 rounded-full bg-accent shadow-glow" aria-label="Unread" />}
@@ -88,7 +88,7 @@ export function EvaluationCard({ evaluation, staff, evaluator, onOpen, showStaff
 export function EvaluationDetailModal({ evaluation, staff, evaluator, open, onClose, onAcknowledge, canAcknowledge }: { evaluation: Evaluation | null; staff?: StaffMember | null; evaluator?: StaffMember | null; open: boolean; onClose(): void; onAcknowledge?(id: string): Promise<void>; canAcknowledge?: boolean }) {
   const [busy, setBusy] = useState(false);
   if (!evaluation) return null;
-  const m = STANDING_META[evaluation.standing];
+  const m = standingMeta(evaluation.standing);
   const ack = async () => {
     if (!onAcknowledge) return;
     setBusy(true);
