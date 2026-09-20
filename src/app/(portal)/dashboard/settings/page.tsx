@@ -318,6 +318,13 @@ function AppearanceSection() {
             <SelectMenu ariaLabel="Navigation position" id="st-navpos" value={appearance.sidebarOrientation} onChange={(v) => { setAppearance({ sidebarOrientation: v }); toast.success(`Navigation moved to the ${v}`); }} options={[{ value: "left", label: "Left (default)" }, { value: "right", label: "Right" }, { value: "top", label: "Top bar" }, { value: "bottom", label: "Bottom bar" }]} />
           </Field>
         </div>
+        {appearance.effects !== "disabled" && (
+          <div className="mt-4 border-t border-border pt-4">
+            <div className="mb-1.5 flex items-center justify-between text-sm"><label htmlFor="st-intensity" className="font-medium text-fg">Effect intensity</label><span className="font-display text-base font-semibold text-accent">{Math.round((appearance.effectsIntensity ?? 1) * 100)}%</span></div>
+            <input id="st-intensity" type="range" min={0.5} max={1.4} step={0.05} value={appearance.effectsIntensity ?? 1} onChange={(e) => setAppearance({ effectsIntensity: Number(e.target.value) })} className="w-full" aria-valuetext={`${Math.round((appearance.effectsIntensity ?? 1) * 100)} percent`} />
+            <p className="mt-1 text-xs text-muted">Scales the ambient background glow and drift. Subtle (50%) to vivid (140%).</p>
+          </div>
+        )}
         <div className="mt-2">
           <Switch checked={appearance.reduceMotion} onChange={(v) => { setAppearance({ reduceMotion: v }); toast.success(v ? "Reduced motion enabled" : "Animations restored"); }} label="Reduce motion (strongest)" description="Removes animations and transitions entirely, overriding the level above." />
         </div>

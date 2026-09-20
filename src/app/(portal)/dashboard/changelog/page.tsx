@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Archive, ChevronDown, History, Pencil, Plus, Trash2 } from "lucide-react";
+import { Archive, BookOpen, ChevronDown, History, Pencil, Plus, Trash2 } from "lucide-react";
 import type { ChangelogCategory, ChangelogEntry } from "@/lib/types";
 import { formatDate } from "@/lib/utils";
+import { DASHBOARD_VERSION } from "@/config/app.config";
 import { changelogService } from "@/services";
 import { useAuth } from "@/providers/auth-provider";
 import { useToast } from "@/components/ui/toast";
@@ -14,6 +15,32 @@ import { SelectMenu } from "@/components/ui/select-menu";
 import { Modal, ConfirmDialog } from "@/components/ui/modal";
 import { Badge } from "@/components/ui/badge";
 import { EmptyState, ErrorState, SkeletonCard } from "@/components/ui/feedback";
+
+/**
+ * The one historical fact set that is actually known. Recorded verbatim here
+ * instead of reconstructed: exact V1 release details were not carried over,
+ * so nothing is invented for them.
+ */
+const V2_INITIAL: ChangelogEntry = {
+  id: "builtin-v2-0-0",
+  version: "2.0.0",
+  title: "V2 dashboard launches",
+  summary: "The Pride Haven staff portal moves to its new V2 dashboard. Exact V1 release details were not carried over and are left blank rather than reconstructed.",
+  sections: [
+    { category: "added", items: [
+      "New V2 dashboard for the Pride Haven staff team, built on the same design language with a refreshed, persistent shell.",
+      "Built-in versioning guide on this page (see below).",
+    ] },
+    { category: "changed", items: [
+      "V2 context: the original dashboard was created in February 2026 and remained active until June 2026. Precise per-release changes from that period are unknown and are intentionally not listed.",
+    ] },
+  ],
+  status: "published",
+  releasedAt: null,
+  createdBy: null,
+  createdAt: "",
+  updatedAt: "",
+};
 
 /**
  * Portal changelogs (Phase 4I). Readable by every authenticated member.
@@ -61,13 +88,20 @@ export default function ChangelogPage() {
     <div>
       <PageHeader
         eyebrow="Portal"
-        title="Changelog"
-        description="What changed in the staff portal, release by release. The record starts when tracking started; periods before it have no entries."
+        title={`Changelog · v${DASHBOARD_VERSION}`}
+        description={`Current version ${DASHBOARD_VERSION}. What changed in the staff portal, release by release. The record starts when tracking started; periods before it have no entries.`}
         actions={manage ? <Button variant="primary" leftIcon={<Plus className="h-4 w-4" />} onClick={() => setEditor("new")}>New entry</Button> : undefined}
       />
 
       {error && <ErrorState onRetry={reload} />}
       {!entries && !error && <div className="grid gap-4 md:grid-cols-2">{[0, 1, 2, 3].map((i) => <SkeletonCard key={i} />)}</div>}
+
+      {entries && published.length === 0 && (
+        <div className="mb-4 space-y-4">
+          <V2InitialEntry />
+          <VersioningGuide />
+        </div>
+      )}
 
       {entries && entries.length === 0 && (
         <EmptyState
@@ -78,6 +112,8 @@ export default function ChangelogPage() {
             : "When a release is published it will appear here for the whole team."}
         />
       )}
+
+      {entries && published.length > 0 && <VersioningGuide />}
 
       {entries && (
         <div className="space-y-4">
@@ -94,6 +130,7 @@ export default function ChangelogPage() {
             <EmptyState icon={History} title="Nothing published yet" description="Published releases will appear here." />
           )}
           <ol className="relative space-y-4 border-l border-border pl-5">
+            <li><EntryCard entry={V2_INITIAL} expanded={open.has(V2_INITIAL.id)} onToggle={() => toggle(open, setOpen, V2_INITIAL.id)} manage={false} onEdit={() => undefined} onDelete={() => undefined} onChanged={reload} /></li>
             {published.map((entry) => (
               <li key={entry.id}>
                 <EntryCard entry={entry} expanded={open.has(entry.id)} onToggle={() => toggle(open, setOpen, entry.id)} manage={manage}
@@ -128,6 +165,46 @@ function toggle(open: Set<string>, setOpen: (next: Set<string>) => void, id: str
   const next = new Set(open);
   if (next.has(id)) next.delete(id); else next.add(id);
   setOpen(next);
+}
+
+function V2InitialEntry() {
+  return (
+    <Card className="overflow-hidden">
+      <div className="flex items-start gap-3 p-4">
+        <span className="mt-0.5 grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-accent/12 text-accent"><History className="h-5 w-5" /></span>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-mono text-sm font-bold text-fg">v2.0.0</span>
+            <span className="text-sm font-semibold text-fg">V2 dashboard launches</span>
+          </div>
+          <p className="mt-1 text-sm leading-6 text-muted">
+            The Pride Haven staff portal moves to its new V2 dashboard. Known context: the original dashboard was created
+            in February 2026 and remained active until June 2026. Exact per-release details from V1 were not carried over,
+            so they are left out rather than reconstructed. This entry is built in and cannot be edited.
+          </p>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+function VersioningGuide() {
+  return (
+    <Card padding="sm" className="p-4">
+      <div className="flex items-start gap-3">
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-accent/12 text-accent"><BookOpen className="h-5 w-5" /></span>
+        <div className="min-w-0">
+          <h2 className="text-sm font-semibold text-fg">How versions are numbered</h2>
+          <p className="mt-1 text-xs leading-6 text-muted">
+            Releases use three-part version numbers: <code className="rounded bg-surface-3 px-1 font-mono">MAJOR.MINOR.PATCH</code>.
+            A <strong>major</strong> bump (2.0.0) marks a new dashboard generation or breaking changes.
+            A <strong>minor</strong> bump (2.1.0) adds features you can see and use.
+            A <strong>patch</strong> bump (2.1.1) fixes problems without changing how things work.
+          </p>
+        </div>
+      </div>
+    </Card>
+  );
 }
 
 function EntryCard({ entry, expanded, onToggle, manage, onEdit, onDelete, onChanged }: { entry: ChangelogEntry; expanded: boolean; onToggle(): void; manage: boolean; onEdit(): void; onDelete(): void; onChanged(): void }) {

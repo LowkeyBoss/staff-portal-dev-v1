@@ -11,7 +11,7 @@ import { writeAudit } from "@/server/auth";
 
 export const dynamic = "force-dynamic";
 
-const APPEARANCE_KEYS = new Set(["backgroundId", "backgroundImage", "blur", "opacity", "saturation", "speed", "scrim", "vignette", "parallax", "sidebarOrientation", "effects", "scrollbars", "density", "urlBar", "reduceMotion", "confirmDestructive", "compactTables", "timeFormat", "weekStartsOn", "autoMarkAnnouncementsRead", "avatarShape", "backToTop"]);
+const APPEARANCE_KEYS = new Set(["backgroundId", "backgroundImage", "blur", "opacity", "saturation", "speed", "scrim", "effectsIntensity", "vignette", "parallax", "sidebarOrientation", "effects", "scrollbars", "density", "urlBar", "reduceMotion", "confirmDestructive", "compactTables", "timeFormat", "weekStartsOn", "autoMarkAnnouncementsRead", "avatarShape", "backToTop"]);
 
 function sanitizeAppearance(value: unknown): typeof DEFAULT_APPEARANCE | null {
   if (value === undefined) return null;
@@ -70,6 +70,11 @@ function sanitizeAppearance(value: unknown): typeof DEFAULT_APPEARANCE | null {
   if (speed !== undefined) clean.speed = speed;
   const scrim = pickNumber("scrim", 0, 200);
   if (scrim !== undefined) clean.scrim = scrim;
+  if ("effectsIntensity" in input) {
+    const v = input.effectsIntensity;
+    if (typeof v !== "number" || !Number.isFinite(v)) throw new AccessError(400, "invalid_input", "Invalid effect intensity.");
+    clean.effectsIntensity = Math.round(Math.min(1.4, Math.max(0.5, v)) * 100) / 100;
+  }
   if ("backgroundId" in input) {
     if (typeof input.backgroundId !== "string" || input.backgroundId.length > 64) throw new AccessError(400, "invalid_input", "Invalid background.");
     clean.backgroundId = input.backgroundId || "aurora";

@@ -153,6 +153,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     root.setAttribute("data-density", appearance.density);
     root.setAttribute("data-reduce-motion", String(appearance.reduceMotion));
     root.setAttribute("data-effects", appearance.effects ?? "enabled");
+    root.style.setProperty("--effects-intensity", String(Math.min(1.4, Math.max(0.5, appearance.effectsIntensity ?? 1))));
     root.setAttribute("data-sidebar", appearance.sidebarOrientation ?? "left");
     root.setAttribute("data-url-bar", String(appearance.urlBar));
     root.setAttribute("lang", language === "tl" ? "tl" : language);

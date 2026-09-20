@@ -531,6 +531,8 @@ export interface AppearanceSettings {
   sidebarOrientation: "left" | "right" | "top" | "bottom";
   /** Motion and effects level. "enabled" is the default; "reduced" honors prefers-reduced-motion. */
   effects: "enabled" | "reduced" | "disabled";
+  /** Multiplier for decorative effects (ambient background glow and drift). 1 = normal. */
+  effectsIntensity: number;
   scrollbars: "hidden" | "default" | "accent";
   density: "comfortable" | "compact";
   /** Show the browser-style URL/breadcrumb bar under the top navigation. */
@@ -559,6 +561,7 @@ export const DEFAULT_APPEARANCE: AppearanceSettings = {
   parallax: false,
   sidebarOrientation: "left",
   effects: "enabled",
+  effectsIntensity: 1,
   scrollbars: "accent",
   density: "comfortable",
   urlBar: false,

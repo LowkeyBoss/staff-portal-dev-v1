@@ -61,8 +61,9 @@ export function AmbientBackground({ intense }: { intense?: boolean }) {
   }, [appearance.parallax]);
 
   const def = (appearance.backgroundId === "custom" ? BACKGROUNDS.find((b) => b.id === "custom") : findBackground(appearance.backgroundId)) ?? BACKGROUNDS[0]!;
-  const speedFactor = Math.max(0.0001, appearance.speed / 100);
-  const baseOpacity = (intense ? 1.5 : 1) * (appearance.opacity / 100);
+  const intensity = Math.min(1.4, Math.max(0.5, appearance.effectsIntensity ?? 1));
+  const speedFactor = Math.max(0.0001, appearance.speed / 100 / intensity);
+  const baseOpacity = (intense ? 1.5 : 1) * (appearance.opacity / 100) * intensity;
 
   return (
     <div className="pointer-events-none fixed inset-0 -z-10 overflow-hidden" aria-hidden style={{ transform: appearance.parallax ? `translate3d(0, ${-offset}px, 0)` : undefined }}>
