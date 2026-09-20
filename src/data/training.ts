@@ -205,7 +205,7 @@ export const TRAINING_PROGRESS_SEED: TrainingProgressRecord[] = [
   rec("PH-0001", "admin-m1", "completed", 60, 100),
   rec("PH-0001", "admin-m2", "completed", 30, 100),
   rec("PH-0001", "admin-m3", "in_progress", 4, null, 12, "PH-0002"),
-  // Priya, Elliot, Dana — complete
+  // Amai, Hydra, Sab — complete
   ...completeTrack("PH-0002", "junior", 800), ...completeTrack("PH-0002", "moderator", 600), ...completeTrack("PH-0002", "senior", 400), ...completeTrack("PH-0002", "admin", 200),
   ...completeTrack("PH-0003", "junior", 600), ...completeTrack("PH-0003", "moderator", 450), ...completeTrack("PH-0003", "senior", 300), ...completeTrack("PH-0003", "admin", 150),
   ...completeTrack("PH-0004", "junior", 600), ...completeTrack("PH-0004", "moderator", 450), ...completeTrack("PH-0004", "senior", 300), ...completeTrack("PH-0004", "admin", 120),
@@ -218,13 +218,8 @@ export const TRAINING_PROGRESS_SEED: TrainingProgressRecord[] = [
   ...completeTrack("PH-0009", "junior", 200), rec("PH-0009", "moderator-m1", "completed", 20, 85), rec("PH-0009", "moderator-m2", "in_progress", 2, null, 14, "PH-0005"),
   ...completeTrack("PH-0010", "junior", 300), rec("PH-0010", "moderator-m1", "completed", 60, 95), rec("PH-0010", "moderator-m2", "completed", 40, 90), rec("PH-0010", "moderator-m3", "completed", 15, 85),
   ...completeTrack("PH-0011", "junior", 250), rec("PH-0011", "moderator-m1", "completed", 50, 80), rec("PH-0011", "moderator-m2", "completed", 30, 75), rec("PH-0011", "moderator-m3", "not_started", 0, null, 7, "PH-0006"),
-  ...completeTrack("PH-0012", "junior", 240), rec("PH-0012", "moderator-m1", "completed", 45, 80), rec("PH-0012", "moderator-m2", "completed", 20, 85),
-  ...completeTrack("PH-0013", "junior", 200), rec("PH-0013", "moderator-m1", "in_progress", 30, null, -3, "PH-0004"),
   ...completeTrack("PH-0014", "junior", 400), rec("PH-0014", "moderator-m1", "completed", 200, 75),
   // Juniors
   rec("PH-0015", "junior-m1", "completed", 100, null), rec("PH-0015", "junior-m2", "completed", 80, 90), rec("PH-0015", "junior-m3", "completed", 50, 85), rec("PH-0015", "junior-m4", "completed", 10, 95), rec("PH-0015", "junior-m5", "not_started", 0, null, 10, "PH-0005"),
-  rec("PH-0016", "junior-m1", "completed", 80, null), rec("PH-0016", "junior-m2", "completed", 60, 80), rec("PH-0016", "junior-m3", "completed", 20, 75), rec("PH-0016", "junior-m4", "in_progress", 2, null, 6, "PH-0005"),
-  rec("PH-0017", "junior-m1", "completed", 40, null), rec("PH-0017", "junior-m2", "completed", 12, 85), rec("PH-0017", "junior-m3", "in_progress", 1, null, 12, "PH-0005"),
-  rec("PH-0018", "junior-m1", "completed", 60, null), rec("PH-0018", "junior-m2", "completed", 45, 90), rec("PH-0018", "junior-m3", "completed", 14, 80), rec("PH-0018", "junior-m4", "not_started", 0, null, 8, "PH-0006"),
   rec("PH-0019", "junior-m1", "completed", 20, null), rec("PH-0019", "junior-m2", "not_started", 0, null, 10, "PH-0005"),
 ];

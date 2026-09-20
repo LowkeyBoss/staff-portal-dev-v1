@@ -30,33 +30,33 @@ const hash = (pw) => {
 const avatar = (seed) => `https://api.dicebear.com/9.x/notionists-neutral/svg?seed=${encodeURIComponent(seed)}&backgroundType=gradientLinear&backgroundColor=c0aede,b6e3f4,ffd5dc,d1d4f9,ffdfbf`;
 const banner = (seed) => `https://api.dicebear.com/9.x/shapes/svg?seed=${encodeURIComponent(seed)}&backgroundColor=c0aede,b6e3f4,ffd5dc,d1d4f9,ffdfbf,ffedb8`;
 
-/** [id, username, displayName, rank, birthday(MM-DD), status] */
+/**
+ * [id, username, displayName, rank, birthday(MM-DD | null), status]
+ * The roster mirrors the mock sample data (src/data/staff.ts). Birthdays stay
+ * null where we do not actually know them rather than invented sample values.
+ * PH-0014 and PH-0020 exist only to exercise the blocked-access auth screens.
+ */
 const ROSTER = [
   ["PH-0001", "carlos", "Carlos", "owner", "03-14", "active"],
-  ["PH-0002", "priya", "Priya Nair", "admin", "01-22", "active"],
-  ["PH-0003", "elliot", "Elliot Brooks-Kane", "admin", "11-08", "active"],
-  ["PH-0004", "dana", "Dana Whitfield", "admin", "06-30", "active"],
-  ["PH-0005", "taylor", "Taylor Quinn", "senior_mod", "09-12", "active"],
-  ["PH-0006", "jordan", "Jordan Ashby", "senior_mod", "04-02", "active"],
-  ["PH-0007", "rio", "Rio Tanaka", "senior_mod", "08-19", "active"],
-  ["PH-0008", "maya", "Maya Lindqvist", "senior_mod", "12-05", "active"],
-  ["PH-0009", "alex", "Alex Rivera", "moderator", "05-21", "active"],
-  ["PH-0010", "jamie", "Jamie Chen", "moderator", "07-09", "active"],
-  ["PH-0011", "morgan", "Morgan Okafor", "moderator", "10-17", "active"],
-  ["PH-0012", "sam", "Sam Delacroix", "moderator", "02-28", "active"],
-  ["PH-0013", "kai", "Kai Petrova", "moderator", "03-03", "active"],
+  ["PH-0002", "amai", "Amai", "admin", null, "active"],
+  ["PH-0003", "hydra", "Hydra", "admin", null, "active"],
+  ["PH-0004", "sab", "Sab", "admin", null, "active"],
+  ["PH-0005", "mora", "Mora", "senior_mod", null, "active"],
+  ["PH-0006", "aidyn", "Aidyn", "senior_mod", null, "active"],
+  ["PH-0007", "bip", "Bip", "senior_mod", null, "active"],
+  ["PH-0008", "miko", "Miko", "senior_mod", null, "active"],
+  ["PH-0009", "yuko", "Yuko", "moderator", null, "active"],
+  ["PH-0010", "rye", "Rye", "moderator", null, "active"],
+  ["PH-0011", "milk", "Milk", "moderator", null, "active"],
+  ["PH-0015", "bob", "Bob", "junior_mod", null, "active"],
+  ["PH-0019", "egg", "Egg", "junior_mod", null, "active"],
   ["PH-0014", "lena", "Lena Marsh", "moderator", "09-27", "disabled"],
-  ["PH-0015", "ezra", "Ezra Coleman", "junior_mod", "06-11", "active"],
-  ["PH-0016", "robin", "Robin Vasquez", "junior_mod", "08-04", "active"],
-  ["PH-0017", "noa", "Noa Feldman", "junior_mod", "11-25", "active"],
-  ["PH-0018", "theo", "Theo Bennett", "junior_mod", "04-16", "active"],
-  ["PH-0019", "ivy", "Ivy Nakamura", "junior_mod", "01-07", "active"],
   ["PH-0020", "riley", "Riley Vance", "moderator", "07-30", "terminated"],
 ];
 
 const STATUS_REASON = {
   disabled: "Temporarily disabled pending an administrator review.",
-  terminated: "Violation of the Staff Code of Conduct (section 3 — misuse of moderation permissions).",
+  terminated: "Violation of the Staff Code of Conduct (section 3, misuse of moderation permissions).",
 };
 
 const client = new pg.Client({ connectionString: process.env.DATABASE_URL });

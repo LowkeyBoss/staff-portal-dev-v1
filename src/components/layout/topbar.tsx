@@ -31,7 +31,10 @@ export function TopBar({ onOpenMenu, onOpenSearch, onLogout }: { onOpenMenu(): v
   if (!user) return null;
 
   return (
-    <header className="sticky top-0 z-30 border-b border-border glass">
+    // The header sits above the scroll region (the shell scrolls <main>, not the
+    // window), so it always spans the full width up to the viewport edge and can
+    // never be notched by the page scrollbar.
+    <header className="relative z-30 shrink-0 border-b border-border glass">
       <div className="mx-auto flex h-16 max-w-[1600px] items-center gap-2 px-4 sm:px-6 lg:px-8">
         <button type="button" onClick={onOpenMenu} className="-ml-2 rounded-xl p-2 text-muted transition hover:bg-surface-2 hover:text-fg lg:hidden" aria-label="Open navigation menu">
           <Menu className="h-5 w-5" />
@@ -42,7 +45,7 @@ export function TopBar({ onOpenMenu, onOpenSearch, onLogout }: { onOpenMenu(): v
 
         <div className="hidden min-w-0 items-center gap-2 lg:flex">
           <h1 className="truncate font-display text-[15px] font-semibold text-fg">{current?.label ?? "Pride Haven"}</h1>
-          {current?.description && <span className="hidden truncate text-sm text-subtle xl:inline">— {current.description}</span>}
+          {current?.description && <span className="hidden truncate text-sm text-subtle xl:inline">· {current.description}</span>}
         </div>
 
         <div className="ml-auto flex items-center gap-1 sm:gap-2">

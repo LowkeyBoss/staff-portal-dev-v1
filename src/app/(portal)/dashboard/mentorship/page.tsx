@@ -32,7 +32,7 @@ import { RoleBadge, StandingBadge, StatusBadge, ToneChip } from "@/components/do
 import { RequirePermission } from "@/components/domain/require-permission";
 
 const SEVERITY_META: Record<WarningSeverity, { label: string; hex: string; description: string }> = {
-  verbal: { label: "Verbal", hex: "#fbbf24", description: "A quiet word — recorded for context, not disciplinary." },
+  verbal: { label: "Verbal", hex: "#fbbf24", description: "A quiet word, recorded for context, not disciplinary." },
   documented: { label: "Documented", hex: "#fb923c", description: "A formal written warning with clear expectations." },
   final: { label: "Final", hex: "#f87171", description: "Final warning before demotion or removal is considered." },
 };
@@ -296,7 +296,7 @@ function EvaluationSchedules({ schedules, onChanged, readOnly }: { schedules: Ev
       <div className="mb-4 flex items-start gap-3 rounded-2xl border border-accent/25 bg-accent/8 p-4">
         <CalendarCheck className="mt-0.5 h-5 w-5 shrink-0 text-accent" />
         <p className="text-sm leading-6 text-muted">
-          The system schedules one evaluation per quarter for every member from the moment they join. Slots start <span className="font-medium text-fg">unpublished</span> — review the date, move it anywhere inside that quarter, then publish so it appears on their dashboard. If a quarter closes without the evaluation being completed, a documented warning is recorded against you automatically.
+          The system schedules one evaluation per quarter for every member from the moment they join. Slots start <span className="font-medium text-fg">unpublished</span>. Review the date, move it anywhere inside that quarter, then publish so it appears on their dashboard. If a quarter closes without the evaluation being completed, a documented warning is recorded against you automatically.
         </p>
       </div>
       <div className="space-y-5">
@@ -392,7 +392,7 @@ function WarningModal({ staffId, onClose, onIssued }: { staffId: string | null; 
   };
 
   return (
-    <Modal open={!!staffId} onClose={onClose} size="md" title={staff ? `Record a warning — ${staff.displayName}` : "Record a warning"} description="Warnings are private to staff leadership and the member, and appear in the audit log." footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button loading={busy} onClick={() => void submit()}>Record warning</Button></>}>
+    <Modal open={!!staffId} onClose={onClose} size="md" title={staff ? `Record a warning: ${staff.displayName}` : "Record a warning"} description="Warnings are private to staff leadership and the member, and appear in the audit log." footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button loading={busy} onClick={() => void submit()}>Record warning</Button></>}>
       <div className="space-y-4">
         <Field label="Severity" htmlFor="w-sev">
           <SelectMenu<WarningSeverity> ariaLabel="Severity" value={severity} onChange={setSeverity} options={(Object.keys(SEVERITY_META) as WarningSeverity[]).map((s) => ({ value: s, label: SEVERITY_META[s].label, color: SEVERITY_META[s].hex, description: SEVERITY_META[s].description }))} />
@@ -432,7 +432,7 @@ function AssignTrainingModal({ staffId, onClose, onDone }: { staffId: string | n
   };
 
   return (
-    <Modal open={!!staffId} onClose={onClose} size="md" title={staff ? `Assign training — ${staff.displayName}` : "Assign training"} description="Pick a track, then the specific module and a due date. They're notified immediately." footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button loading={busy} onClick={() => void submit()}>Assign module</Button></>}>
+    <Modal open={!!staffId} onClose={onClose} size="md" title={staff ? `Assign training: ${staff.displayName}` : "Assign training"} description="Pick a track, then the specific module and a due date. They're notified immediately." footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button loading={busy} onClick={() => void submit()}>Assign module</Button></>}>
       <div className="space-y-4">
         <Field label="Training track" htmlFor="at-track">
           <div className="grid gap-2 sm:grid-cols-2">
@@ -480,7 +480,7 @@ function RankModal({ staffId, onClose, onDone }: { staffId: string | null; onClo
   };
 
   return (
-    <Modal open={!!staffId} onClose={onClose} size="sm" title={staff ? `Change rank — ${staff.displayName}` : "Change rank"} description={staff ? `Currently ${ROLE_META[staff.role].label}. Mentors move members between Junior Moderator and Moderator.` : undefined} footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button loading={busy} disabled={options.length === 0} onClick={() => void submit()}>Confirm</Button></>}>
+    <Modal open={!!staffId} onClose={onClose} size="sm" title={staff ? `Change rank: ${staff.displayName}` : "Change rank"} description={staff ? `Currently ${ROLE_META[staff.role].label}. Mentors move members between Junior Moderator and Moderator.` : undefined} footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button loading={busy} disabled={options.length === 0} onClick={() => void submit()}>Confirm</Button></>}>
       <div className="space-y-4">
         <Field label="New rank" htmlFor="rk-role">
           <SelectMenu<Role> ariaLabel="New rank" value={role} onChange={setRole} options={options.map((r) => ({ value: r, label: ROLE_META[r].label, icon: ROLE_META[r].icon, iconSrc: ROLE_META[r].customIcon, color: ROLE_META[r].hex }))} />

@@ -46,7 +46,7 @@ export function BannerEditor({
     setBusy(true);
     try {
       onChange(await uploadService.uploadImage(file, folder));
-      toast.success("Banner uploaded", uploadService.isConfigured() ? "Hosted on Cloudinary." : "Stored locally — configure Cloudinary to host uploads.");
+      toast.success("Banner uploaded", uploadService.isConfigured() ? "Hosted on Cloudinary." : "Stored locally. Configure Cloudinary to host uploads.");
     } catch (e) {
       toast.error("Upload failed", e instanceof Error ? e.message : undefined);
     } finally {

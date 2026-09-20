@@ -79,7 +79,7 @@ function Calendar() {
 
   return (
     <div>
-      <PageHeader eyebrow="Staff" title="Staff Calendar" description="Meetings, evaluations, birthdays, training deadlines, server events and maintenance — all in one place." />
+      <PageHeader eyebrow="Staff" title="Staff Calendar" description="Meetings, evaluations, birthdays, training deadlines, server events and maintenance, all in one place." />
 
       <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <Tabs<View> variant="pills" ariaLabel="Calendar view" value={view} onChange={(v) => setView(v)} items={[{ value: "month", label: "Month" }, { value: "week", label: "Week" }, { value: "upcoming", label: "Upcoming" }]} className="w-fit" />

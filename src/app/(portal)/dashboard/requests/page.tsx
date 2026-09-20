@@ -57,7 +57,7 @@ function Requests() {
   const decide = async () => {
     if (!decision) return;
     if ((decision.status === "denied" || decision.status === "approved") && note.trim().length < 5) {
-      toast.warning("Add a short note", "The requester will see it — a sentence is enough.");
+      toast.warning("Add a short note", "The requester will see it; a sentence is enough.");
       return;
     }
     setBusy(true);
@@ -76,7 +76,7 @@ function Requests() {
 
   return (
     <div>
-      <PageHeader eyebrow="Community" title="Staff Requests" description="Leave, schedule changes, promotion requests, concerns and technical issues — tracked from submission to decision." actions={<Button leftIcon={<Plus className="h-4 w-4" />} onClick={() => setComposeOpen(true)}>New request</Button>} />
+      <PageHeader eyebrow="Community" title="Staff Requests" description="Leave, schedule changes, promotion requests, concerns and technical issues, tracked from submission to decision." actions={<Button leftIcon={<Plus className="h-4 w-4" />} onClick={() => setComposeOpen(true)}>New request</Button>} />
 
       <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         {canReview ? (
@@ -110,14 +110,14 @@ function Requests() {
                     </div>
                     <h3 className="mt-1.5 text-base font-semibold text-fg">{r.title}</h3>
                     <p className="mt-1 text-sm leading-6 text-muted">{r.description}</p>
-                    {(r.startDate || r.endDate) && <p className="mt-2 text-xs text-muted"> {r.startDate ? formatDate(r.startDate, "medium") : "—"} → {r.endDate ? formatDate(r.endDate, "medium") : "—"}</p>}
+                    {(r.startDate || r.endDate) && <p className="mt-2 text-xs text-muted">{r.startDate ? formatDate(r.startDate, "medium") : "—"} → {r.endDate ? formatDate(r.endDate, "medium") : "—"}</p>}
                     {tab === "queue" && requester && (
                       <div className="mt-3 flex items-center gap-2 text-xs text-muted"><Avatar name={requester.displayName} src={requester.avatar} size="xs" />{requester.displayName}<RoleBadge role={requester.role} size="sm" short /></div>
                     )}
                     {r.reviewerNote && (
                       <div className="mt-3 flex gap-2.5 rounded-xl border border-border bg-surface-2/60 p-3">
                         <MessageSquare className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
-                        <div className="min-w-0 text-sm"><p className="text-fg">{r.reviewerNote}</p><p className="mt-1 text-xs text-subtle">— {reviewer?.displayName ?? "Reviewer"} · {formatDate(r.updatedAt, "medium")}</p></div>
+                        <div className="min-w-0 text-sm"><p className="text-fg">{r.reviewerNote}</p><p className="mt-1 text-xs text-subtle">{reviewer?.displayName ?? "Reviewer"} · {formatDate(r.updatedAt, "medium")}</p></div>
                       </div>
                     )}
                     {actionable && (
@@ -212,7 +212,7 @@ function ComposeRequest({ open, onClose, onCreated }: { open: boolean; onClose()
             })}
           </div>
         </fieldset>
-        <Field label="Title" htmlFor="rq-title" required error={errors.title}><Input id="rq-title" value={title} onChange={(e) => setTitle(e.target.value)} invalid={!!errors.title} placeholder={type === "leave" ? "e.g. Exam leave — two weeks" : "Summarise your request"} /></Field>
+        <Field label="Title" htmlFor="rq-title" required error={errors.title}><Input id="rq-title" value={title} onChange={(e) => setTitle(e.target.value)} invalid={!!errors.title} placeholder={type === "leave" ? "e.g. Exam leave, two weeks" : "Summarise your request"} /></Field>
         {needsDates && (
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label={type === "leave" ? "Start date" : "Effective from"} htmlFor="rq-start" required error={errors.startDate}><Input id="rq-start" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} invalid={!!errors.startDate} /></Field>

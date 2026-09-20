@@ -131,7 +131,7 @@ function ComposeModal({ open, onClose, onCreated }: { open: boolean; onClose(): 
   return (
     <Modal open={open} onClose={onClose} title="New announcement" description="Published to the whole staff team." footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" form="compose-announcement" loading={busy}>Publish</Button></>}>
       <form id="compose-announcement" onSubmit={submit} noValidate className="space-y-4">
-        <Field label="Title" htmlFor="an-title" required error={errors.title}><Input id="an-title" value={title} onChange={(e) => setTitle(e.target.value)} invalid={!!errors.title} placeholder="e.g. Handbook v3.3 — Ticket policy updated" /></Field>
+        <Field label="Title" htmlFor="an-title" required error={errors.title}><Input id="an-title" value={title} onChange={(e) => setTitle(e.target.value)} invalid={!!errors.title} placeholder="e.g. Handbook v3.3: Ticket policy updated" /></Field>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Priority" htmlFor="an-priority">
             <SelectMenu<AnnouncementPriority> ariaLabel="Priority" value={priority} onChange={setPriority} options={(Object.keys(PRIORITY_META) as AnnouncementPriority[]).map((p) => ({ value: p, label: PRIORITY_META[p].label, icon: PRIORITY_META[p].icon, color: PRIORITY_META[p].hex }))} />

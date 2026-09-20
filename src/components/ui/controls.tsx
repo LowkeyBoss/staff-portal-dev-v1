@@ -47,8 +47,8 @@ export function FilterChips<T extends string>({ options, value, onChange, ariaLa
               active ? "border-transparent bg-brand text-white shadow-glow" : "border-border bg-surface text-muted hover:border-border-strong hover:text-fg",
             )}
           >
-            {o.color && <span className="h-2 w-2 rounded-full" style={{ background: active ? "rgba(255,255,255,0.85)" : o.color }} aria-hidden />}
-            {o.icon && <MetaIcon name={o.icon} src={o.iconSrc} className="h-3.5 w-3.5" />}
+            {o.color && <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: active ? "rgba(255,255,255,0.85)" : o.color }} aria-hidden />}
+            {o.icon && <MetaIcon name={o.icon} src={o.iconSrc} className="h-3.5 w-3.5 shrink-0" />}
             {o.label}
             {typeof o.count === "number" && <span className={cn("rounded-md px-1.5 text-[11px]", active ? "bg-white/20" : "bg-surface-3")}>{o.count}</span>}
           </button>

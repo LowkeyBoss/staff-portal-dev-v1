@@ -27,7 +27,7 @@ export function ImageField({ label, value, onChange, folder = "staff", hint, rou
     try {
       const secureUrl = await uploadService.uploadImage(file, folder);
       onChange(secureUrl);
-      toast.success("Image uploaded", uploadService.isConfigured() ? "Stored on Cloudinary and saved to your profile." : "Saved locally — configure Cloudinary to host uploads.");
+      toast.success("Image uploaded", uploadService.isConfigured() ? "Stored on Cloudinary and saved to your profile." : "Saved locally. Configure Cloudinary to host uploads.");
     } catch (e) {
       toast.error("Upload failed", e instanceof Error ? e.message : undefined);
     } finally {
@@ -39,7 +39,7 @@ export function ImageField({ label, value, onChange, folder = "staff", hint, rou
     setBusy(true);
     try {
       onChange(await uploadService.useUrl(url));
-      toast.success("Image URL saved", "Stored directly — no Cloudinary upload needed.");
+      toast.success("Image URL saved", "Stored directly; no Cloudinary upload needed.");
     } catch (e) {
       toast.error("Invalid URL", e instanceof Error ? e.message : undefined);
     } finally {

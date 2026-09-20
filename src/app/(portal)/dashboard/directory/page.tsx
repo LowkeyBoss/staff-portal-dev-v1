@@ -55,7 +55,7 @@ function Directory() {
 
   return (
     <div>
-      <PageHeader eyebrow="Staff" title="Staff Directory" description={`Everyone who keeps Pride Haven safe and welcoming — ${data ? `${data.length} staff members` : "loading the roster"}.`} />
+      <PageHeader eyebrow="Staff" title="Staff Directory" description={`Everyone who keeps Pride Haven safe and welcoming. ${data ? `${data.length} staff members` : "loading the roster"}.`} />
 
       <div className="mb-5 grid gap-3 md:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_200px_180px_180px]">
         <SearchInput value={query} onChange={setQuery} placeholder="Search by name, username or mod ID…" />

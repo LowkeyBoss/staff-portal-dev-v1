@@ -75,7 +75,7 @@ export const mockSearchService: SearchService = {
 
     const visibleEvals = hasPermission(user, "view:team_evaluations") ? evaluations : evaluations.filter((e) => e.staffId === user.id);
     visibleEvals.filter((e) => e.status === "completed" && norm(`${e.period} ${staffName(e.staffId)} ${e.notes}`).includes(q)).slice(0, 4)
-      .forEach((e) => results.push({ type: "evaluation", id: e.id, title: `${e.period} — ${staffName(e.staffId)}`, subtitle: `${e.overallScore}/10 · by ${staffName(e.evaluatorId)}`, href: `/dashboard/evaluations?open=${e.id}` }));
+      .forEach((e) => results.push({ type: "evaluation", id: e.id, title: `${e.period}: ${staffName(e.staffId)}`, subtitle: `${e.overallScore}/10 · by ${staffName(e.evaluatorId)}`, href: `/dashboard/evaluations?open=${e.id}` }));
 
     return results;
   },

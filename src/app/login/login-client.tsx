@@ -108,7 +108,7 @@ function LoginScreen() {
             Welcome back.
             <span className="mt-2 block text-gradient">Your team is waiting.</span>
           </h1>
-          <p className="mt-6 max-w-md text-lg leading-8 text-muted">The official headquarters for the Pride Haven staff team — handbook, training, evaluations, calendar and everything in between.</p>
+          <p className="mt-6 max-w-md text-lg leading-8 text-muted">The official headquarters for the Pride Haven staff team. Handbook, training, evaluations, calendar and everything in between.</p>
           <ul className="mt-10 grid gap-4 sm:grid-cols-2">
             {[
               { icon: ShieldCheck, title: "Moderation guide", text: "Procedures and punishments at a glance." },
@@ -218,7 +218,7 @@ function LoginScreen() {
                 <div className="mt-6 rounded-2xl border border-accent/25 bg-accent/8 p-4">
                   <p className="flex items-center gap-2 text-sm font-semibold text-fg"><span className="h-2 w-2 animate-pulse-soft rounded-full bg-accent" aria-hidden />{APP_CONFIG.environmentLabel}</p>
                   <p className="mt-1 text-[13px] leading-6 text-muted">
-                    Sign in as <span className="font-medium text-fg">{APP_CONFIG.demoUser.username}</span> (Owner) or any staff username — <span className="font-mono text-xs">priya</span>, <span className="font-mono text-xs">taylor</span>, <span className="font-mono text-xs">alex</span>, <span className="font-mono text-xs">ezra</span> — with the password <span className="rounded-md bg-surface-3 px-1.5 py-0.5 font-mono text-xs text-fg">{APP_CONFIG.auth.demoPassword}</span>.
+                    Sign in as <span className="font-medium text-fg">{APP_CONFIG.demoUser.username}</span> (Owner) or any staff username: <span className="font-mono text-xs">amai</span> (Admin), <span className="font-mono text-xs">yuko</span> (Moderator) or <span className="font-mono text-xs">bob</span> (Junior Mod), with the password <span className="rounded-md bg-surface-3 px-1.5 py-0.5 font-mono text-xs text-fg">{APP_CONFIG.auth.demoPassword}</span>.
                   </p>
                   <p className="mt-1.5 text-[12px] leading-5 text-subtle">Try <span className="font-mono">lena</span> (disabled account) or <span className="font-mono">riley</span> (terminated account) to see the blocked-access screens.</p>
                   <Button variant="subtle" size="sm" className="mt-3" onClick={useDemo}>Fill demo credentials</Button>
@@ -256,9 +256,11 @@ function LoginBackdrop() {
   if (!image) return null;
   return (
     <div className="pointer-events-none fixed inset-0 -z-20 overflow-hidden bg-bg" aria-hidden>
+      {/* The image itself is fully static (no Ken-Burns pan/zoom drift) per
+         the current design; only the initial fade-in once it has loaded. */}
       <div
-        className={cn("absolute inset-0 bg-cover bg-center transition-opacity duration-[1200ms]", LOGIN_BACKGROUND.animate && "animate-[float_40s_ease-in-out_infinite]", loaded ? "opacity-100" : "opacity-0")}
-        style={{ backgroundImage: `url(${image})`, filter: LOGIN_BACKGROUND.blur ? `blur(${LOGIN_BACKGROUND.blur}px)` : undefined, transform: LOGIN_BACKGROUND.animate ? "scale(1.08)" : undefined }}
+        className={cn("absolute inset-0 bg-cover bg-center transition-opacity duration-[1200ms]", loaded ? "opacity-100" : "opacity-0")}
+        style={{ backgroundImage: `url(${image})`, filter: LOGIN_BACKGROUND.blur ? `blur(${LOGIN_BACKGROUND.blur}px)` : undefined }}
       />
       <div className="absolute inset-0" style={{ background: `color-mix(in oklab, var(--bg) ${LOGIN_BACKGROUND.scrim}%, transparent)` }} />
       <div className="absolute inset-0 bg-gradient-to-r from-bg/70 via-transparent to-bg/85" />

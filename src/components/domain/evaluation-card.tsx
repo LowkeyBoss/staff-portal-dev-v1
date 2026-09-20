@@ -103,7 +103,7 @@ export function EvaluationDetailModal({ evaluation, staff, evaluator, open, onCl
       open={open}
       onClose={onClose}
       size="lg"
-      title={`${evaluation.period}${staff ? ` — ${staff.displayName}` : ""}`}
+      title={`${evaluation.period}${staff ? `: ${staff.displayName}` : ""}`}
       description={`Evaluated ${formatDate(evaluation.evaluationDate, "long")}${evaluator ? ` by ${evaluator.displayName}` : ""}`}
       footer={
         <>

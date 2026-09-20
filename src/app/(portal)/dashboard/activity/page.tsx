@@ -34,7 +34,7 @@ function ActivityView() {
 
   return (
     <div>
-      <PageHeader eyebrow="Performance" title="Staff Activity" description="The figures evaluators see — reports, tickets, moderations and engagement over time." />
+      <PageHeader eyebrow="Performance" title="Staff Activity" description="Reports, tickets, moderations and engagement over time. The same figures evaluators see." />
       {canTeam && <Tabs<Scope> variant="pills" className="mb-6 w-fit" ariaLabel="Scope" value={scope} onChange={(v) => setScope(v)} items={[{ value: "me", label: "My activity" }, { value: "team", label: "Team analytics", icon: Users }]} />}
       {scope === "me" ? <MyActivity /> : <TeamActivity />}
     </div>

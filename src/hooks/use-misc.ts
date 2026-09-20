@@ -87,10 +87,16 @@ export function useMeasure<T extends HTMLElement>(): [RefObject<T | null>, { wid
 export function useLockBodyScroll(locked: boolean) {
   useEffect(() => {
     if (!locked) return;
-    const prev = document.body.style.overflow;
+    // Lock both: window scroll (public pages) and the portal's own scroll
+    // container, so nothing scrolls behind an open modal or search overlay.
+    const scroller = document.getElementById("main");
+    const prevBody = document.body.style.overflow;
+    const prevScroller = scroller?.style.overflow ?? null;
     document.body.style.overflow = "hidden";
+    if (scroller) scroller.style.overflow = "hidden";
     return () => {
-      document.body.style.overflow = prev;
+      document.body.style.overflow = prevBody;
+      if (scroller && prevScroller !== null) scroller.style.overflow = prevScroller;
     };
   }, [locked]);
 }

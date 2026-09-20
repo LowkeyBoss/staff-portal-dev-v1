@@ -142,7 +142,7 @@ function TeamManager() {
 
       <TeamEditor open={createOpen} team={null} onClose={() => setCreateOpen(false)} onSaved={(t) => { setData((d) => [...(d ?? []), t]); setCreateOpen(false); toast.success(`${t.name} created`); }} />
       <TeamEditor open={!!editing} team={editing} onClose={() => setEditing(null)} onSaved={(t) => { patch(t); setEditing(null); toast.success(`${t.name} updated`); }} />
-      <ConfirmDialog open={!!confirmDelete} onClose={() => setConfirmDelete(null)} tone="danger" confirmLabel="Delete team" title={`Delete ${confirmDelete?.name}?`} description="Members are unassigned and the team disappears from the Teams page. Consider archiving instead — that keeps the record." onConfirm={async () => { if (!confirmDelete) return; await teamService.remove(confirmDelete.id, me.id); setData((d) => d?.filter((x) => x.id !== confirmDelete.id) ?? d); setConfirmDelete(null); toast.success("Team deleted"); }} />
+      <ConfirmDialog open={!!confirmDelete} onClose={() => setConfirmDelete(null)} tone="danger" confirmLabel="Delete team" title={`Delete ${confirmDelete?.name}?`} description="Members are unassigned and the team disappears from the Teams page. Consider archiving instead; that keeps the record." onConfirm={async () => { if (!confirmDelete) return; await teamService.remove(confirmDelete.id, me.id); setData((d) => d?.filter((x) => x.id !== confirmDelete.id) ?? d); setConfirmDelete(null); toast.success("Team deleted"); }} />
     </div>
   );
 }
@@ -206,7 +206,7 @@ function TeamEditor({ open, team, onClose, onSaved }: { open: boolean; team: Tea
       onClose={onClose}
       size="xl"
       title={team ? `Manage ${team.name}` : "Create a team"}
-      description="Mentors lead the team and unlock the Mentorship console. A member belongs to one team at a time — adding someone here transfers them automatically."
+      description="Mentors lead the team and unlock the Mentorship console. A member belongs to one team at a time; adding someone here transfers them automatically."
       footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button loading={busy} onClick={() => void save()}>{team ? "Save changes" : "Create team"}</Button></>}
     >
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,340px)]">

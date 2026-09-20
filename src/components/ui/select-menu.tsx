@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Check, ChevronDown, Search } from "lucide-react";
 import type { IconName } from "@/config/icons";
 import { cn } from "@/lib/utils";
@@ -13,6 +13,8 @@ export interface SelectOption<T extends string = string> {
   label: string;
   icon?: IconName;
   iconSrc?: string | null;
+  /** Custom leading node in place of `icon` (e.g. a live value preview). */
+  preview?: ReactNode;
   color?: string;
   description?: string;
   group?: string;
@@ -122,7 +124,7 @@ export function SelectMenu<T extends string>({ value, onChange, options, placeho
         className={inputClasses(false, cn("flex w-full items-center gap-2 pr-9 text-left disabled:opacity-50", h, open && "border-accent/60 ring-2 ring-accent/20", buttonClassName))}
       >
         {selected?.color && <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: selected.color }} aria-hidden />}
-        {selected?.icon && <MetaIcon name={selected.icon} src={selected.iconSrc} className="h-4 w-4 shrink-0 text-accent" />}
+        {selected?.preview ?? (selected?.icon && <MetaIcon name={selected.icon} src={selected.iconSrc} className="h-4 w-4 shrink-0 text-accent" />)}
         <span className={cn("min-w-0 flex-1 truncate", !selected && "text-subtle")}>{selected?.label ?? placeholder}</span>
         <ChevronDown className={cn("pointer-events-none absolute right-3 h-4 w-4 text-subtle transition-transform", open && "rotate-180")} />
       </button>
@@ -167,7 +169,7 @@ export function SelectMenu<T extends string>({ value, onChange, options, placeho
                   className={cn("flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-sm transition", active && "bg-surface-2", isSelected ? "text-fg" : "text-muted")}
                 >
                   {o.color && <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: o.color }} aria-hidden />}
-                  {o.icon && <MetaIcon name={o.icon} src={o.iconSrc} className={cn("h-4 w-4 shrink-0", isSelected ? "text-accent" : "text-subtle")} />}
+                  {o.preview ?? (o.icon && <MetaIcon name={o.icon} src={o.iconSrc} className={cn("h-4 w-4 shrink-0", isSelected ? "text-accent" : "text-subtle")} />)}
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium">{o.label}</span>
                     {o.description && <span className="block truncate text-xs text-subtle">{o.description}</span>}

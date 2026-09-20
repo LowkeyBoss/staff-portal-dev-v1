@@ -12,7 +12,7 @@ import { useCurrentUser } from "@/providers/auth-provider";
 import { useToast } from "@/components/ui/toast";
 import { PageHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { FilterChips, SearchInput } from "@/components/ui/controls";
+import { SearchInput } from "@/components/ui/controls";
 import { SelectMenu } from "@/components/ui/select-menu";
 import { EmptyState, ErrorState, SkeletonGrid } from "@/components/ui/feedback";
 import { cn } from "@/lib/utils";
@@ -65,7 +65,7 @@ function Resources() {
 
   return (
     <div>
-      <PageHeader eyebrow="Knowledge" title="Staff Resources" description="Templates, guides and policies — searchable, versioned and always current." />
+      <PageHeader eyebrow="Knowledge" title="Staff Resources" description="Templates, guides and policies. Searchable, versioned and always current." />
 
       <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {CATS.map((c) => {
@@ -84,10 +84,11 @@ function Resources() {
         })}
       </div>
 
+      {/* Category filtering happens through the grid of category cards above;
+         no second category control is repeated here. */}
       <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-center">
         <SearchInput value={query} onChange={setQuery} placeholder="Search resources, tags…" className="lg:w-80" />
-        <FilterChips<Cat> ariaLabel="Category" value={cat} onChange={(v) => setCat(v)} options={[{ value: "all", label: "All" }, ...CATS.map((c) => ({ value: c as Cat, label: RESOURCE_CATEGORY_META[c].label, icon: RESOURCE_CATEGORY_META[c].icon, color: RESOURCE_CATEGORY_META[c].hex }))]} className="lg:flex-1" />
-        <div className="flex gap-2">
+        <div className="ml-auto flex gap-2">
           <Button variant={favoritesOnly ? "subtle" : "secondary"} size="md" leftIcon={<Bookmark className="h-4 w-4" />} onClick={() => setFavoritesOnly((f) => !f)} aria-pressed={favoritesOnly}>Bookmarked{data ? ` (${data.favorites.length})` : ""}</Button>
           <SelectMenu<Sort> ariaLabel="Sort resources" value={sort} onChange={(v) => setSort(v)} className="w-full sm:w-48" options={[{ value: "updated", label: "Recently updated" }, { value: "title", label: "Title A–Z" }, { value: "readTime", label: "Shortest read" }]} />
         </div>

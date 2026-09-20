@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { ArrowUp, ChevronUp, Rocket, Triangle } from "lucide-react";
+import { addPageScrollListener, getPageScrollTop, scrollPage } from "@/lib/scroll";
 import { cn } from "@/lib/utils";
 import { useTheme } from "@/providers/theme-provider";
 
@@ -23,10 +24,11 @@ export function BackToTop() {
       setVisible(false);
       return;
     }
-    const onScroll = () => setVisible(window.scrollY > 520);
+    // Capture-phase listener so both window scrolls (public pages) and the
+    // portal's own scroll container are observed.
+    const onScroll = () => setVisible(getPageScrollTop() > 520);
     onScroll();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
+    return addPageScrollListener(onScroll);
   }, [cfg.enabled]);
 
   if (!cfg.enabled) return null;
@@ -44,7 +46,7 @@ export function BackToTop() {
       type="button"
       aria-label="Back to top"
       title="Back to top"
-      onClick={() => window.scrollTo({ top: 0, behavior: appearance.reduceMotion ? "auto" : "smooth" })}
+      onClick={() => scrollPage({ top: 0, behavior: appearance.reduceMotion ? "auto" : "smooth" })}
       className={cn(
         "fixed bottom-24 z-40 grid h-12 place-items-center border border-border-strong bg-surface/90 text-accent shadow-pop backdrop-blur-xl transition-all duration-300 hover:-translate-y-1 hover:border-accent/50 hover:text-accent-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 lg:bottom-8",
         cfg.shape === "pill" ? "gap-2" : "w-12",

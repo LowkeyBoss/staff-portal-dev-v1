@@ -22,8 +22,6 @@ export interface LoginBackgroundConfig {
   scrim: number;
   /** Background blur in px. */
   blur: number;
-  /** Slow Ken-Burns drift on the image. */
-  animate: boolean;
   /** Keep the animated colour blobs layered over the image. */
   showAurora: boolean;
 }
@@ -39,7 +37,6 @@ export const LOGIN_BACKGROUND: LoginBackgroundConfig = {
   ],
   scrim: 58,
   blur: 0,
-  animate: true,
   showAurora: true,
 };
 

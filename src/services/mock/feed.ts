@@ -57,10 +57,11 @@ export const mockNotificationService: NotificationService = {
   },
 };
 
-/** Birthdays become calendar events for the current and next year. */
+/** Birthdays become calendar events for the current and next year.
+ *  Members without a shared birthday (empty value) are skipped. */
 function birthdayEvents(): CalendarEvent[] {
   const year = new Date().getFullYear();
-  return getState().staff.filter((s) => s.birthdayVisible).flatMap((s) => {
+  return getState().staff.filter((s) => s.birthdayVisible && s.birthday).flatMap((s) => {
     const [m, d] = s.birthday.split("-").map(Number);
     return [year - 1, year, year + 1].map((y) => {
       const date = new Date(y, (m ?? 1) - 1, d ?? 1, 0, 0, 0, 0);
@@ -93,7 +94,7 @@ export const mockDashboardService: DashboardService = {
     const user = findStaff(userId);
     const quarterStart = new Date();
     quarterStart.setMonth(Math.floor(quarterStart.getMonth() / 3) * 3, 1);
-    const visibleBirthdays = state.staff.filter((s) => s.birthdayVisible && daysUntilBirthday(s.birthday) <= 30);
+    const visibleBirthdays = state.staff.filter((s) => s.birthday && s.birthdayVisible && daysUntilBirthday(s.birthday) <= 30);
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     return {

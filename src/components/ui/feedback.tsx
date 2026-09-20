@@ -121,7 +121,7 @@ export function DemoBanner({ className }: { className?: string }) {
   return (
     <div className={cn("flex items-center gap-2 rounded-xl border border-accent/25 bg-accent/8 px-3 py-2 text-xs text-muted", className)}>
       <span className="h-1.5 w-1.5 animate-pulse-soft rounded-full bg-accent" aria-hidden />
-      <span><span className="font-semibold text-accent">Demo environment</span> — you are viewing realistic sample data. Nothing here affects the live server.</span>
+      <span><span className="font-semibold text-accent">Demo environment</span>. You are viewing realistic sample data; nothing here affects the live server.</span>
     </div>
   );
 }

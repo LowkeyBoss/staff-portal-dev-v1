@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { ChevronRight, Eye, Lock } from "lucide-react";
 import { APP_CONFIG } from "@/config/app.config";
 import { findNavItem } from "@/config/navigation";
+import { scrollPage } from "@/lib/scroll";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/providers/auth-provider";
 import { useTheme } from "@/providers/theme-provider";
@@ -50,7 +51,7 @@ function ImpersonationBanner() {
   const router = useRouter();
   if (!impersonating || !realUser) return null;
   return (
-    <div className="sticky top-16 z-20 mb-4 flex flex-col gap-2 rounded-2xl border border-amber-500/40 bg-amber-500/12 p-3 backdrop-blur sm:flex-row sm:items-center">
+    <div className="sticky top-3 z-20 mb-4 flex flex-col gap-2 rounded-2xl border border-amber-500/40 bg-amber-500/12 p-3 backdrop-blur sm:flex-row sm:items-center">
       <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-amber-500/20 text-amber-600 dark:text-amber-300"><Eye className="h-4.5 w-4.5" /></span>
       <div className="min-w-0 flex-1">
         <p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-fg">
@@ -59,7 +60,7 @@ function ImpersonationBanner() {
         </p>
         <p className="text-xs text-muted">
           You are viewing the portal as {impersonating.displayName}. Changes are blocked
-          {realUser.role === "owner" ? "" : " and sensitive fields are hidden"} — every impersonation session is written to the audit log.
+          {realUser.role === "owner" ? "" : " and sensitive fields are hidden"}; every impersonation session is written to the audit log.
         </p>
       </div>
       <div className="flex shrink-0 items-center gap-2">
@@ -88,7 +89,7 @@ function RouteTransition({ pathname, children }: { pathname: string; children: R
     if (appearance.reduceMotion) {
       previous.current = pathname;
       setShown(children);
-      window.scrollTo({ top: 0 });
+      scrollPage({ top: 0 });
       return;
     }
     setPhase("out");
@@ -96,7 +97,7 @@ function RouteTransition({ pathname, children }: { pathname: string; children: R
       previous.current = pathname;
       setShown(children);
       setPhase("in");
-      window.scrollTo({ top: 0, behavior: "auto" });
+      scrollPage({ top: 0, behavior: "auto" });
     }, 110);
     return () => clearTimeout(t);
   }, [pathname, children, appearance.reduceMotion]);
@@ -172,15 +173,19 @@ export function AppShell({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div className="min-h-screen">
+    // The portal runs in a fixed-height app frame: the window itself never
+    // scrolls. Only <main> scrolls, so the sidebar/header always reach the
+    // viewport edges (the page scrollbar can never run into, or notch out of,
+    // the top bar) and the shell stays perfectly stable between navigations.
+    <div className="h-screen overflow-hidden supports-[height:100dvh]:h-dvh">
       <AmbientBackground />
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-xl focus:bg-surface focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:shadow-pop">
         Skip to content
       </a>
       <Sidebar collapsed={collapsed} onToggleCollapsed={toggleCollapsed} mobileOpen={mobileOpen} onCloseMobile={() => setMobileOpen(false)} onLogout={() => void handleLogout()} />
-      <div className={cn("flex min-h-screen flex-col transition-[padding] duration-300", collapsed ? "lg:pl-[76px]" : "lg:pl-[272px]", impersonating && "impersonating-outline")} style={{ ["--sidebar-w" as string]: collapsed ? "76px" : "272px" }}>
+      <div className={cn("flex h-full min-w-0 flex-col transition-[padding] duration-300", collapsed ? "lg:pl-[76px]" : "lg:pl-[272px]", impersonating && "impersonating-outline")} style={{ ["--sidebar-w" as string]: collapsed ? "76px" : "272px" }}>
         <TopBar onOpenMenu={() => setMobileOpen(true)} onOpenSearch={() => setSearchOpen(true)} onLogout={() => void handleLogout()} />
-        <main id="main" className="flex-1 px-4 pb-28 pt-5 sm:px-6 sm:pt-6 lg:px-8 lg:pb-12">
+        <main id="main" tabIndex={-1} className="scroll-smooth min-h-0 flex-1 overflow-y-auto overscroll-behavior-y-contain px-4 pb-28 pt-5 outline-none sm:px-6 sm:pt-6 lg:px-8 lg:pb-12">
           <div className="mx-auto w-full max-w-[1600px]">
             {appearance.urlBar && <UrlBar pathname={pathname} />}
             <ImpersonationBanner />

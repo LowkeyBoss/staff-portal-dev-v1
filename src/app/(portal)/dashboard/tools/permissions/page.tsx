@@ -109,7 +109,7 @@ function Tools() {
   return (
     <div>
       <Card>
-        <CardHeader title="Overrides" description="Override what a rank — or one specific person — can view and do. Overrides beat the rank defaults and apply instantly across the portal." icon={ShieldCheck} />
+        <CardHeader title="Overrides" description="Override what a rank (or one specific person) can view and do. Overrides beat the rank defaults and apply instantly across the portal." icon={ShieldCheck} />
         <div className="grid gap-4 border-b border-border pb-5 lg:grid-cols-[200px_minmax(0,1fr)_minmax(0,1fr)]">
           <Field label="Scope" htmlFor="pm-scope">
             <SelectMenu<Scope> ariaLabel="Override scope" value={scope} onChange={setScope} options={[{ value: "rank", label: "By rank", description: "Applies to everyone with this rank" }, { value: "user", label: "By person", description: "Applies to one staff member" }]} />
@@ -194,7 +194,7 @@ function Tools() {
 
         <Card>
           <CardHeader title="Token rotation" description="Force a staff member to re-authenticate on every device by invalidating their issued tokens." icon={KeyRound} />
-          <p className="mb-4 text-sm leading-6 text-muted">Rotating increments the account's token version. Any access token carrying an older version is rejected immediately — the member is signed out and must sign in again.</p>
+          <p className="mb-4 text-sm leading-6 text-muted">Rotating increments the account's token version. Any access token carrying an older version is rejected immediately, so the member is signed out and must sign in again.</p>
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
             <Field label="Staff member" htmlFor="tr-staff" className="flex-1">
               <SelectMenu ariaLabel="Staff member" value={rotateFor ?? ""} onChange={(v) => setRotateFor(v || null)} options={[{ value: "", label: "Select a staff member" }, ...staff.map((s) => ({ value: s.id, label: s.displayName, description: `Token v${s.account.tokenVersion} · ${ROLE_META[s.role].label}`, color: ROLE_META[s.role].hex }))]} />

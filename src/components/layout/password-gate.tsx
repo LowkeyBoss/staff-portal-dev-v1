@@ -51,7 +51,7 @@ export function PasswordChangeGate() {
         <h1 className="mt-5 font-display text-2xl font-semibold tracking-tight text-fg">Set your own password</h1>
         <p className="mt-2 text-sm leading-6 text-muted">
           You are signing in with a temporary password issued by an administrator. Before
-          continuing to the dashboard, choose your own — at least 10 characters with a mix
+          continuing to the dashboard, choose your own, at least 10 characters with a mix
           of letters and numbers.
         </p>
         <form onSubmit={submit} noValidate className="mt-6 space-y-4">

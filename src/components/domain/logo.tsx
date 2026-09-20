@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { addPageScrollListener, getPageScrollTop } from "@/lib/scroll";
 import { cn } from "@/lib/utils";
 import { BACKGROUNDS, findBackground, type BackgroundLayer } from "@/config/backgrounds";
 import { useTheme } from "@/providers/theme-provider";
@@ -54,10 +55,9 @@ export function AmbientBackground({ intense }: { intense?: boolean }) {
       setOffset(0);
       return;
     }
-    const onScroll = () => setOffset(window.scrollY * 0.06);
+    const onScroll = () => setOffset(getPageScrollTop() * 0.06);
     onScroll();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
+    return addPageScrollListener(onScroll);
   }, [appearance.parallax]);
 
   const def = (appearance.backgroundId === "custom" ? BACKGROUNDS.find((b) => b.id === "custom") : findBackground(appearance.backgroundId)) ?? BACKGROUNDS[0]!;
