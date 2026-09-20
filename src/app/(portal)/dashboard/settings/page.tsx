@@ -16,7 +16,7 @@ import { useAsync } from "@/hooks/use-async";
 import { useLocalStorageState } from "@/hooks/use-misc";
 import { useMinuteClock } from "@/hooks/use-clock";
 import { useAuth } from "@/providers/auth-provider";
-import { useTheme, useLanguage, accentVars, type ThemeMode } from "@/providers/theme-provider";
+import { useTheme, useLanguage, useT, accentVars, type ThemeMode } from "@/providers/theme-provider";
 import { useToast } from "@/components/ui/toast";
 import { Card, CardHeader, PageHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -44,15 +44,16 @@ export default function SettingsPage() {
 }
 
 function Settings() {
+  const t = useT();
   const [section, setSection] = useState<Section>("account");
   const sections: Array<{ id: Section; label: string; icon: typeof User; show: boolean }> = [
-    { id: "account", label: "Account", icon: User, show: true },
-    { id: "appearance", label: "Appearance", icon: Palette, show: true },
-    { id: "background", label: "Background", icon: ImageIcon, show: true },
-    { id: "notifications", label: "Notifications", icon: Bell, show: true },
-    { id: "permissions", label: "Permissions", icon: ShieldCheck, show: true },
-    { id: "security", label: "Security", icon: KeyRound, show: true },
-    { id: "demo", label: "Demo tools", icon: FlaskConical, show: SHOW_DEMO_UI && APP_CONFIG.features.demoRoleSwitcher },
+    { id: "account", label: t("settings.section.account"), icon: User, show: true },
+    { id: "appearance", label: t("settings.section.appearance"), icon: Palette, show: true },
+    { id: "background", label: t("settings.section.background"), icon: ImageIcon, show: true },
+    { id: "notifications", label: t("settings.section.notifications"), icon: Bell, show: true },
+    { id: "permissions", label: t("settings.section.permissions"), icon: ShieldCheck, show: true },
+    { id: "security", label: t("settings.section.security"), icon: KeyRound, show: true },
+    { id: "demo", label: t("settings.section.demo"), icon: FlaskConical, show: SHOW_DEMO_UI && APP_CONFIG.features.demoRoleSwitcher },
   ];
   const visible = sections.filter((s) => s.show);
   return (
