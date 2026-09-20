@@ -46,12 +46,13 @@ export default function ChangelogPage() {
   const toast = useToast();
 
   const reload = () => {
-    setError(null);
     changelogService.list()
       .then((rows) => { setEntries(rows); setOpen(new Set(rows.slice(0, 1).filter((r) => r.status === "published").map((r) => r.id))); })
       .catch((err) => { setError(err instanceof Error ? err.message : "Unable to load the changelog."); setEntries([]); });
   };
-  useEffect(reload, []);
+  useEffect(() => {
+    reload();
+  }, []);
 
   const published = useMemo(() => (entries ?? []).filter((e) => e.status === "published"), [entries]);
   const drafts = useMemo(() => (entries ?? []).filter((e) => e.status !== "published"), [entries]);

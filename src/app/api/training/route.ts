@@ -43,8 +43,8 @@ export const POST = protectedEndpoint(async (request) => {
   const body = await jsonObject(request);
   const action = body.action;
   const moduleId = typeof body.moduleId === "string" ? body.moduleId : "";
-  const module = ALL_MODULES.find((m) => m.id === moduleId);
-  if (!module) throw new AccessError(400, "invalid_input", "Unknown training module.");
+  const curriculumModule = ALL_MODULES.find((m) => m.id === moduleId);
+  if (!curriculumModule) throw new AccessError(400, "invalid_input", "Unknown training module.");
 
   if (action === "start" || action === "complete") {
     const staffId = auth.actor.id;
@@ -71,7 +71,7 @@ export const POST = protectedEndpoint(async (request) => {
     } else {
       await getDb().insert(trainingProgress).values({ id: newId(), staffId, moduleId, ...values });
     }
-    await audit(auth, `training.${action === "complete" ? "completed" : "started"}`, `${action === "complete" ? "Completed" : "Started"} training module ${module.title}`, { id: staffId, displayName: "self" });
+    await audit(auth, `training.${action === "complete" ? "completed" : "started"}`, `${action === "complete" ? "Completed" : "Started"} training module ${curriculumModule!.title}`, { id: staffId, displayName: "self" });
     const [row] = await getDb().select().from(trainingProgress).where(and(eq(trainingProgress.staffId, staffId), eq(trainingProgress.moduleId, moduleId))).limit(1);
     return NextResponse.json({ progress: row ? mapRow(row) : null });
   }
@@ -95,7 +95,7 @@ export const POST = protectedEndpoint(async (request) => {
     } else {
       await getDb().insert(trainingProgress).values({ id: newId(), staffId: target.id, moduleId, status: "in_progress", assignedBy: auth.actor.id, dueAt, startedAt: new Date() });
     }
-    await audit(auth, "training.assigned", `Assigned training module ${module.title} to ${target.displayName}`, { id: target.id, displayName: target.displayName });
+    await audit(auth, "training.assigned", `Assigned training module ${curriculumModule!.title} to ${target.displayName}`, { id: target.id, displayName: target.displayName });
     const [row] = await getDb().select().from(trainingProgress).where(and(eq(trainingProgress.staffId, target.id), eq(trainingProgress.moduleId, moduleId))).limit(1);
     return NextResponse.json({ progress: row ? mapRow(row) : null });
   }

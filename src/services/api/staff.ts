@@ -121,8 +121,8 @@ export const apiTrainingService: TrainingService = {
   getTracks: () => Promise.resolve(TRAINING_TRACKS),
   async getModule(moduleId: string) {
     for (const track of TRAINING_TRACKS) {
-      const module: TrainingModule | undefined = track.modules.find((m) => m.id === moduleId);
-      if (module) return { module, track };
+      const found: TrainingModule | undefined = track.modules.find((m) => m.id === moduleId);
+      if (found) return { module: found, track };
     }
     return null;
   },

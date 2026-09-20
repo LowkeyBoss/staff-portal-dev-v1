@@ -84,7 +84,7 @@ export const PERMISSION_CATALOG: PermissionGroup[] = [
       { id: "view:staff_records", label: "Staff records", description: "Read administrative records: warnings, concerns and private notes.", kind: "view" },
       { id: "manage:standing", label: "Manage standing", description: "Record explicit standing decisions with a reason, within the rank ceiling.", kind: "do" },
       { id: "manage:mentorship", label: "Manage mentorship", description: "Assign mentors, run the Academy, grant extensions and graduate members.", kind: "do" },
-      { id: "manage:staff_records", label: "Write staff records", description: "Create and resolve warnings, concerns and administrative notes.", kind: "do" },
+      { id: "manage:staff_records", label: "Write staff records", description: "Create and resolve concerns and administrative notes. Warnings need the warnings permission.", kind: "do" },
       { id: "manage:changelog", label: "Manage changelogs", description: "Create, publish, archive and remove dashboard changelog entries.", kind: "do" },
       { id: "view:mentorship", label: "Mentorship", description: "See your mentor team, or all teams as an administrator.", kind: "view" },
       { id: "view:sensitive_info", label: "Sensitive information", description: "Emails, Discord IDs and other private fields.", kind: "view" },

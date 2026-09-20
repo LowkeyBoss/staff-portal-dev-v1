@@ -83,7 +83,7 @@ function Mentorship() {
     } catch {
       // Teams backend pending; the notice explains it inside the page.
     }
-    return { staff, warnings, assignments, teams, schedules };
+    return { staff, warnings, assignments, teams, schedules, now: Date.now() };
   }, [me.id], { key: `mentorship:${me.id}` });
 
   const myTeams = useMemo(() => (data?.teams ?? []).filter((t) => t.mentorIds.includes(me.id)), [data, me.id]);
@@ -233,7 +233,7 @@ function Mentorship() {
         )
       )}
 
-      {tab === "program" && <AssignmentsSection assignments={data.assignments} staff={data.staff} readOnly={readOnly} onChanged={reload} />}
+      {tab === "program" && <AssignmentsSection assignments={data.assignments} staff={data.staff} now={data.now} readOnly={readOnly} onChanged={reload} />}
 
       {tab === "evaluations" && (
         <EvaluationSchedules
@@ -272,7 +272,7 @@ const ASSIGNMENT_STATUS_META: Record<string, { label: string; tone: "success" | 
   ended: { label: "Ended", tone: "neutral" },
 };
 
-function AssignmentsSection({ assignments, staff, readOnly, onChanged }: { assignments: Assignment[]; staff: StaffMember[]; readOnly: boolean; onChanged(): void }) {
+function AssignmentsSection({ assignments, staff, now, readOnly, onChanged }: { assignments: Assignment[]; staff: StaffMember[]; now: number; readOnly: boolean; onChanged(): void }) {
   const { can } = useAuth();
   const toast = useToast();
   const [assignOpen, setAssignOpen] = useState(false);
@@ -308,7 +308,7 @@ function AssignmentsSection({ assignments, staff, readOnly, onChanged }: { assig
         <div className="grid gap-3 md:grid-cols-2">
           {active.map((a) => {
             const expected = a.expectedEnd ?? a.extendedUntil;
-            const overdue = expected ? new Date(expected).getTime() < Date.now() : false;
+            const overdue = expected ? new Date(expected).getTime() < now : false;
             return (
               <Card key={a.id} padding="sm" className="p-4">
                 <div className="flex flex-wrap items-center gap-2">
@@ -630,7 +630,7 @@ function AssignTrainingModal({ staffId, onClose, onDone }: { staffId: string | n
   const toast = useToast();
   const [trackId, setTrackId] = useState(TRAINING_TRACKS[0]!.id);
   const [moduleId, setModuleId] = useState(TRAINING_TRACKS[0]!.modules[0]!.id);
-  const [dueDate, setDueDate] = useState(new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10));
+  const [dueDate, setDueDate] = useState(() => new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10));
   const [busy, setBusy] = useState(false);
   const staff = staffId ? get(staffId) : null;
   const track = TRAINING_TRACKS.find((t) => t.id === trackId) ?? TRAINING_TRACKS[0]!;

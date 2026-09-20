@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/db";
 import { staffRecords } from "@/db/schema";
 import { AccessError, authorize, jsonObject, protectedEndpoint } from "@/server/authorization";
-import { assertCeiling, audit, loadAccount, newId, requirePermission } from "@/server/staff-service";
+import { assertCeiling, assertStrictlyAbove, audit, loadAccount, newId, requireAnyPermission, requirePermission } from "@/server/staff-service";
 
 export const dynamic = "force-dynamic";
 
@@ -33,15 +33,24 @@ export const GET = protectedEndpoint(async (request) => {
   });
 });
 
-/** POST /api/records — create a record (manage:staff_records, rank ceiling). */
+/**
+ * POST /api/records — create a record.
+ * Warnings need manage:warnings (the mentor-level permission); concerns and
+ * private admin notes need manage:staff_records. Both respect the rank ceiling.
+ */
 export const POST = protectedEndpoint(async (request) => {
   const auth = await authorize(request, undefined, { mutation: true });
-  requirePermission(auth, "manage:staff_records");
   const body = await jsonObject(request);
   const target = await loadAccount(body.staffId);
-  assertCeiling(auth, target, "write a record for");
   const kind = body.kind;
   if (kind !== "warning" && kind !== "concern" && kind !== "note") throw new AccessError(400, "invalid_input", "Record kind must be warning, concern or note.");
+  if (kind === "warning") {
+    requireAnyPermission(auth, "manage:warnings", "manage:staff_records");
+    assertStrictlyAbove(auth, target, "write a warning for");
+  } else {
+    requirePermission(auth, "manage:staff_records");
+    assertCeiling(auth, target, "write a record for");
+  }
   const title = typeof body.title === "string" ? body.title.trim().slice(0, 140) : "";
   const text = typeof body.body === "string" ? body.body.trim().slice(0, 4000) : "";
   if (!title || !text) throw new AccessError(400, "invalid_input", "Provide a short title and the record details.");
@@ -78,9 +87,10 @@ export const PATCH = protectedEndpoint(async (request) => {
   }
 
   if (body.action === "resolve") {
-    requirePermission(auth, "manage:staff_records");
+    if (record.kind === "warning") requireAnyPermission(auth, "manage:warnings", "manage:staff_records");
+    else requirePermission(auth, "manage:staff_records");
     const target = await loadAccount(record.staffId);
-    assertCeiling(auth, target, "resolve a record for");
+    assertStrictlyAbove(auth, target, "resolve a record for");
     if (record.status === "resolved") throw new AccessError(400, "invalid_input", "Record is already resolved.");
     const note = typeof body.resolutionNote === "string" ? body.resolutionNote.trim().slice(0, 1000) : "";
     if (!note) throw new AccessError(400, "invalid_input", "Describe how the record was resolved.");

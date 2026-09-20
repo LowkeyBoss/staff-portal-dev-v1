@@ -11,41 +11,102 @@ import { writeAudit } from "@/server/auth";
 
 export const dynamic = "force-dynamic";
 
+const APPEARANCE_KEYS = new Set(["backgroundId", "backgroundImage", "blur", "opacity", "saturation", "speed", "scrim", "vignette", "parallax", "sidebarOrientation", "effects", "scrollbars", "density", "urlBar", "reduceMotion", "confirmDestructive", "compactTables", "timeFormat", "weekStartsOn", "autoMarkAnnouncementsRead", "avatarShape", "backToTop"]);
+
 function sanitizeAppearance(value: unknown): typeof DEFAULT_APPEARANCE | null {
   if (value === undefined) return null;
   if (!value || typeof value !== "object") throw new AccessError(400, "invalid_input", "Invalid appearance settings.");
   const input = value as Record<string, unknown>;
+  // Strict allowlist: unknown keys, wrong types and invalid enum values are
+  // rejected outright so nothing is ever silently mutated.
+  for (const key of Object.keys(input)) {
+    if (!APPEARANCE_KEYS.has(key)) throw new AccessError(400, "invalid_input", `Unknown appearance setting: ${key}`);
+  }
   const clean = { ...DEFAULT_APPEARANCE };
-  if (typeof input.reduceMotion === "boolean") clean.reduceMotion = input.reduceMotion;
-  if (input.effects === "enabled" || input.effects === "reduced" || input.effects === "disabled") clean.effects = input.effects;
-  if (input.sidebarOrientation === "left" || input.sidebarOrientation === "right" || input.sidebarOrientation === "top" || input.sidebarOrientation === "bottom") clean.sidebarOrientation = input.sidebarOrientation;
-  if (input.density === "comfortable" || input.density === "compact") clean.density = input.density;
-  if (input.scrollbars === "hidden" || input.scrollbars === "default" || input.scrollbars === "accent") clean.scrollbars = input.scrollbars;
-  if (typeof input.urlBar === "boolean") clean.urlBar = input.urlBar;
-  if (typeof input.confirmDestructive === "boolean") clean.confirmDestructive = input.confirmDestructive;
-  if (typeof input.compactTables === "boolean") clean.compactTables = input.compactTables;
-  if (typeof input.autoMarkAnnouncementsRead === "boolean") clean.autoMarkAnnouncementsRead = input.autoMarkAnnouncementsRead;
-  if (typeof input.vignette === "boolean") clean.vignette = input.vignette;
-  if (typeof input.parallax === "boolean") clean.parallax = input.parallax;
-  for (const numeric of ["blur", "opacity", "saturation", "speed", "scrim"] as const) {
-    if (typeof input[numeric] === "number" && Number.isFinite(input[numeric])) clean[numeric] = Math.min(200, Math.max(0, Math.round(input[numeric])));
+  const pickEnum = <T extends string>(key: string, allowed: readonly T[]): T | undefined => {
+    if (!(key in input)) return undefined;
+    const v = input[key];
+    if (typeof v !== "string" || !allowed.includes(v as T)) throw new AccessError(400, "invalid_input", `Invalid value for ${key}.`);
+    return v as T;
+  };
+  const pickBool = (key: string): boolean | undefined => {
+    if (!(key in input)) return undefined;
+    if (typeof input[key] !== "boolean") throw new AccessError(400, "invalid_input", `Invalid value for ${key}.`);
+    return input[key] as boolean;
+  };
+  const pickNumber = (key: string, min: number, max: number): number | undefined => {
+    if (!(key in input)) return undefined;
+    const v = input[key];
+    if (typeof v !== "number" || !Number.isFinite(v)) throw new AccessError(400, "invalid_input", `Invalid value for ${key}.`);
+    return Math.min(max, Math.max(min, Math.round(v)));
+  };
+  const effects = pickEnum("effects", ["enabled", "reduced", "disabled"] as const);
+  if (effects) clean.effects = effects;
+  const sidebar = pickEnum("sidebarOrientation", ["left", "right", "top", "bottom"] as const);
+  if (sidebar) clean.sidebarOrientation = sidebar;
+  const density = pickEnum("density", ["comfortable", "compact"] as const);
+  if (density) clean.density = density;
+  const scrollbars = pickEnum("scrollbars", ["hidden", "default", "accent"] as const);
+  if (scrollbars) clean.scrollbars = scrollbars;
+  const timeFormat = pickEnum("timeFormat", ["12h", "24h"] as const);
+  if (timeFormat) clean.timeFormat = timeFormat;
+  const weekStartsOn = pickEnum("weekStartsOn", ["sunday", "monday"] as const);
+  if (weekStartsOn) clean.weekStartsOn = weekStartsOn;
+  const avatarShape = pickEnum("avatarShape", ["circle", "rounded", "squircle", "square", "hex"] as const);
+  if (avatarShape) clean.avatarShape = avatarShape;
+  const reduceMotion = pickBool("reduceMotion");
+  if (reduceMotion !== undefined) clean.reduceMotion = reduceMotion;
+  for (const [key, target] of [["urlBar", "urlBar"], ["confirmDestructive", "confirmDestructive"], ["compactTables", "compactTables"], ["autoMarkAnnouncementsRead", "autoMarkAnnouncementsRead"], ["vignette", "vignette"], ["parallax", "parallax"]] as const) {
+    const v = pickBool(key);
+    if (v !== undefined) clean[target] = v;
   }
-  if (input.timeFormat === "12h" || input.timeFormat === "24h") clean.timeFormat = input.timeFormat;
-  if (input.weekStartsOn === "sunday" || input.weekStartsOn === "monday") clean.weekStartsOn = input.weekStartsOn;
-  if (input.avatarShape === "circle" || input.avatarShape === "rounded" || input.avatarShape === "squircle" || input.avatarShape === "square" || input.avatarShape === "hex") clean.avatarShape = input.avatarShape;
-  if (typeof input.backgroundId === "string") clean.backgroundId = input.backgroundId.slice(0, 64) || "aurora";
-  if (input.backgroundImage === null) clean.backgroundImage = null;
-  else if (typeof input.backgroundImage === "string") {
-    const image = safeImage(input.backgroundImage);
-    if (image === undefined) throw new AccessError(400, "invalid_input", "Custom background must be an https URL or a small data image.");
-    clean.backgroundImage = image;
+  const blur = pickNumber("blur", 0, 200);
+  if (blur !== undefined) clean.blur = blur;
+  const opacity = pickNumber("opacity", 0, 200);
+  if (opacity !== undefined) clean.opacity = opacity;
+  const saturation = pickNumber("saturation", 0, 200);
+  if (saturation !== undefined) clean.saturation = saturation;
+  const speed = pickNumber("speed", 0, 200);
+  if (speed !== undefined) clean.speed = speed;
+  const scrim = pickNumber("scrim", 0, 200);
+  if (scrim !== undefined) clean.scrim = scrim;
+  if ("backgroundId" in input) {
+    if (typeof input.backgroundId !== "string" || input.backgroundId.length > 64) throw new AccessError(400, "invalid_input", "Invalid background.");
+    clean.backgroundId = input.backgroundId || "aurora";
   }
-  if (input.backToTop && typeof input.backToTop === "object") {
-    const btt = input.backToTop as Record<string, unknown>;
-    if (typeof btt.enabled === "boolean") clean.backToTop.enabled = btt.enabled;
-    if (btt.position === "bottom-right" || btt.position === "bottom-left" || btt.position === "bottom-center") clean.backToTop.position = btt.position;
-    if (btt.icon === "arrow" || btt.icon === "chevron" || btt.icon === "rocket" || btt.icon === "caret") clean.backToTop.icon = btt.icon;
-    if (btt.shape === "circle" || btt.shape === "rounded" || btt.shape === "square" || btt.shape === "pill") clean.backToTop.shape = btt.shape;
+  if ("backgroundImage" in input) {
+    if (input.backgroundImage === null) clean.backgroundImage = null;
+    else if (typeof input.backgroundImage === "string") {
+      const image = safeImage(input.backgroundImage);
+      if (image === undefined) throw new AccessError(400, "invalid_input", "Custom background must be an https URL or a small data image.");
+      clean.backgroundImage = image;
+    } else throw new AccessError(400, "invalid_input", "Invalid custom background.");
+  }
+  if ("backToTop" in input) {
+    const btt = input.backToTop;
+    if (!btt || typeof btt !== "object") throw new AccessError(400, "invalid_input", "Invalid back-to-top settings.");
+    const b = btt as Record<string, unknown>;
+    for (const key of Object.keys(b)) {
+      if (!["enabled", "position", "icon", "shape"].includes(key)) throw new AccessError(400, "invalid_input", `Unknown back-to-top setting: ${key}`);
+    }
+    if ("enabled" in b) {
+      if (typeof b.enabled !== "boolean") throw new AccessError(400, "invalid_input", "Invalid back-to-top enabled.");
+      clean.backToTop.enabled = b.enabled;
+    }
+    const position = pickEnum("position", ["bottom-right", "bottom-left", "bottom-center"] as const);
+    void position;
+    if ("position" in b) {
+      if (b.position !== "bottom-right" && b.position !== "bottom-left" && b.position !== "bottom-center") throw new AccessError(400, "invalid_input", "Invalid back-to-top position.");
+      clean.backToTop.position = b.position;
+    }
+    if ("icon" in b) {
+      if (b.icon !== "arrow" && b.icon !== "chevron" && b.icon !== "rocket" && b.icon !== "caret") throw new AccessError(400, "invalid_input", "Invalid back-to-top icon.");
+      clean.backToTop.icon = b.icon;
+    }
+    if ("shape" in b) {
+      if (b.shape !== "circle" && b.shape !== "rounded" && b.shape !== "square" && b.shape !== "pill") throw new AccessError(400, "invalid_input", "Invalid back-to-top shape.");
+      clean.backToTop.shape = b.shape;
+    }
   }
   return clean;
 }

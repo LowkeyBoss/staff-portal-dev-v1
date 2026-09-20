@@ -70,8 +70,27 @@ export function assertCeiling(auth: Authorization, target: AccountRow, what: str
   }
 }
 
+/**
+ * Mentor-level ceiling for warnings: the actor must outrank the subject
+ * (seniors may warn juniors and moderators; nobody may warn their own rank
+ * or above). Owner is exempt.
+ */
+export function assertStrictlyAbove(auth: Authorization, target: AccountRow, what: string): void {
+  if (auth.actor.rank === "owner") return;
+  if (!isRole(target.rank) || !isRole(auth.actor.rank) || roleRank(auth.actor.rank as Role) <= roleRank(target.rank as Role)) {
+    throw new AccessError(403, "forbidden", `You can't ${what} a member at or above your own rank.`);
+  }
+}
+
 export function requirePermission(auth: Authorization, permission: Permission): void {
   if (!auth.permissions.includes(permission)) throw new AccessError(403, "forbidden", "You do not have access to this operation.");
+}
+
+/** Passes when the actor holds ANY of the listed permissions (fail closed). */
+export function requireAnyPermission(auth: Authorization, ...permissions: Permission[]): void {
+  if (!permissions.some((permission) => auth.permissions.includes(permission))) {
+    throw new AccessError(403, "forbidden", "You do not have access to this operation.");
+  }
 }
 
 /** Staff history entry (chronological staff story, including rank changes). */
