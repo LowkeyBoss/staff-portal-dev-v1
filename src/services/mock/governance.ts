@@ -157,6 +157,29 @@ export const mockMentorshipService: MentorshipService = {
     await delay();
     return clone(getState().mentorships);
   },
+  async extendAssignment(mentorshipId) {
+    const a = getState().mentorships.find((m) => m.id === mentorshipId);
+    if (!a) throw new Error("Assignment not found.");
+    a.extendedUntil = new Date(Math.min(Date.now() + 14 * 86400000, new Date(a.expectedEnd ?? a.startedAt).getTime() + 56 * 86400000)).toISOString();
+    commit();
+    return clone(a);
+  },
+  async graduate(mentorshipId) {
+    const a = getState().mentorships.find((m) => m.id === mentorshipId);
+    if (!a) throw new Error("Assignment not found.");
+    a.status = "graduated";
+    a.endedAt = nowIso();
+    commit();
+    return clone(a);
+  },
+  async endAssignment(mentorshipId, reason) {
+    const a = getState().mentorships.find((m) => m.id === mentorshipId);
+    if (!a) throw new Error("Assignment not found.");
+    a.status = "ended";
+    a.endedAt = nowIso();
+    a.notes = reason;
+    commit();
+  },
   async assignMentor(menteeId, mentorId, actorId) {
     await delay();
     const s = getState();

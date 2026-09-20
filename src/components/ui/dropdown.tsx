@@ -43,7 +43,7 @@ export function Dropdown({
       </div>
       <FloatingPanel open={open} anchor={anchor} panelRef={panel} width={width} draggable={draggable} onClose={close} title={title} className={menuClassName}>
         <Ctx.Provider value={{ close }}>
-          <div role="menu" className="p-1.5">
+          <div role="menu" className="max-h-[min(60vh,420px)] overflow-y-auto overscroll-contain p-1.5">
             {children}
           </div>
         </Ctx.Provider>

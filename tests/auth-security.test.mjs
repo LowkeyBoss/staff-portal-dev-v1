@@ -99,7 +99,10 @@ test("cookie name defaults to ph_token and middleware + server auth share it", (
   const request = makeRequest("/dashboard", "");
   const res = middleware.middleware(request);
   assert.equal(res.kind, "redirect", "no cookie in production must redirect");
-  assert.ok(String(res.url).includes("/login?next="));
+  // Phase 4F: the portal home IS the login page, and normal sign-in carries no
+  // user-controllable `next` parameter (no open-redirect surface).
+  assert.ok(String(res.url).endsWith("/") || String(res.url).endsWith("/login") === false && new URL(String(res.url)).pathname === "/", "middleware redirects to the home login page");
+  assert.ok(!String(res.url).includes("next="), "no next parameter in the normal login redirect");
 });
 
 test("PH_TOKEN_COOKIE override is honored consistently (Phase 1 mismatch resolved)", () => {

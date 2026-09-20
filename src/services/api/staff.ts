@@ -66,8 +66,10 @@ export const apiStaffService: StaffService = {
     const { staff } = await governanceRequest<{ staff: StaffMember }>("/staff/administration", { method: "PATCH", body: JSON.stringify({ action: "role", staffId, role, note }) });
     return staff;
   },
-  async changeStanding(staffId, standing, score, _actorId, note) {
-    const { staff } = await governanceRequest<{ staff: StaffMember }>("/staff/administration", { method: "PATCH", body: JSON.stringify({ action: "standing", staffId, standing, score, reason: note || "Manual standing decision.", notes: "" }) });
+  async changeStanding(staffId, standing, _score, _actorId, note) {
+    // The score argument is a legacy of the old coupled model; standing decisions
+    // are qualitative now and the reason is mandatory.
+    const { staff } = await governanceRequest<{ staff: StaffMember }>("/staff/administration", { method: "PATCH", body: JSON.stringify({ action: "standing", staffId, standing, score: null, reason: note || "Manual standing decision.", notes: "" }) });
     return staff;
   },
   async setStatus(staffId, status, _actorId, note) {
@@ -147,9 +149,20 @@ export const apiMentorshipService: MentorshipService = {
     const { mentorships } = await governanceRequest<{ mentorships: Mentorship[] }>("/mentorship");
     return mentorships;
   },
-  async assignMentor(menteeId: string, mentorId: string, _actorId: string, kind?: "academy" | "mentorship") {
-    await governanceRequest("/mentorship", { method: "POST", body: JSON.stringify({ action: "assign", menteeId, mentorId, kind }) });
+  async assignMentor(menteeId: string, mentorId: string, _actorId: string, kind?: "academy" | "mentorship", goals?: string[]) {
+    await governanceRequest("/mentorship", { method: "POST", body: JSON.stringify({ action: "assign", menteeId, mentorId, kind: kind ?? "academy", goals: goals ?? [] }) });
     return apiMentorshipService.listMentorships();
+  },
+  async extendAssignment(mentorshipId: string) {
+    const { mentorship } = await governanceRequest<{ mentorship: Mentorship }>("/mentorship", { method: "POST", body: JSON.stringify({ action: "extend", mentorshipId }) });
+    return mentorship;
+  },
+  async graduate(mentorshipId: string) {
+    const { mentorship } = await governanceRequest<{ mentorship: Mentorship }>("/mentorship", { method: "POST", body: JSON.stringify({ action: "graduate", mentorshipId }) });
+    return mentorship;
+  },
+  async endAssignment(mentorshipId: string, reason: string) {
+    await governanceRequest("/mentorship", { method: "POST", body: JSON.stringify({ action: "end", mentorshipId, reason }) });
   },
   async listWarnings(staffId?: string) {
     const records = await apiRecordsService.list(staffId);

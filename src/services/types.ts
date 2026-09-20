@@ -222,7 +222,13 @@ export interface SessionService {
 
 export interface MentorshipService {
   listMentorships(): Promise<Mentorship[]>;
-  assignMentor(menteeId: string, mentorId: string, actorId: string, kind?: "academy" | "mentorship"): Promise<Mentorship[]>;
+  assignMentor(menteeId: string, mentorId: string, actorId: string, kind?: "academy" | "mentorship", goals?: string[]): Promise<Mentorship[]>;
+  /** Extends an active Academy assignment by two weeks (eight week total cap). */
+  extendAssignment(mentorshipId: string): Promise<Mentorship | null>;
+  /** Graduates an Academy mentee to Moderator. */
+  graduate(mentorshipId: string): Promise<Mentorship | null>;
+  /** Ends an active assignment; a reason is required. */
+  endAssignment(mentorshipId: string, reason: string): Promise<void>;
   listWarnings(staffId?: string): Promise<StaffWarning[]>;
   issueWarning(input: { staffId: string; severity: WarningSeverity; reason: string; expectations: string; reviewDate: string | null }, actorId: string): Promise<StaffWarning>;
   acknowledgeWarning(id: string, staffId: string): Promise<StaffWarning>;

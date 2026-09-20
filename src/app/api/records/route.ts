@@ -7,15 +7,22 @@ import { assertCeiling, audit, loadAccount, newId, requirePermission } from "@/s
 
 export const dynamic = "force-dynamic";
 
-/** GET /api/records — administrative records: warnings, concerns, private notes. */
+/**
+ * GET /api/records — administrative records: warnings, concerns, private notes.
+ * Members may read their OWN warnings (to acknowledge them); concerns and admin
+ * notes are private to view:staff_records holders, even from the subject.
+ */
 export const GET = protectedEndpoint(async (request) => {
-  const auth = await authorize(request, "view:staff_records");
+  const auth = await authorize(request);
   const staffId = new URL(request.url).searchParams.get("staffId");
+  const selfOnly = staffId === auth.actor.id && !auth.permissions.includes("view:staff_records");
+  if (!selfOnly) requirePermission(auth, "view:staff_records");
   const rows = await getDb().select().from(staffRecords)
     .where(staffId ? eq(staffRecords.staffId, staffId.slice(0, 64)) : undefined)
     .orderBy(desc(staffRecords.createdAt)).limit(500);
+  const visible = selfOnly ? rows.filter((row) => row.kind === "warning") : rows;
   return NextResponse.json({
-    records: rows.map((row) => ({
+    records: visible.map((row) => ({
       id: row.id, staffId: row.staffId, kind: row.kind as "warning" | "concern" | "note",
       severity: row.severity as "verbal" | "documented" | "final" | null,
       title: row.title, body: row.body, status: row.status as "open" | "resolved",
