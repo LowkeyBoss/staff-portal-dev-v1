@@ -9,7 +9,7 @@ import { formatDate, cn } from "@/lib/utils";
 import { Avatar } from "@/components/ui/avatar";
 import { RoleBadge, StandingBadge, StatusBadge } from "./badges";
 
-export function StaffCard({ staff, href, isSelf, showScore }: { staff: StaffMember; href?: string; isSelf?: boolean; showScore?: boolean }) {
+export function StaffCard({ staff, href, isSelf, showScore, chips }: { staff: StaffMember; href?: string; isSelf?: boolean; showScore?: boolean; chips?: React.ReactNode }) {
   const link = href ?? (isSelf ? "/dashboard/profile" : `/dashboard/directory/${staff.id}`);
   return (
     <Link href={link} className="group block rounded-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60">
@@ -31,6 +31,7 @@ export function StaffCard({ staff, href, isSelf, showScore }: { staff: StaffMemb
             <div className="mt-2.5 flex flex-wrap gap-1.5">
               <RoleBadge role={staff.role} size="sm" />
               <StatusBadge status={staff.status} size="sm" />
+              {chips}
             </div>
           </div>
         </div>
