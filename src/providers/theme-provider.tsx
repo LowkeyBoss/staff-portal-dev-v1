@@ -95,8 +95,9 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   /* ---- hydrate persisted settings from the backend (follows the user across devices) ---- */
   useEffect(() => {
     // Local preference first (instant), then the account value when it differs.
+    // Applied on a timeout so the mount effect never sets state synchronously.
     const stored = read<string>(APP_CONFIG.storage.language, "en");
-    if (stored !== "en") setLanguageState(stored);
+    const id = stored !== "en" ? window.setTimeout(() => setLanguageState(stored), 0) : null;
     let alive = true;
     void settingsService.load().then((remote) => {
       if (!alive || !remote) return;
@@ -110,6 +111,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     });
     return () => {
       alive = false;
+      if (id !== null) window.clearTimeout(id);
     };
   }, []);
 
