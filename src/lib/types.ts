@@ -24,7 +24,8 @@ export interface AccountInfo {
 
 export interface StandingPoint {
   date: string;
-  score: number;
+  /** Informational reference only; standing decisions do not require a score. */
+  score: number | null;
 }
 
 export interface StaffStatistics {
@@ -69,8 +70,10 @@ export interface StaffMember {
   birthdayVisible: boolean;
   timezone: string;
   bio: string;
-  standing: Standing;
-  standingScore: number;
+  /** Current manual standing decision; null when no decision is on record. */
+  standing: Standing | null;
+  /** Optional informational score captured with a standing decision; never derived from evaluations. */
+  standingScore: number | null;
   standingHistory: StandingPoint[];
   statistics: StaffStatistics;
   /** 0 – 100 */

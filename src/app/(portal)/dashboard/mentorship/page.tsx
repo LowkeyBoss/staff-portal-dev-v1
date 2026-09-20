@@ -7,7 +7,7 @@ import {
   Send, ShieldAlert, TriangleAlert, UserRoundCog, Users,
 } from "lucide-react";
 import type { EvaluationSchedule, Quarter, Role, StaffMember, StaffWarning, Team, WarningSeverity } from "@/lib/types";
-import { ROLE_META, STANDING_META, canManageRole, compareStaff, roleRank } from "@/lib/permissions";
+import { ROLE_META, STANDING_META, canManageRole, compareStaff, roleRank, standingMeta, standingScoreLabel } from "@/lib/permissions";
 import { TEAM_FOCUS_META } from "@/config/team-focus";
 import { ALL_MODULES, TRAINING_TRACKS } from "@/data/training";
 import { cn, formatDate, formatRelative } from "@/lib/utils";
@@ -108,7 +108,7 @@ function Mentorship() {
             <CardHeader title="Your development" />
             <div className="space-y-4">
               <ProgressBar value={me.trainingProgress} label="Training completion" showValue />
-              <ProgressBar value={me.standingScore} max={10} label={`Standing · ${STANDING_META[me.standing].label}`} showValue />
+              <ProgressBar value={me.standingScore ?? 0} max={10} label={`Standing · ${standingMeta(me.standing).label}`} showValue />
               <LinkButton href="/dashboard/teams" variant="secondary" size="sm">Open my team</LinkButton>
             </div>
           </Card>
@@ -157,7 +157,7 @@ function Mentorship() {
 
       <div className="stagger mb-6 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         <StatCard label="Team members" value={roster.length} icon={Users} tone="accent" hint={team ? team.name : "Mentees assigned to you"} />
-        <StatCard label="Needs support" value={roster.filter((t) => ["needs_improvement", "probation", "unsatisfactory"].includes(t.standing)).length} icon={TriangleAlert} tone="warning" />
+        <StatCard label="Needs support" value={roster.filter((t) => ["needs_improvement", "probation", "unsatisfactory"].includes(t.standing ?? "")).length} icon={TriangleAlert} tone="warning" />
         <StatCard label="Evaluations to publish" value={pendingPublish.length} icon={CalendarClock} tone={pendingPublish.length ? "warning" : "success"} hint={overdue.length ? `${overdue.length} missed` : "On track"} />
         <StatCard label="Avg training" value={`${Math.round(roster.reduce((n, t) => n + t.trainingProgress, 0) / Math.max(roster.length, 1))}%`} icon={GraduationCap} tone="success" />
       </div>

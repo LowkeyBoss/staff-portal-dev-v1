@@ -43,7 +43,7 @@ function Directory() {
     return [...list].sort((a, b) => {
       if (sort === "name") return a.displayName.localeCompare(b.displayName);
       if (sort === "newest") return b.staffSince.localeCompare(a.staffSince);
-      if (sort === "standing") return b.standingScore - a.standingScore;
+      if (sort === "standing") return (b.standingScore ?? -1) - (a.standingScore ?? -1);
       return compareStaff(a, b);
     });
   }, [data, debounced, role, status, sort]);

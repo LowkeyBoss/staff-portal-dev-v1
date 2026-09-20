@@ -6,7 +6,7 @@ import { ArrowLeft, Clock, Crown, Flag, Globe, Hash, Heart, Mail, Pencil, Shield
 import type { Evaluation, HistoryEventType } from "@/lib/types";
 import type { IconName } from "@/config/icons";
 import { rankVars } from "@/config/ranks";
-import { ROLE_META, STANDING_META, canManageRole, roleRank } from "@/lib/permissions";
+import { ROLE_META, STANDING_META, canManageRole, roleRank, standingMeta, standingScoreLabel } from "@/lib/permissions";
 import { formatDate, formatRelative, localTime, pluralize } from "@/lib/utils";
 import { evaluationService, settingsService, staffService, teamService, trainingService } from "@/services";
 import { useAsync } from "@/hooks/use-async";
@@ -111,7 +111,7 @@ export function StaffProfileView({ staffId, backHref }: { staffId: string; backH
   if (!data) return <EmptyState emoji="" title="Staff member not found" description="They may have left the team or the link is out of date." action={<LinkButton href="/dashboard/directory" variant="primary">Back to directory</LinkButton>} />;
 
   const { staff, evaluations, progress, history, links, team } = data;
-  const standing = STANDING_META[staff.standing];
+  const standing = standingMeta(staff.standing);
   const role = ROLE_META[staff.role];
   const completedEvals = evaluations.filter((e) => e.status === "completed");
   const canManage = !isSelf && can("manage:staff") && canManageRole(me.role, staff.role);
@@ -196,18 +196,18 @@ export function StaffProfileView({ staffId, backHref }: { staffId: string; backH
             <Card>
               <CardHeader title="Standing" />
               <div className="flex items-center gap-4">
-                <RadialProgress value={canSeeScore ? staff.standingScore : 0} max={10} size={80} stroke={8} color={standing.hex}>
-                  <span className="font-display text-lg font-semibold text-fg">{canSeeScore ? staff.standingScore.toFixed(1) : "—"}</span>
+                <RadialProgress value={canSeeScore ? staff.standingScore ?? 0 : 0} max={10} size={80} stroke={8} color={standing.hex}>
+                  <span className="font-display text-lg font-semibold text-fg">{canSeeScore ? standingScoreLabel(staff.standingScore) : "—"}</span>
                 </RadialProgress>
                 <div>
                   <IconText icon={standing.icon} className="font-semibold text-fg">{standing.label}</IconText>
                   <p className="mt-0.5 text-xs text-muted">{standing.description}</p>
                 </div>
               </div>
-              {canSeeScore && staff.standingHistory.length > 1 && (
+              {canSeeScore && staff.standingHistory.filter((p) => p.score !== null).length > 1 && (
                 <div className="mt-4">
                   <p className="mb-1 text-xs text-subtle">Performance history</p>
-                  <p className="text-sm font-medium text-fg">{staff.standingHistory.map((p) => p.score.toFixed(1)).join("  →  ")}</p>
+                  <p className="text-sm font-medium text-fg">{staff.standingHistory.filter((p) => p.score !== null).map((p) => p.score!.toFixed(1)).join("  →  ")}</p>
                 </div>
               )}
             </Card>

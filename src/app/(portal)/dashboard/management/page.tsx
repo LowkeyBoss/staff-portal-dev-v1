@@ -75,7 +75,7 @@ function Management() {
     total: data?.length ?? 0,
     active: data?.filter((s) => s.status === "active").length ?? 0,
     onLeave: data?.filter((s) => s.status === "on_leave").length ?? 0,
-    attention: data?.filter((s) => roleRank(s.role) < roleRank("admin") && ["needs_improvement", "probation", "unsatisfactory"].includes(s.standing)).length ?? 0,
+    attention: data?.filter((s) => roleRank(s.role) < roleRank("admin") && ["needs_improvement", "probation", "unsatisfactory"].includes(s.standing ?? "")).length ?? 0,
   };
 
   const impersonate = async (staff: StaffMember) => {
@@ -204,8 +204,8 @@ function ActionDialogs({ action, onClose, onUpdated, onRemoved, allStaff, onImpe
       setNewRole(options.find((r) => roleRank(r) === idx) ?? options[0] ?? "moderator");
     }
     if (action.kind === "standing") {
-      setNewStanding(action.staff.standing);
-      setNewScore(action.staff.standingScore);
+      setNewStanding(action.staff.standing ?? "satisfactory");
+      setNewScore(action.staff.standingScore ?? 7);
     }
     if (action.kind === "training") {
       const next = TRAINING_TRACKS.filter((t) => roleRank(t.role) <= roleRank(action.staff.role) + 1).flatMap((t) => t.modules)[0];

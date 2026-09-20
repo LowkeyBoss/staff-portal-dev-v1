@@ -1,5 +1,5 @@
 import type { AccountStatus, AnnouncementPriority, CalendarEventType, RequestStatus, Role, StaffStatus, Standing, SuggestionStatus } from "@/lib/types";
-import { ACCOUNT_STATUS_META, ROLE_META, STANDING_META, STATUS_META } from "@/lib/permissions";
+import { ACCOUNT_STATUS_META, ROLE_META, STATUS_META, standingMeta } from "@/lib/permissions";
 import { REQUEST_STATUS_META, SUGGESTION_STATUS_META } from "@/data/community";
 import { EVENT_TYPE_META } from "@/config/event-meta";
 import { PRIORITY_META } from "@/config/announcement-meta";
@@ -23,8 +23,8 @@ export function RoleIcon({ role, className, style }: { role: Role; className?: s
   const m = ROLE_META[role];
   return <span className="inline-flex shrink-0 items-center" style={style}><MetaIcon name={m.icon} src={m.customIcon} className={cn("shrink-0", className ?? "h-3.5 w-3.5")} /></span>;
 }
-export function StandingIcon({ standing, className, style }: { standing: Standing; className?: string; style?: React.CSSProperties }) {
-  return <span className="inline-flex shrink-0 items-center" style={{ color: STANDING_META[standing].hex, ...style }}><MetaIcon name={STANDING_META[standing].icon} className={cn("shrink-0", className ?? "h-4 w-4")} /></span>;
+export function StandingIcon({ standing, className, style }: { standing: Standing | null; className?: string; style?: React.CSSProperties }) {
+  return <span className="inline-flex shrink-0 items-center" style={{ color: standingMeta(standing).hex, ...style }}><MetaIcon name={standingMeta(standing).icon} className={cn("shrink-0", className ?? "h-4 w-4")} /></span>;
 }
 
 export function RoleBadge({ role, size = "md", short, className }: { role: Role; size?: "xs" | "sm" | "md"; short?: boolean; className?: string }) {
@@ -40,8 +40,8 @@ export function RoleBadge({ role, size = "md", short, className }: { role: Role;
   );
 }
 
-export function StandingBadge({ standing, score, size = "md", className }: { standing: Standing; score?: number; size?: "xs" | "sm" | "md"; className?: string }) {
-  const m = STANDING_META[standing];
+export function StandingBadge({ standing, score, size = "md", className }: { standing: Standing | null; score?: number | null; size?: "xs" | "sm" | "md"; className?: string }) {
+  const m = standingMeta(standing);
   return (
     <ToneChip color={m.hex} icon={m.icon} size={size} className={className}>
       {m.label}

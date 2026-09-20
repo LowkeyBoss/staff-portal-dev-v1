@@ -43,7 +43,7 @@ export const mockEvaluationService: EvaluationService = {
       status: "scheduled",
       scores: { moderation: 0, communication: 0, teamwork: 0, activity: 0, judgment: 0 },
       overallScore: 0,
-      standing: staff.standing,
+      standing: staff.standing ?? "satisfactory",
       strengths: [],
       improvements: [],
       notes: "",

@@ -216,8 +216,8 @@ export const mockAnalyticsService: AnalyticsService = {
     staff.forEach((m) => {
       const hist = m.standingHistory;
       for (let i = 1; i < hist.length; i++) {
-        const from = STANDING_ORDER.find((k) => STANDING_META[k].min <= hist[i - 1]!.score) ?? "satisfactory";
-        const to = STANDING_ORDER.find((k) => STANDING_META[k].min <= hist[i]!.score) ?? "satisfactory";
+        const from = STANDING_ORDER.find((k) => STANDING_META[k].min <= (hist[i - 1]!.score ?? 0)) ?? "satisfactory";
+        const to = STANDING_ORDER.find((k) => STANDING_META[k].min <= (hist[i]!.score ?? 0)) ?? "satisfactory";
         if (from !== to) {
           const key = `${from}→${to}`;
           const found = migrations.find((x) => `${x.from}→${x.to}` === key);
@@ -248,10 +248,10 @@ export const mockAnalyticsService: AnalyticsService = {
         byTimezone: [...new Set(staff.map((m) => m.timezone.split("/")[0]))].map((tz) => ({ label: tz, value: staff.filter((m) => m.timezone.startsWith(tz)).length })),
       },
       standing: {
-        average: round1(average(staff.map((m) => m.standingScore))),
+        average: round1(average(staff.map((m) => m.standingScore ?? 0))),
         distribution: STANDING_ORDER.map((k) => ({ label: STANDING_META[k].label, value: staff.filter((m) => m.standing === k).length, hex: STANDING_META[k].hex })),
         migrations,
-        trend: Array.from({ length: 6 }, (_, i) => round1(average(staff.map((m) => m.standingHistory[Math.min(m.standingHistory.length - 1, i)]?.score ?? m.standingScore)))),
+        trend: Array.from({ length: 6 }, (_, i) => round1(average(staff.map((m) => m.standingHistory[Math.min(m.standingHistory.length - 1, i)]?.score ?? m.standingScore ?? 0)))),
       },
       moderation: {
         reports: staff.reduce((n, m) => n + m.statistics.reportsHandled, 0),

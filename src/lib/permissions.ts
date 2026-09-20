@@ -74,6 +74,15 @@ export const STANDING_META: Record<Standing, StandingMeta> = {
   unsatisfactory: { label: "Unsatisfactory", icon: "standingUnsatisfactory", hex: "#f87171", min: 0, description: "Performance or conduct is incompatible with staff expectations.", meaning: "Continued membership on the staff team is under review.", action: "A meeting with administration is required. Demotion or removal may follow." },
 };
 
+/** Neutral metadata when no standing decision is on record (never invented). */
+export const NO_STANDING_META: StandingMeta = { label: "No standing on record", icon: "statusInactive", hex: "#a1a1aa", min: 0, description: "No standing decision has been recorded for this member yet.", meaning: "Standing is set by an explicit authorized decision, not by evaluation scores.", action: "Leadership can record a standing decision in Staff Management." };
+export function standingMeta(standing: Standing | null | undefined): StandingMeta {
+  return standing ? STANDING_META[standing] : NO_STANDING_META;
+}
+export function standingScoreLabel(score: number | null | undefined): string {
+  return score === null || score === undefined ? "—" : score.toFixed(1);
+}
+
 export function standingFromScore(score: number): Standing {
   for (const key of STANDING_ORDER) if (score >= STANDING_META[key].min) return key;
   return "unsatisfactory";
@@ -108,6 +117,11 @@ export const ACCOUNT_STATUS_META: Record<AccountStatus, { label: string; icon: I
 /*  Permissions                                                        */
 /* ------------------------------------------------------------------ */
 export type Permission =
+  | "view:staff_records"
+  | "manage:staff_records"
+  | "manage:standing"
+  | "manage:mentorship"
+  | "manage:changelog"
   | "view:ip_details"
   | "manage:sessions"
   | "manage:account_status"
@@ -168,12 +182,12 @@ const BASE: Permission[] = [
 ];
 const SENIOR: Permission[] = [...BASE, "view:staff_history", "view:team_standings", "view:mentorship", "manage:requests", "manage:warnings", "team:post_bulletin", "team:commend"];
 const ADMIN: Permission[] = [
-  ...SENIOR, "manage:sessions", "manage:account_status", "view:team_evaluations", "view:analytics", "view:management", "view:sensitive_info", "view:audit",
+  ...SENIOR, "manage:sessions", "manage:account_status", "view:staff_records", "manage:standing", "manage:mentorship", "view:team_evaluations", "view:analytics", "view:management", "view:sensitive_info", "view:audit",
   "view:impersonation", "manage:staff", "manage:evaluations", "manage:training", "manage:announcements", "manage:suggestions",
   "view:tools", "team:edit_profile", "team:assign_training", "team:issue_warning", "team:change_rank",
   "team:schedule_evaluation", "team:publish_evaluation",
 ];
-const OWNER: Permission[] = [...ADMIN, "view:ip_details", "manage:admins", "manage:permissions", "manage:portal", "manage:teams", "manage:applications"];
+const OWNER: Permission[] = [...ADMIN, "view:ip_details", "manage:staff_records", "manage:changelog", "manage:admins", "manage:permissions", "manage:portal", "manage:teams", "manage:applications"];
 
 export const ROLE_PERMISSIONS: Record<Role, ReadonlySet<Permission>> = {
   junior_mod: new Set(BASE),

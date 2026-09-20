@@ -51,7 +51,7 @@ function Analytics() {
   if (loading) return <div className="space-y-6"><PageHeader eyebrow="Management" title="Analytics & Overview" /><SkeletonStats count={4} /><div className="grid gap-6 xl:grid-cols-2"><SkeletonCard lines={6} /><SkeletonCard lines={6} /></div></div>;
   if (error || !data) return <ErrorState onRetry={reload} />;
   const m = data.metrics;
-  const attention = [...data.staff].filter((s) => ["needs_improvement", "probation", "unsatisfactory"].includes(s.standing)).sort((a, b) => a.standingScore - b.standingScore);
+  const attention = [...data.staff].filter((s) => ["needs_improvement", "probation", "unsatisfactory"].includes(s.standing ?? "")).sort((a, b) => (a.standingScore ?? 0) - (b.standingScore ?? 0));
 
   const exportJson = () => {
     download(`pridehaven-analytics-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(m, null, 2), "application/json");

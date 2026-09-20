@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import type { Evaluation, EvaluationScores, StaffMember } from "@/lib/types";
-import { ROLE_META, STANDING_META, standingFromScore } from "@/lib/permissions";
+import { ROLE_META, STANDING_META, standingFromScore, standingMeta } from "@/lib/permissions";
 import { overallFromScores } from "@/data/evaluations";
 import { evaluationService } from "@/services";
 import { useCurrentUser } from "@/providers/auth-provider";
@@ -56,7 +56,7 @@ export function ScheduleEvaluationModal({ open, onClose, staff, initialStaffId, 
       <form id="schedule-eval" onSubmit={submit} noValidate className="space-y-4">
         {error && <p role="alert" className="rounded-xl border border-danger/30 bg-danger/8 px-3 py-2 text-sm text-danger">{error}</p>}
         <Field label="Staff member" htmlFor="ev-staff" required>
-          <SelectMenu ariaLabel="Staff member" value={staffId} onChange={setStaffId} options={staff.map((s) => ({ value: s.id, label: s.displayName, description: `${s.modId} · ${s.standingScore.toFixed(1)} standing`, color: ROLE_META[s.role].hex }))} />
+          <SelectMenu ariaLabel="Staff member" value={staffId} onChange={setStaffId} options={staff.map((s) => ({ value: s.id, label: s.displayName, description: `${s.modId} · ${standingMeta(s.standing).label}`, color: ROLE_META[s.role].hex }))} />
         </Field>
         <Field label="Date" htmlFor="ev-date" required><Input id="ev-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
         <Field label="Period" htmlFor="ev-period" required hint="e.g. Q3 Review, Probationary Review"><Input id="ev-period" value={period} onChange={(e) => setPeriod(e.target.value)} /></Field>
@@ -116,7 +116,7 @@ export function CompleteEvaluationModal({ evaluation, staff, open, onClose, onCo
         {staff && (
           <div className="flex items-center gap-3 rounded-2xl border border-border bg-surface-2/60 p-3">
             <Avatar name={staff.displayName} src={staff.avatar} size="md" />
-            <div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold text-fg">{staff.displayName}</p><p className="text-xs text-muted">Current: <StandingIcon standing={staff.standing} className="h-4 w-4" /> {STANDING_META[staff.standing].label} · {staff.standingScore.toFixed(1)}</p></div>
+            <div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold text-fg">{staff.displayName}</p><p className="text-xs text-muted">Current: <StandingIcon standing={staff.standing} className="h-4 w-4" /> {standingMeta(staff.standing).label}</p></div>
             <div className="text-right"><p className="text-[11px] uppercase tracking-wider text-subtle">New overall</p><p className="font-display text-xl font-semibold text-fg">{overall.toFixed(1)} <span className="text-sm"><StandingIcon standing={standing} className="h-4 w-4" /></span></p></div>
           </div>
         )}
