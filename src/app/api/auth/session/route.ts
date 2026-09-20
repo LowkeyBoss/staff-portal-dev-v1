@@ -1,5 +1,6 @@
+import { protectedEndpoint, authorizationFor, impersonatedUser } from "@/server/authorization";
 import { NextResponse } from "next/server";
-import { findAccountById, publicUser, readImpersonationTarget, readTokenCookie, resolveOrRenewSession, tokenCookie, writeAudit } from "@/server/auth";
+import { publicUser, readTokenCookie, resolveOrRenewSession, tokenCookie, writeAudit } from "@/server/auth";
 import { renewedCookieMaxAgeSeconds } from "@/server/bootstrap";
 
 export const dynamic = "force-dynamic";
@@ -14,7 +15,7 @@ export const dynamic = "force-dynamic";
  * token version current), a fresh token is issued and set as the cookie — activity
  * keeps the session alive without re-entering credentials.
  */
-export async function GET(request: Request) {
+export const GET = protectedEndpoint(async (request) => {
   const cookieHeader = request.headers.get("cookie");
   const token = readTokenCookie(cookieHeader);
   const resolved = await resolveOrRenewSession(token);
@@ -29,12 +30,8 @@ export async function GET(request: Request) {
   const account = resolved.account;
 
   // Resolve an active read-only impersonation marker, if present.
-  let impersonating = null as ReturnType<typeof publicUser> | null;
-  const targetId = readImpersonationTarget(cookieHeader, account.id);
-  if (targetId) {
-    const target = await findAccountById(targetId);
-    if (target && target.status === "active") impersonating = publicUser(target);
-  }
+  const authorization = await authorizationFor(account, cookieHeader);
+  const impersonating = impersonatedUser(authorization);
 
   const tokenExpiresAt = resolved.renewed ? resolved.renewed.tokenExpiresAt : resolved.claims ? new Date(resolved.claims.exp * 1000) : null;
   const response = NextResponse.json({
@@ -45,4 +42,4 @@ export async function GET(request: Request) {
     response.headers.append("Set-Cookie", tokenCookie(resolved.renewed.token, { maxAgeSeconds: renewedCookieMaxAgeSeconds(resolved.renewed) }));
   }
   return response;
-}
+});

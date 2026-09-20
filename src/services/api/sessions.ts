@@ -2,7 +2,7 @@ import { APP_CONFIG } from "@/config/app.config";
 import type { AccountStatus, SessionInfo } from "@/lib/types";
 import { AuthError } from "@/lib/auth-error";
 import type { SessionService } from "../types";
-import { mockSessionService } from "../mock/governance";
+import { identityFromUser, type ApiUser } from "./auth";
 
 const base = APP_CONFIG.api.baseUrl;
 
@@ -46,11 +46,8 @@ export const apiSessionService: SessionService = {
     return data.tokenVersion;
   },
 
-  async setAccountStatus(staffId, status: AccountStatus, reason, actorId) {
-    // Authoritative change: enforced server-side (session, rank ceiling, target lookup).
-    await call<{ ok: boolean }>("/auth/sessions", { method: "PATCH", body: JSON.stringify({ staffId, status, reason }) });
-    // The staff directory is still mock-backed; mirror the authoritative status into the
-    // local projection so the management UI stays consistent until /api/staff exists.
-    return mockSessionService.setAccountStatus(staffId, status, reason, actorId);
+  async setAccountStatus(staffId, status: AccountStatus, reason) {
+    const data = await call<{ ok: boolean; user: ApiUser }>("/auth/sessions", { method: "PATCH", body: JSON.stringify({ staffId, status, reason }) });
+    return identityFromUser(data.user);
   },
 };

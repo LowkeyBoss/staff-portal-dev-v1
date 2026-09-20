@@ -1,3 +1,4 @@
+import { protectedEndpoint } from "@/server/authorization";
 import { NextResponse } from "next/server";
 import { publicUser, readTokenCookie, renewSession, resolveOrRenewSession, tokenCookie } from "@/server/auth";
 import { renewedCookieMaxAgeSeconds } from "@/server/bootstrap";
@@ -13,7 +14,7 @@ export const dynamic = "force-dynamic";
  * Renewal is a read of server-side state followed by a reissue — it cannot extend a
  * session beyond its absolute lifetime or revive a revoked one.
  */
-export async function POST(request: Request) {
+export const POST = protectedEndpoint(async (request) => {
   const token = readTokenCookie(request.headers.get("cookie"));
   const resolved = await resolveOrRenewSession(token);
 
@@ -38,4 +39,4 @@ export async function POST(request: Request) {
   });
   response.headers.append("Set-Cookie", tokenCookie(renewed.token, { maxAgeSeconds: renewedCookieMaxAgeSeconds(renewed) }));
   return response;
-}
+});

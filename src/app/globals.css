@@ -333,3 +333,7 @@ html[data-reduce-motion="true"] *::after {
   transition-duration: 0.01ms !important;
   scroll-behavior: auto !important;
 }
+
+/* Permission revalidation masks all surfaces, including body-portaled dialogs. */
+html[data-permission-check="true"] body,
+html[data-permission-check="true"] body * { visibility: hidden !important; }

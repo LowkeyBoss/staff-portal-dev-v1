@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { APP_CONFIG } from "@/config/app.config";
+import { APP_CONFIG, IS_PRODUCTION } from "@/config/app.config";
 import { ACCENTS, customAccent, findAccent, type AccentDef } from "@/config/accents";
 import { CUSTOM_PALETTE_ID, findPalette } from "@/config/themes";
 import { DEFAULT_EFFECTS, findBackground } from "@/config/backgrounds";
@@ -87,6 +87,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   /* ---- hydrate persisted settings from the backend (follows the user across devices) ---- */
   useEffect(() => {
+    if (IS_PRODUCTION) return; // Account preference persistence belongs to the next approved slice.
     let alive = true;
     void settingsService.load().then((remote) => {
       if (!alive || !remote) return;
@@ -153,27 +154,27 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const setTheme = useCallback((mode: ThemeMode) => {
     write(APP_CONFIG.storage.theme, mode);
     setThemeState(mode);
-    void settingsService.saveTheme({ theme: mode });
+    if (!IS_PRODUCTION) void settingsService.saveTheme({ theme: mode });
   }, []);
   const setAccent = useCallback((id: string, customHex: string | null = null) => {
     setAccentId(id);
     setAccentCustom(customHex);
     write(APP_CONFIG.storage.accentId, id);
     write(APP_CONFIG.storage.accentCustom, customHex);
-    void settingsService.saveTheme({ accentId: id, accentCustom: customHex });
+    if (!IS_PRODUCTION) void settingsService.saveTheme({ accentId: id, accentCustom: customHex });
   }, []);
   const setPalette = useCallback((id: string, customTint: string | null = null) => {
     setPaletteId(id);
     setPaletteCustom(customTint);
     write(APP_CONFIG.storage.palette, id);
     write(APP_CONFIG.storage.paletteCustom, customTint);
-    void settingsService.saveTheme({ paletteId: id, paletteCustom: customTint });
+    if (!IS_PRODUCTION) void settingsService.saveTheme({ paletteId: id, paletteCustom: customTint });
   }, []);
   const setAppearance = useCallback((patch: Partial<AppearanceSettings>) => {
     setAppearanceState((prev) => {
       const next = { ...prev, ...patch, backToTop: { ...prev.backToTop, ...(patch.backToTop ?? {}) } };
       write(APP_CONFIG.storage.appearance, next);
-      void settingsService.saveAppearance(next);
+      if (!IS_PRODUCTION) void settingsService.saveAppearance(next);
       return next;
     });
   }, []);

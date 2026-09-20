@@ -1,12 +1,15 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { PermissionOverride, Role, StaffMember } from "@/lib/types";
 import { APP_CONFIG, IS_PRODUCTION } from "@/config/app.config";
-import { hasPermission, setPermissionOverrides, type Permission } from "@/lib/permissions";
+import { PERMISSION_CATALOG, type PermissionGroup } from "@/config/permissions.catalog";
+import { ApiError, loadPermissionSnapshot, type PermissionSnapshot } from "@/services/api/permissions";
+import { invalidateAsyncCache } from "@/hooks/use-async";
+import { evaluatePermission, hasPermission, setPermissionOverrides, type Permission } from "@/lib/permissions";
 import { AuthError } from "@/lib/auth-error";
 import { auditService, authService, permissionsService, staffService, subscribeToChanges } from "@/services";
-import { clearLegacyClientAuthStorage, mergeProfile, apiStartImpersonation, apiStopImpersonation, type ApiUser } from "@/services/api/auth";
+import { clearLegacyClientAuthStorage, identityFromUser, apiStartImpersonation, apiStopImpersonation, type ApiUser } from "@/services/api/auth";
 
 export type AuthStatus = "loading" | "authenticated" | "unauthenticated";
 
@@ -47,6 +50,7 @@ interface AuthContextValue {
   extendSession(): Promise<void>;
 
   /* Permission overrides */
+  permissionCatalog: PermissionGroup[];
   overrides: PermissionOverride[];
   reloadOverrides(): Promise<void>;
 }
@@ -55,8 +59,8 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 /** Synchronous identity derivation from a server bootstrap payload. */
 function bootstrapUser(bootstrap: AuthBootstrap): { realUser: StaffMember; impersonating: StaffMember | null } {
-  const realUser = mergeProfile(null, bootstrap.user, bootstrap.user.tokenExpiresAt ?? null);
-  const impersonating = bootstrap.impersonating ? mergeProfile(null, bootstrap.impersonating, null) : null;
+  const realUser = identityFromUser(bootstrap.user);
+  const impersonating = bootstrap.impersonating ? identityFromUser(bootstrap.impersonating) : null;
   return { realUser, impersonating };
 }
 
@@ -81,7 +85,89 @@ export function AuthProvider({
   const [tokenVersion, setTokenVersion] = useState<number | null>(initial ? (bootstrap?.user.tokenVersion ?? null) : null);
   const [secondsRemaining, setSecondsRemaining] = useState<number | null>(null);
 
-  const user = impersonating ?? realUser;
+  const [permissionSnapshot, setPermissionSnapshot] = useState<PermissionSnapshot | null>(null);
+  const [permissionError, setPermissionError] = useState(false);
+  const [permissionChecking, setPermissionChecking] = useState(IS_PRODUCTION && !!initial);
+  const snapshotRef = useRef<PermissionSnapshot | null>(null);
+  const requestSequence = useRef(0);
+  const activeCheck = useRef<AbortController | null>(null);
+  const user = useMemo(() => {
+    const identity = impersonating ?? realUser;
+    return identity && IS_PRODUCTION ? { ...identity, effectivePermissions: permissionSnapshot?.permissions ?? [] } : identity;
+  }, [impersonating, realUser, permissionSnapshot]);
+  const permissionCatalog = useMemo(() => IS_PRODUCTION ? permissionSnapshot?.catalog ?? [] : PERMISSION_CATALOG.map((g) => ({ ...g, items: g.items.filter((p) => p.id !== "view:ip_details" || evaluatePermission(user ? { id: user.id, role: user.role, status: user.account.status } : null, p.id, overrides)) })), [permissionSnapshot, user, overrides]);
+
+  const revalidatePermissions = useCallback(async () => {
+    const sequence = ++requestSequence.current;
+    activeCheck.current?.abort();
+    const controller = new AbortController();
+    activeCheck.current = controller;
+    setPermissionChecking(true);
+    const timeout = setTimeout(() => controller.abort(), 10_000);
+    try {
+      const next = await loadPermissionSnapshot(controller.signal);
+      if (sequence !== requestSequence.current) return;
+      if (snapshotRef.current?.revision !== next.revision) {
+        invalidateAsyncCache();
+        snapshotRef.current = next;
+        setPermissionSnapshot(next);
+        setRealUser(identityFromUser(next.user));
+        setImpersonating(next.impersonating ? identityFromUser(next.impersonating) : null);
+      }
+      setPermissionError(next.invalidImpersonation);
+    } catch (error) {
+      if (sequence !== requestSequence.current) return;
+      setPermissionError(true);
+      invalidateAsyncCache();
+      if (error instanceof ApiError && error.status === 401) {
+        setPermissionSnapshot(null);
+        snapshotRef.current = null;
+        setRealUser(null);
+        setStatus("unauthenticated");
+      }
+    } finally {
+      clearTimeout(timeout);
+      if (sequence === requestSequence.current) setPermissionChecking(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!IS_PRODUCTION || status !== "authenticated") return;
+    const refreshVisible = () => { if (document.visibilityState === "visible") void revalidatePermissions(); };
+    const visibility = () => {
+      if (document.visibilityState === "hidden") setPermissionChecking(true);
+      else refreshVisible();
+    };
+    const initialCheck = setTimeout(() => void revalidatePermissions(), 0);
+    const sequenceRef = requestSequence;
+    const checkRef = activeCheck;
+    const timer = setInterval(refreshVisible, 15_000);
+    window.addEventListener("focus", refreshVisible);
+    window.addEventListener("online", refreshVisible);
+    document.addEventListener("visibilitychange", visibility);
+    return () => {
+      clearTimeout(initialCheck); clearInterval(timer); ++sequenceRef.current; checkRef.current?.abort();
+      window.removeEventListener("focus", refreshVisible);
+      window.removeEventListener("online", refreshVisible);
+      document.removeEventListener("visibilitychange", visibility);
+    };
+  }, [status, revalidatePermissions]);
+
+  // Mask existing content, including portals, while current permissions are checked.
+  // Keep mounted state on an unchanged revision; changed revisions remount below.
+  useLayoutEffect(() => {
+    const masked = IS_PRODUCTION && status === "authenticated" && permissionChecking;
+    const focused = masked && document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    document.documentElement.dataset.permissionCheck = String(masked);
+    document.body.inert = masked;
+    return () => {
+      delete document.documentElement.dataset.permissionCheck;
+      document.body.inert = false;
+      // Unchanged polls must not steal keyboard focus. A removed/restricted control
+      // is disconnected after a changed revision and must never regain focus.
+      if (focused?.isConnected) focused.focus({ preventScroll: true });
+    };
+  }, [status, permissionChecking]);
 
   /* Production: drop stale Phase 1 client-side auth artifacts once. */
   useEffect(() => {
@@ -89,14 +175,15 @@ export function AuthProvider({
   }, []);
 
   const reloadOverrides = useCallback(async () => {
+    if (IS_PRODUCTION) { await revalidatePermissions(); return; }
     try {
       const list = await permissionsService.list();
       setOverrides(list);
       setPermissionOverrides(list);
     } catch {
-      /* overrides are optional */
+      /* Demo-only overrides */
     }
-  }, []);
+  }, [revalidatePermissions]);
 
   const refresh = useCallback(async () => {
     try {
@@ -126,7 +213,7 @@ export function AuthProvider({
   }, []);
 
   useEffect(() => {
-    if (status === "authenticated") void reloadOverrides();
+    if (!IS_PRODUCTION && status === "authenticated") void reloadOverrides();
   }, [status, reloadOverrides]);
 
   useEffect(() => subscribeToChanges(() => void reloadOverrides()), [reloadOverrides]);
@@ -166,6 +253,7 @@ export function AuthProvider({
     setDemoRoleState(null);
     setSessionExpiresAt(null);
     setStatus("unauthenticated");
+    setPermissionSnapshot(null); snapshotRef.current = null; invalidateAsyncCache();
     if (typeof window !== "undefined") window.localStorage.removeItem(APP_CONFIG.storage.impersonation);
   }, []);
 
@@ -192,7 +280,8 @@ export function AuthProvider({
       if (IS_PRODUCTION) {
         // Server-side authorization (rank, target lookup) + signed marker cookie + audit.
         const target = await apiStartImpersonation(staffId);
-        setImpersonating(mergeProfile(null, target, null));
+        setImpersonating(identityFromUser(target));
+        await revalidatePermissions();
         return;
       }
       const target = await staffService.getById(staffId);
@@ -201,7 +290,7 @@ export function AuthProvider({
       if (typeof window !== "undefined") window.localStorage.setItem(APP_CONFIG.storage.impersonation, staffId);
       await auditService.record({ actorId: realUser.id, action: "auth.impersonate", targetType: "staff", targetId: staffId, severity: "critical", summary: `Started read-only impersonation of ${target.displayName}`, impersonating: staffId });
     },
-    [realUser],
+    [realUser, revalidatePermissions],
   );
 
   const stopImpersonation = useCallback(async () => {
@@ -209,12 +298,13 @@ export function AuthProvider({
     if (IS_PRODUCTION) {
       await apiStopImpersonation();
       setImpersonating(null);
+      await revalidatePermissions();
       return;
     }
     await auditService.record({ actorId: realUser.id, action: "auth.impersonate_end", targetType: "staff", targetId: impersonating.id, severity: "notice", summary: `Ended impersonation of ${impersonating.displayName}` });
     setImpersonating(null);
     if (typeof window !== "undefined") window.localStorage.removeItem(APP_CONFIG.storage.impersonation);
-  }, [realUser, impersonating]);
+  }, [realUser, impersonating, revalidatePermissions]);
 
   /* Restore a demo impersonation session across reloads (production uses the server cookie,
      delivered via the bootstrap payload instead). */
@@ -231,15 +321,16 @@ export function AuthProvider({
   const can = useCallback(
     (permission: Permission) => {
       if (!user) return false;
-      const base = hasPermission(user, permission);
+      if (IS_PRODUCTION) return !permissionError && (permissionSnapshot?.permissions.includes(permission) ?? false);
+      const base = evaluatePermission({ id: user.id, role: user.role, status: user.account.status }, permission, overrides);
       if (!impersonating) return base;
       // Impersonation is strictly read-only.
-      if (permission.startsWith("manage:")) return false;
+      if (!permission.startsWith("view:")) return false;
       if (permission === "view:impersonation") return false;
       if (permission === "view:sensitive_info" && realUser?.role !== "owner") return false;
       return base;
     },
-    [user, impersonating, realUser],
+    [user, impersonating, realUser, overrides, permissionSnapshot, permissionError],
   );
 
   const canAny = useCallback((permissions: Permission[]) => permissions.some((p) => can(p)), [can]);
@@ -259,12 +350,20 @@ export function AuthProvider({
     () => ({
       user, realUser, status, login, logout, refresh, can, canAny, demoRole, setDemoRole, updateProfile,
       impersonating, startImpersonation, stopImpersonation, readOnly: !!impersonating,
-      sessionExpiresAt, tokenVersion, secondsRemaining, extendSession, overrides, reloadOverrides,
+      sessionExpiresAt, tokenVersion, secondsRemaining, extendSession, permissionCatalog, overrides, reloadOverrides,
     }),
-    [user, realUser, status, login, logout, refresh, can, canAny, demoRole, setDemoRole, updateProfile, impersonating, startImpersonation, stopImpersonation, sessionExpiresAt, tokenVersion, secondsRemaining, extendSession, overrides, reloadOverrides],
+    [user, realUser, status, login, logout, refresh, can, canAny, demoRole, setDemoRole, updateProfile, impersonating, startImpersonation, stopImpersonation, sessionExpiresAt, tokenVersion, secondsRemaining, extendSession, permissionCatalog, overrides, reloadOverrides],
   );
 
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  const blocked = IS_PRODUCTION && status === "authenticated" && (!permissionSnapshot || permissionError);
+  return <AuthContext.Provider value={value}>
+    {blocked ? <div role="status" className="p-8 text-center">
+      <p>{permissionError ? "Access could not be verified. Protected content is hidden." : "Checking access…"}</p>
+      <button className="m-3 underline" onClick={() => void revalidatePermissions()}>Retry access check</button>
+      <button className="m-3 underline" onClick={() => void apiStopImpersonation().then(revalidatePermissions).catch(() => setPermissionError(true))}>End impersonation</button>
+      <button className="m-3 underline" onClick={() => void logout()}>Sign out</button>
+    </div> : <div style={{ display: "contents" }} key={IS_PRODUCTION ? permissionSnapshot?.revision : "demo"}>{children}</div>}
+  </AuthContext.Provider>;
 }
 
 export function useAuth(): AuthContextValue {

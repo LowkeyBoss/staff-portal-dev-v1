@@ -39,7 +39,7 @@ export function RequirePermission({ permission, children, fallback }: { permissi
         <EmptyState
           icon={ShieldOff}
           title="This area is restricted"
-          description="Your current staff rank doesn't include access to this section. If you think that's a mistake, contact an administrator."
+          description="Your current effective permissions do not include access to this section. If you think that's a mistake, contact an administrator."
           action={<LinkButton href="/dashboard" variant="primary">Back to dashboard</LinkButton>}
           className="mt-10"
         />

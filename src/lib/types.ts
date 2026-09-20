@@ -46,6 +46,8 @@ export interface StaffStatistics {
 }
 
 export interface StaffMember {
+  /** Server-authoritative UI snapshot; never accepted by API authorization. */
+  effectivePermissions?: import("./permissions").Permission[];
   id: string;
   /** Custom mod ID issued to every staff member (used in access tokens). */
   modId: string;

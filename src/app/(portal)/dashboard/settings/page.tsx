@@ -5,7 +5,6 @@ import { Bell, Check, Clock, Download, Eye, EyeOff, FlaskConical, Gauge, KeyRoun
 import type { AccountStatus, Role, UserPreferences } from "@/lib/types";
 import { APP_CONFIG, IS_DEMO, IS_PRODUCTION, SHOW_DEMO_UI } from "@/config/app.config";
 import { ROLE_META, ROLE_ORDER, effectivePermissions, isOverrideDriven } from "@/lib/permissions";
-import { PERMISSION_CATALOG } from "@/config/permissions.catalog";
 import { ACCENTS, ACCENT_GROUPS, customAccent } from "@/config/accents";
 import { CUSTOM_PALETTE_ID, PALETTES } from "@/config/themes";
 import { BACKGROUNDS, BACKGROUND_GROUPS } from "@/config/backgrounds";
@@ -58,6 +57,7 @@ function Settings() {
   return (
     <div>
       <PageHeader eyebrow="You" title="Settings" description="Your account, how the portal looks and feels, what you're notified about, what you're allowed to do, and how your access is secured." />
+      {IS_PRODUCTION && <p className="mb-5 rounded-xl border border-border p-3 text-sm text-muted">Phase 4A: permissions and account security use the server. Appearance preferences currently apply only on this device; profile editing and synchronized preferences await their persistent backend.</p>}
       <div className="grid gap-6 lg:grid-cols-[220px_minmax(0,1fr)]">
         <nav aria-label="Settings sections" className="no-scrollbar -mx-4 flex gap-1 overflow-x-auto px-4 lg:mx-0 lg:flex-col lg:px-0">
           {visible.map((s) => (
@@ -416,7 +416,7 @@ function NotificationsSection() {
 /*  Permissions (read-only)                                            */
 /* ------------------------------------------------------------------ */
 function PermissionsSection() {
-  const { user, overrides } = useAuth();
+  const { user, overrides, permissionCatalog } = useAuth();
   const granted = useMemo(() => (user ? new Set(effectivePermissions(user)) : new Set<string>()), [user]);
   if (!user) return null;
   const overridden = overrides.filter((o) => (o.scope === "user" && o.target === user.id) || (o.scope === "rank" && o.target === user.role));
@@ -426,11 +426,11 @@ function PermissionsSection() {
         <CardHeader title="Your permissions" description={`Read-only summary of everything you can view and do, based on your rank (${ROLE_META[user.role].label}).`} icon={ShieldCheck} action={<RoleBadge role={user.role} size="sm" />} />
         <div className="grid gap-2 sm:grid-cols-3">
           <div className="rounded-xl border border-border bg-surface-2/60 p-3"><p className="text-xs text-muted">Granted</p><p className="font-display text-2xl font-semibold text-emerald-500">{granted.size}</p></div>
-          <div className="rounded-xl border border-border bg-surface-2/60 p-3"><p className="text-xs text-muted">Restricted</p><p className="font-display text-2xl font-semibold text-fg">{PERMISSION_CATALOG.flatMap((g) => g.items).length - granted.size}</p></div>
+          <div className="rounded-xl border border-border bg-surface-2/60 p-3"><p className="text-xs text-muted">Restricted</p><p className="font-display text-2xl font-semibold text-fg">{permissionCatalog.flatMap((g) => g.items).length - granted.size}</p></div>
           <div className="rounded-xl border border-border bg-surface-2/60 p-3"><p className="text-xs text-muted">Overrides applied</p><p className="font-display text-2xl font-semibold text-accent">{overridden.length}</p></div>
         </div>
       </Card>
-      {PERMISSION_CATALOG.map((group) => (
+      {permissionCatalog.map((group) => (
         <Card key={group.id}>
           <CardHeader title={group.label} description={group.description} />
           <ul className="divide-y divide-border">

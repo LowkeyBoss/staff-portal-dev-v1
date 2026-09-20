@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronRight, Eye, Lock } from "lucide-react";
-import { APP_CONFIG } from "@/config/app.config";
+import { APP_CONFIG, IS_PRODUCTION } from "@/config/app.config";
 import { findNavItem } from "@/config/navigation";
 import { scrollPage } from "@/lib/scroll";
 import { cn } from "@/lib/utils";
@@ -189,7 +189,14 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="mx-auto w-full max-w-[1600px]">
             {appearance.urlBar && <UrlBar pathname={pathname} />}
             <ImpersonationBanner />
-            <RouteTransition pathname={pathname}>{children}</RouteTransition>
+            <RouteTransition pathname={pathname}>{IS_PRODUCTION && !["/dashboard/settings", "/dashboard/audit", "/dashboard/tools", "/dashboard/tools/permissions"].includes(pathname) ? (
+              <section className="rounded-2xl border border-border bg-surface p-6">
+                <h1 className="text-xl font-semibold">Phase 4 integration in progress</h1>
+                <p className="mt-3 text-muted">This workflow is awaiting its persistent backend. Production does not use browser-local sample staff records.</p>
+                <p className="mt-3 text-muted">Authentication, account security, authorized audit access and the Owner’s Global Permissions Manager are available. Account preferences are not yet synchronized across devices.</p>
+                <Link className="mt-4 inline-block underline" href="/dashboard/settings">Account settings</Link>
+              </section>
+            ) : children}</RouteTransition>
           </div>
         </main>
         <MobileNav />

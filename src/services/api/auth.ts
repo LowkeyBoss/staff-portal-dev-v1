@@ -2,8 +2,6 @@ import { APP_CONFIG } from "@/config/app.config";
 import type { Role, Session, SessionInfo, StaffMember } from "@/lib/types";
 import { AuthError } from "@/lib/auth-error";
 import type { AuthService, NewStaffInput } from "../types";
-import { mockStaffService } from "../mock/staff";
-import { mockAuthService } from "../mock/auth";
 
 const base = APP_CONFIG.api.baseUrl;
 
@@ -19,6 +17,7 @@ export interface ApiUser {
   banner: string | null;
   rank: Role;
   birthday: string | null;
+  accountStatus?: string;
   mustChangePassword?: boolean;
   tokenVersion?: number;
   sessionId?: string | null;
@@ -83,15 +82,14 @@ function rememberSession(user: ApiUser): Session {
  * Authentication is server-authoritative: the cookie is the credential, and every state
  * change comes back from the API (never from local storage).
  *
- * Profile data (statistics, standing, training) still comes from the mock staff service
- * until `/api/staff` exists — the token identity is authoritative and merged on top.
+ * Only authoritative identity is used. Unmigrated business services fail closed.
+ * Empty structural fields below are not persisted staff profile records.
  */
 export const apiAuthService: AuthService = {
   async login(identifier, password, remember) {
     const data = await call<{ user: ApiUser; expiresAt: string }>("/auth/login", { method: "POST", body: JSON.stringify({ identifier, password, remember }) });
     rememberSession(data.user);
-    const profile = (await mockStaffService.list({ includeTerminated: true })).find((s) => s.id === data.user.id);
-    return mergeProfile(profile ?? null, data.user, data.expiresAt);
+    return identityFromUser(data.user);
   },
 
   async logout() {
@@ -116,13 +114,11 @@ export const apiAuthService: AuthService = {
       throw e;
     }
     rememberSession(data.user);
-    const profile = (await mockStaffService.list({ includeTerminated: true })).find((s) => s.id === data.user.id);
-    return mergeProfile(profile ?? null, data.user, data.user.tokenExpiresAt ?? null);
+    return identityFromUser(data.user);
   },
 
-  async updateProfile(userId, patch) {
-    // Profile writes remain on the mock layer until /api/staff exists.
-    return mockAuthService.updateProfile(userId, patch);
+  async updateProfile() {
+    throw new Error("Profile persistence is not yet available in production.");
   },
 
   async changePassword(_userId, current, next) {
@@ -145,8 +141,8 @@ export const apiAuthService: AuthService = {
   async revokeOtherSessions(_userId) {
     await call<{ ok: boolean }>("/auth/sessions", { method: "POST", body: JSON.stringify({ others: true }) });
   },
-  async getLoginHistory(userId) {
-    return mockAuthService.getLoginHistory(userId);
+  async getLoginHistory() {
+    throw new Error("Login history is not yet available here. Authorized reviewers can use the audit log.");
   },
   async extendSession() {
     try {
@@ -179,29 +175,12 @@ export async function apiStopImpersonation(): Promise<void> {
   await call<{ ok: boolean }>("/auth/impersonation", { method: "DELETE" });
 }
 
-/**
- * Merges the server-authoritative identity on top of the local (mock) staff profile.
- * Exported so the server-bootstrap path in the auth provider can reuse the exact same
- * mapping as login/session responses.
+/** Minimal UI identity projection. There is deliberately no mock-profile merge.
+ * Legacy StaffMember requires business fields; empty structural placeholders are
+ * not records and must not be shown as real performance/profile data. Those
+ * production pages remain unavailable until their persistent slice is approved.
  */
-export function mergeProfile(profile: StaffMember | null, user: ApiUser, expiresAt: string | null): StaffMember {
-  if (profile) {
-    return {
-      ...profile,
-      id: user.id,
-      modId: user.modId,
-      username: user.username,
-      displayName: user.displayName,
-      discordId: user.discordId ?? profile.discordId,
-      discordUsername: user.discordUsername ?? profile.discordUsername,
-      avatar: user.avatar ?? profile.avatar,
-      banner: user.banner ?? profile.banner,
-      role: user.rank,
-      birthday: user.birthday ?? profile.birthday,
-      account: { ...profile.account, tokenVersion: user.tokenVersion ?? profile.account.tokenVersion, mustChangePassword: user.mustChangePassword ?? false },
-    };
-  }
-  void expiresAt;
+export function identityFromUser(user: ApiUser): StaffMember {
   // No local profile yet — build a minimal record straight from the validated token claims.
   return {
     id: user.id,
@@ -210,28 +189,28 @@ export function mergeProfile(profile: StaffMember | null, user: ApiUser, expires
     discordUsername: user.discordUsername ?? user.username,
     username: user.username,
     displayName: user.displayName,
-    email: `${user.username}@pridehaven.gg`,
+    email: "",
     avatar: user.avatar,
     banner: user.banner,
     pronouns: "",
     role: user.rank,
     status: "active",
-    staffSince: new Date().toISOString(),
-    birthday: user.birthday ?? "01-01",
+    staffSince: "",
+    birthday: user.birthday ?? "",
     birthYear: null,
     birthdayVisible: false,
-    timezone: "UTC",
+    timezone: "",
     bio: "",
     standing: "good",
-    standingScore: 8,
-    standingHistory: [{ date: new Date().toISOString(), score: 8 }],
+    standingScore: 0,
+    standingHistory: [],
     statistics: { reportsHandled: 0, ticketsHandled: 0, moderations: 0, messages30d: 0, voiceHours30d: 0, activityScore: 0, activityTrend: [0, 0, 0, 0, 0, 0, 0, 0], actionMix: { warnings: 0, mutes: 0, kicks: 0, bans: 0 }, avgResponseMinutes: 0, hourly: Array.from({ length: 24 }, () => 0) },
     trainingProgress: 0,
     mentorId: null,
-    account: { status: "active", statusReason: null, statusSince: null, tokenVersion: user.tokenVersion ?? 1, mustChangePassword: user.mustChangePassword ?? false },
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  } satisfies StaffMember & { expiresAt?: string | null } as StaffMember;
+    account: { status: user.accountStatus === "disabled" || user.accountStatus === "terminated" ? user.accountStatus : "active", statusReason: null, statusSince: null, tokenVersion: user.tokenVersion ?? 1, mustChangePassword: user.mustChangePassword ?? false },
+    createdAt: "",
+    updatedAt: "",
+  } satisfies StaffMember;
 }
 
 export type { NewStaffInput };

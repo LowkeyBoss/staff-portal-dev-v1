@@ -6,6 +6,7 @@ import { createPortal } from "react-dom";
 import { ArrowRight, BookOpen, ClipboardList, CornerDownLeft, GraduationCap, Library, Loader2, Megaphone, Search, Sparkles, Users, X } from "lucide-react";
 import type { SearchResult, SearchResultType } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { IS_PRODUCTION } from "@/config/app.config";
 import { NAV_GROUPS } from "@/config/navigation";
 import { searchService } from "@/services";
 import { useAuth } from "@/providers/auth-provider";
@@ -37,8 +38,8 @@ export function GlobalSearch({ open, onClose }: { open: boolean; onClose(): void
   useLockBodyScroll(open);
 
   const quickLinks = useMemo(
-    () => NAV_GROUPS.flatMap((g) => g.items).filter((i) => can(i.permission)).slice(0, 10).map((i) => ({ href: i.href, label: i.label, description: i.description ?? "", icon: i.icon })),
-    [can],
+    () => NAV_GROUPS.flatMap((g) => g.items).filter((i) => can(i.permission) && (!IS_PRODUCTION || i.label.toLowerCase().includes(debounced.trim().toLowerCase()))).slice(0, 10).map((i) => ({ href: i.href, label: i.label, description: i.description ?? "", icon: i.icon })),
+    [can, debounced],
   );
 
   useEffect(() => {
@@ -53,7 +54,7 @@ export function GlobalSearch({ open, onClose }: { open: boolean; onClose(): void
   }, [open]);
 
   useEffect(() => {
-    if (!open || !user) return;
+    if (!open || !user || IS_PRODUCTION) return;
     if (debounced.trim().length < 2) {
       setResults([]);
       setLoading(false);
@@ -67,13 +68,15 @@ export function GlobalSearch({ open, onClose }: { open: boolean; onClose(): void
         setActive(0);
         setLoading(false);
       }
+    }).catch(() => {
+      if (alive) { setResults([]); setLoading(false); }
     });
     return () => {
       alive = false;
     };
   }, [debounced, open, user]);
 
-  const isQuery = query.trim().length >= 2;
+  const isQuery = !IS_PRODUCTION && query.trim().length >= 2;
   const flat: Array<{ href: string; label: string }> = isQuery ? ORDER.flatMap((t) => results.filter((r) => r.type === t)).map((r) => ({ href: r.href, label: r.title })) : quickLinks;
 
   const go = (href: string) => {
@@ -113,7 +116,7 @@ export function GlobalSearch({ open, onClose }: { open: boolean; onClose(): void
             ref={inputRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search the portal…"
+            placeholder={IS_PRODUCTION ? "Find a page (content search pending)…" : "Search the portal…"}
             aria-label="Search"
             className="h-16 flex-1 bg-transparent text-base text-fg placeholder:text-subtle focus:outline-none sm:text-lg"
           />

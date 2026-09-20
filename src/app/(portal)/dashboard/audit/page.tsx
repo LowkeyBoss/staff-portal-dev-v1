@@ -6,7 +6,9 @@ import { Download, ScrollText, ShieldAlert } from "lucide-react";
 import type { AuditAction, AuditEntry, AuditSeverity } from "@/lib/types";
 import type { IconName } from "@/config/icons";
 import { cn, formatDate, formatRelative } from "@/lib/utils";
-import { auditService, staffService } from "@/services";
+import { IS_PRODUCTION } from "@/config/app.config";
+import { auditStats } from "@/services/api/audit";
+import { auditService } from "@/services";
 import { useAsync } from "@/hooks/use-async";
 import { useDebouncedValue } from "@/hooks/use-misc";
 import { useAuth } from "@/providers/auth-provider";
@@ -68,7 +70,9 @@ function Audit() {
   const debounced = useDebouncedValue(query, 200);
 
   const { data, loading, error, reload } = useAsync(async () => {
-    const [entries, stats, staff] = await Promise.all([auditService.list({ limit: 800 }), auditService.stats(), staffService.list({ includeTerminated: can("view:sensitive_info") })]);
+    const entries = await auditService.list({ limit: 800 });
+    const stats = auditStats(entries);
+    const staff = [...new Map(entries.filter((e) => e.actorId).map((e) => [e.actorId!, { id: e.actorId!, displayName: e.actorName, avatar: null }])).values()];
     return { entries, stats, staff };
   }, [can], { key: "audit:all" });
 
@@ -101,8 +105,8 @@ function Audit() {
   const shown = filtered.slice((page - 1) * PAGE, page * PAGE);
 
   const exportCsv = () => {
-    const rows = [["Timestamp", "Actor", "Action", "Severity", "Target", "Summary", "Detail", "Impersonating", "IP"], ...filtered.map((e) => [e.at, e.actorName, e.action, e.severity, e.targetName ?? "", e.summary, e.detail ?? "", e.impersonating ?? "", e.ip ?? ""])];
-    const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
+    const rows = [["Timestamp", "Actor", "Action", "Severity", "Target", "Summary", "Detail", "Impersonating", ...(can("view:ip_details") ? ["IP"] : [])], ...filtered.map((e) => [e.at, e.actorName, e.action, e.severity, e.targetName ?? "", e.summary, e.detail ?? "", e.impersonating ?? "", ...(can("view:ip_details") ? [e.ip ?? ""] : [])])];
+    const csv = rows.map((r) => r.map((c) => `"${( /^[=+@\-\t\r]/.test(String(c)) ? `'${c}` : String(c)).replace(/"/g, '""')}"`).join(",")).join("\n");
     const blob = new Blob([csv], { type: "text/csv" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
@@ -114,7 +118,7 @@ function Audit() {
 
   return (
     <div>
-      <PageHeader eyebrow="Management" title="Audit Log" description="A complete, tamper-evident record of every action taken inside the portal, including sign-ins, staff changes, evaluations, permission edits, warnings and impersonations." actions={<Button variant="secondary" leftIcon={<Download className="h-4 w-4" />} onClick={exportCsv} disabled={loading}>Export CSV</Button>} />
+      <PageHeader eyebrow="Management" title="Audit Log" description={IS_PRODUCTION ? "Recent security and administrative events from PostgreSQL. Filters, export and summary cards cover the latest 800 events; this is not an all-time archive or a tamper-evident ledger." : "Recent recorded actions inside the demo portal."} actions={<Button variant="secondary" leftIcon={<Download className="h-4 w-4" />} onClick={exportCsv} disabled={loading}>Export CSV</Button>} />
 
       {loading ? <SkeletonStats /> : data && (
         <div className="stagger mb-6 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
@@ -189,7 +193,7 @@ function Audit() {
               ["Target", open.targetName ? `${open.targetName} (${open.targetId})` : "—"],
               ["Summary", open.summary],
               ["Detail", open.detail ?? "—"],
-              ["IP address", open.ip ?? "—"],
+              ...(can("view:ip_details") ? [["IP address", open.ip ?? "—"]] : []),
               ["Timestamp", formatDate(open.at, "long") + " · " + formatDate(open.at, "time")],
             ].map(([k, v]) => (
               <div key={k as string} className="grid gap-1 rounded-xl border border-border bg-surface-2/50 p-3 sm:grid-cols-[140px_minmax(0,1fr)] sm:gap-3">
@@ -202,7 +206,7 @@ function Audit() {
       </Modal>
 
       <Card className="mt-6">
-        <CardHeader title="Events over the last 14 days" description="Recorded automatically by every mutation in the portal" />
+        <CardHeader title="Events over the last 14 days" description="UTC dates, within the recent-event window" />
         <div className="flex items-end gap-1.5" style={{ height: 140 }}>
           {data?.stats.timeline.map((d) => {
             const max = Math.max(...data.stats.timeline.map((x) => x.value), 1);

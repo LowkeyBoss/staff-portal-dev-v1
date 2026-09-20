@@ -1,17 +1,20 @@
 import { NextResponse } from "next/server";
-import { and, desc, eq, isNull, ne } from "drizzle-orm";
+import { and, desc, eq, isNull, ne, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { authSessions, staffAccounts } from "@/db/schema";
-import { requirePasswordChanged, readImpersonationTarget, readTokenCookie, resolveSession, writeAudit } from "@/server/auth";
+import { writeAudit } from "@/server/auth";
 import { canManageRole } from "@/lib/permissions";
+import { redactNetworkData } from "@/server/ip-privacy";
+import { AccessError, assertPermission, authorize, jsonObject, projectedUser, protectedEndpoint } from "@/server/authorization";
 import type { Role } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
-/** GET /api/auth/sessions — list the caller's active sessions (read-only; allowed while impersonating). */
-export async function GET(request: Request) {
-  const resolved = await resolveSession(readTokenCookie(request.headers.get("cookie")));
-  if (!resolved.ok || !resolved.account) return NextResponse.json({ code: resolved.code ?? "invalid_credentials", error: resolved.message ?? "Sign-in required." }, { status: 401 });
+/** GET /api/auth/sessions — list the caller's active sessions (not available while impersonating). */
+export const GET = protectedEndpoint(async (request) => {
+  const auth = await authorize(request, "view:settings");
+  if (auth.impersonating) throw new AccessError(403, "forbidden", "Session details are unavailable while impersonating.");
+  const resolved = { account: auth.actor, session: auth.session };
 
   const rows = await getDb()
     .select()
@@ -20,18 +23,21 @@ export async function GET(request: Request) {
     .orderBy(desc(authSessions.lastActiveAt));
 
   return NextResponse.json({
-    sessions: rows.map((r) => ({
-      id: r.id,
-      device: r.device ?? "Unknown device",
-      location: r.location ?? "Unknown",
-      issuedAt: r.issuedAt.toISOString(),
-      lastActive: r.lastActiveAt.toISOString(),
-      expiresAt: r.expiresAt.toISOString(),
-      current: r.id === resolved.session?.id,
-      tokenVersion: r.tokenVersion,
-    })),
+    sessions: rows.map((r) => {
+      const payload = {
+        id: r.id,
+        device: r.device ?? "Unknown device",
+        location: r.location ?? "Unknown",
+        issuedAt: r.issuedAt.toISOString(),
+        lastActive: r.lastActiveAt.toISOString(),
+        expiresAt: r.expiresAt.toISOString(),
+        current: r.id === resolved.session?.id,
+        tokenVersion: r.tokenVersion,
+      };
+      return auth.permissions.includes("view:ip_details") ? payload : redactNetworkData(payload);
+    }),
   });
-}
+});
 
 /**
  * POST /api/auth/sessions — revoke a session.
@@ -39,17 +45,11 @@ export async function GET(request: Request) {
  * Revoking forces that device to re-authenticate on its next request.
  * Mutation: rejected while impersonating (read-only mode).
  */
-export async function POST(request: Request) {
-  const cookieHeader = request.headers.get("cookie");
-  const resolved = await resolveSession(readTokenCookie(cookieHeader));
-  if (!resolved.ok || !resolved.account) return NextResponse.json({ code: resolved.code ?? "invalid_credentials", error: resolved.message ?? "Sign-in required." }, { status: 401 });
-  if (readImpersonationTarget(cookieHeader, resolved.account.id)) {
-    return NextResponse.json({ code: "impersonation_read_only", error: "Session changes are blocked in read-only impersonation." }, { status: 403 });
-  }
-  const readyGuard = requirePasswordChanged(resolved.account);
-  if (!readyGuard.ok) return NextResponse.json({ code: readyGuard.code, error: readyGuard.message }, { status: 403 });
-
-  const body = (await request.json().catch(() => ({}))) as { sessionId?: string; others?: boolean };
+export const POST = protectedEndpoint(async (request) => {
+  const auth = await authorize(request, "view:settings", { mutation: true });
+  const resolved = { account: auth.actor, session: auth.session };
+  const body = await jsonObject(request);
+  if (body.others !== undefined && typeof body.others !== "boolean") throw new AccessError(400, "invalid_input", "Invalid others flag.");
 
   if (body.others) {
     await getDb().update(authSessions).set({ revokedAt: new Date() }).where(and(eq(authSessions.userId, resolved.account.id), isNull(authSessions.revokedAt), ne(authSessions.id, resolved.session?.id ?? "")));
@@ -65,7 +65,7 @@ export async function POST(request: Request) {
   await getDb().update(authSessions).set({ revokedAt: new Date() }).where(and(eq(authSessions.id, body.sessionId), eq(authSessions.userId, resolved.account.id), isNull(authSessions.revokedAt)));
   await writeAudit({ actorId: resolved.account.id, actorName: resolved.account.displayName, action: "auth.session_revoked", severity: "warning", summary: `Revoked session ${body.sessionId}`, targetType: "session", targetId: body.sessionId });
   return NextResponse.json({ ok: true });
-}
+});
 
 /**
  * PATCH /api/auth/sessions — owner/admin account controls (status + token rotation).
@@ -78,25 +78,19 @@ export async function POST(request: Request) {
  *  - nobody can disable/terminate themselves;
  *  - rejected outright while impersonating (read-only).
  */
-export async function PATCH(request: Request) {
-  const cookieHeader = request.headers.get("cookie");
-  const resolved = await resolveSession(readTokenCookie(cookieHeader));
-  if (!resolved.ok || !resolved.account) return NextResponse.json({ code: resolved.code ?? "invalid_credentials", error: resolved.message ?? "Sign-in required." }, { status: 401 });
-  if (readImpersonationTarget(cookieHeader, resolved.account.id)) {
-    return NextResponse.json({ code: "impersonation_read_only", error: "Account administration is blocked in read-only impersonation." }, { status: 403 });
-  }
-  const readyGuard = requirePasswordChanged(resolved.account);
-  if (!readyGuard.ok) return NextResponse.json({ code: readyGuard.code, error: readyGuard.message }, { status: 403 });
-
-  const actor = resolved.account;
+export const PATCH = protectedEndpoint(async (request) => {
+  const auth = await authorize(request, undefined, { mutation: true });
+  const actor = auth.actor;
   const actorRank = actor.rank as Role;
-  if (actorRank !== "admin" && actorRank !== "owner") {
-    return NextResponse.json({ code: "forbidden", error: "Administrator access required." }, { status: 403 });
+  const body = await jsonObject(request);
+  if (body.status !== undefined) assertPermission(auth, "manage:account_status");
+  if (body.rotateToken !== undefined) {
+    if (body.rotateToken !== true) throw new AccessError(400, "invalid_input", "Invalid rotation flag.");
+    assertPermission(auth, "manage:sessions");
   }
-
-  const body = (await request.json().catch(() => ({}))) as { staffId?: string; status?: "active" | "disabled" | "terminated"; reason?: string; rotateToken?: boolean };
+  if (body.status === undefined && body.rotateToken !== true) throw new AccessError(400, "invalid_input", "Choose an account operation.");
   if (!body.staffId || typeof body.staffId !== "string") return NextResponse.json({ error: "Provide a staffId." }, { status: 400 });
-  if (body.status && !["active", "disabled", "terminated"].includes(body.status)) {
+  if (body.status !== undefined && (typeof body.status !== "string" || !["active", "disabled", "terminated"].includes(body.status))) {
     return NextResponse.json({ error: "Invalid account status." }, { status: 400 });
   }
   const reason = typeof body.reason === "string" ? body.reason.trim().slice(0, 500) : "";
@@ -115,14 +109,14 @@ export async function PATCH(request: Request) {
 
   const patch: Partial<typeof staffAccounts.$inferInsert> = { updatedAt: new Date() };
   if (body.status) {
-    patch.status = body.status;
+    patch.status = body.status as string;
     patch.statusReason = reason || null;
     patch.statusSince = new Date().toISOString();
   }
   if (body.rotateToken || (body.status && body.status !== "active")) {
     patch.tokenVersion = target.tokenVersion + 1;
   }
-  await getDb().update(staffAccounts).set(patch).where(eq(staffAccounts.id, body.staffId));
+  const [updated] = await getDb().update(staffAccounts).set({ ...patch, ...(patch.tokenVersion ? { tokenVersion: sql`${staffAccounts.tokenVersion} + 1` } : {}) }).where(eq(staffAccounts.id, body.staffId)).returning();
   if (patch.tokenVersion) {
     await getDb().update(authSessions).set({ revokedAt: new Date() }).where(and(eq(authSessions.userId, body.staffId), isNull(authSessions.revokedAt)));
   }
@@ -137,5 +131,5 @@ export async function PATCH(request: Request) {
     targetId: target.id,
     targetName: target.displayName,
   });
-  return NextResponse.json({ ok: true, tokenVersion: patch.tokenVersion ?? target.tokenVersion });
-}
+  return NextResponse.json({ ok: true, tokenVersion: updated!.tokenVersion, user: projectedUser(auth, updated!) });
+});

@@ -77,6 +77,9 @@ export const PERMISSION_CATALOG: PermissionGroup[] = [
     items: [
       { id: "view:management", label: "Staff management", description: "Open the staff management console.", kind: "view" },
       { id: "view:staff_history", label: "Staff history", description: "See promotions, demotions and milestones.", kind: "view" },
+      { id: "view:ip_details", label: "IP details", description: "Read network addresses in security records. Explicit authorization required.", kind: "view" },
+      { id: "manage:sessions", label: "Administer sessions", description: "Rotate other accounts’ tokens, within the administrative rank ceiling.", kind: "do" },
+      { id: "manage:account_status", label: "Account status", description: "Disable, enable or terminate accounts within the administrative rank ceiling.", kind: "do" },
       { id: "view:audit", label: "Audit log", description: "See every recorded action taken inside the portal.", kind: "view" },
       { id: "view:mentorship", label: "Mentorship", description: "See your mentor team, or all teams as an administrator.", kind: "view" },
       { id: "view:sensitive_info", label: "Sensitive information", description: "Emails, Discord IDs and other private fields.", kind: "view" },

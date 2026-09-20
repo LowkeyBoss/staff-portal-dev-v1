@@ -39,6 +39,7 @@ export const roleAtLeast = (role: Role, min: Role) => roleRank(role) >= roleRank
 
 /** Owners manage everyone; admins manage everyone below admin. */
 export function canManageRole(actor: Role, target: Role): boolean {
+  if (!isRole(actor) || !isRole(target)) return false;
   if (actor === "owner") return true;
   if (actor === "admin") return roleRank(target) < roleRank("admin");
   return false;
@@ -107,6 +108,9 @@ export const ACCOUNT_STATUS_META: Record<AccountStatus, { label: string; icon: I
 /*  Permissions                                                        */
 /* ------------------------------------------------------------------ */
 export type Permission =
+  | "view:ip_details"
+  | "manage:sessions"
+  | "manage:account_status"
   | "view:dashboard"
   | "view:profile"
   | "view:directory"
@@ -164,12 +168,12 @@ const BASE: Permission[] = [
 ];
 const SENIOR: Permission[] = [...BASE, "view:staff_history", "view:team_standings", "view:mentorship", "manage:requests", "manage:warnings", "team:post_bulletin", "team:commend"];
 const ADMIN: Permission[] = [
-  ...SENIOR, "view:team_evaluations", "view:analytics", "view:management", "view:sensitive_info", "view:audit",
+  ...SENIOR, "manage:sessions", "manage:account_status", "view:team_evaluations", "view:analytics", "view:management", "view:sensitive_info", "view:audit",
   "view:impersonation", "manage:staff", "manage:evaluations", "manage:training", "manage:announcements", "manage:suggestions",
   "view:tools", "team:edit_profile", "team:assign_training", "team:issue_warning", "team:change_rank",
   "team:schedule_evaluation", "team:publish_evaluation",
 ];
-const OWNER: Permission[] = [...ADMIN, "manage:admins", "manage:permissions", "manage:portal", "manage:teams", "manage:applications"];
+const OWNER: Permission[] = [...ADMIN, "view:ip_details", "manage:admins", "manage:permissions", "manage:portal", "manage:teams", "manage:applications"];
 
 export const ROLE_PERMISSIONS: Record<Role, ReadonlySet<Permission>> = {
   junior_mod: new Set(BASE),
@@ -190,29 +194,40 @@ export function getPermissionOverrides(): PermissionOverride[] {
   return overrides;
 }
 
-function resolve(role: Role, permission: Permission, list: PermissionOverride[] = overrides): boolean {
-  let allowed = ROLE_PERMISSIONS[role]?.has(permission) ?? false;
-  for (const o of list) {
-    if (o.permission !== permission) continue;
-    if (o.scope === "rank" && o.target === role) allowed = o.effect === "allow";
+/** Registered keys only; unknown/removed keys fail closed. */
+export const PERMISSION_KEYS: readonly Permission[] = [...new Set(OWNER)];
+export const OWNER_ONLY: readonly Permission[] = ["manage:permissions", "manage:admins", "manage:portal", "manage:teams", "manage:applications"];
+export function isPermission(value: unknown): value is Permission {
+  return typeof value === "string" && PERMISSION_KEYS.includes(value as Permission);
+}
+export function isRole(value: unknown): value is Role {
+  return typeof value === "string" && ROLE_ORDER.includes(value as Role);
+}
+
+/** Pure shared policy. Server callers MUST supply DB overrides, never module state.
+ * Defaults → rank override → user override. Duplicate same-scope denials win.
+ * Owner is non-delegable and cannot be locked out. Status/restrictions precede Owner.
+ */
+export function evaluatePermission(
+  user: { role: Role; id?: string; status?: string } | null | undefined,
+  permission: string,
+  list: readonly Pick<PermissionOverride, "scope" | "target" | "permission" | "effect">[],
+): boolean {
+  if (!user || !isRole(user.role) || !isPermission(permission) || (user.status !== undefined && user.status !== "active")) return false;
+  if (user.role === "owner") return true;
+  if (OWNER_ONLY.includes(permission)) return false;
+  let allowed = ROLE_PERMISSIONS[user.role].has(permission);
+  for (const scope of ["rank", "user"] as const) {
+    const matches = list.filter((o) => o.scope === scope && o.target === (scope === "rank" ? user.role : user.id) && o.permission === permission);
+    if (matches.length) allowed = matches.every((o) => o.effect === "allow");
   }
   return allowed;
 }
 
-/**
- * Single source of truth for client-side authorization.
- * Order: role defaults → rank overrides → (user overrides applied by the caller via `hasPermissionFor`).
- * NOTE: convenience layer only — the backend must enforce authorization authoritatively.
- */
-export function hasPermission(user: { role: Role; id?: string } | null | undefined, permission: Permission): boolean {
-  if (!user) return false;
-  let allowed = resolve(user.role, permission);
-  if (user.id) {
-    for (const o of overrides) {
-      if (o.scope === "user" && o.target === user.id && o.permission === permission) allowed = o.effect === "allow";
-    }
-  }
-  return allowed;
+/** UI convenience only. Production may carry an authoritative snapshot on identity. */
+export function hasPermission(user: { role: Role; id?: string; effectivePermissions?: readonly Permission[]; account?: { status: string } } | null | undefined, permission: Permission): boolean {
+  if (user?.effectivePermissions) return user.effectivePermissions.includes(permission);
+  return evaluatePermission(user ? { role: user.role, id: user.id, status: user.account?.status } : null, permission, overrides);
 }
 
 export function hasAnyPermission(user: { role: Role; id?: string } | null | undefined, permissions: Permission[]): boolean {
@@ -220,7 +235,7 @@ export function hasAnyPermission(user: { role: Role; id?: string } | null | unde
 }
 
 /** Effective permission set for a user, after overrides — used by the Permissions settings panel. */
-export function effectivePermissions(user: { role: Role; id?: string }): Permission[] {
+export function effectivePermissions(user: { role: Role; id?: string; effectivePermissions?: readonly Permission[] }): Permission[] {
   const all = new Set<Permission>([...BASE, ...SENIOR, ...ADMIN, ...OWNER]);
   return [...all].filter((p) => hasPermission(user, p));
 }

@@ -1,9 +1,8 @@
 import "server-only";
+import { authorizationFor, impersonatedUser } from "@/server/authorization";
 import type { LoginErrorCode } from "@/lib/types";
 import {
-  findAccountById,
   publicUser,
-  readImpersonationTarget,
   readTokenCookie,
   resolveOrRenewSession,
   type PublicUser,
@@ -62,12 +61,8 @@ export async function bootstrapProtectedSession(cookieHeader: string | null, cur
     ? resolved.renewed.tokenExpiresAt
     : new Date(resolved.claims.exp * 1000);
 
-  let impersonating: PublicUser | null = null;
-  const targetId = readImpersonationTarget(cookieHeader, account.id);
-  if (targetId) {
-    const target = await findAccountById(targetId);
-    if (target && target.status === "active") impersonating = publicUser(target);
-  }
+  const authorization = await authorizationFor(account, cookieHeader);
+  const impersonating = impersonatedUser(authorization);
 
   return {
     kind: "authenticated",

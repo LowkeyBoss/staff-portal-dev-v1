@@ -31,6 +31,8 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     setLoading(true);
     try {
       setNotifications(await notificationService.list(userId));
+    } catch {
+      setNotifications([]); // No sample-data fallback when production integration is unavailable.
     } finally {
       setLoading(false);
     }
