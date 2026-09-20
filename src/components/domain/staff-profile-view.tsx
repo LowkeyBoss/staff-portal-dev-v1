@@ -24,7 +24,7 @@ import { Timeline, type TimelineEntry } from "@/components/ui/timeline";
 import { Badge } from "@/components/ui/badge";
 import { RoleBadge, StandingBadge, StatusBadge, ToneChip } from "./badges";
 import { EvaluationCard, EvaluationDetailModal } from "./evaluation-card";
-import { MetaIcon } from "@/components/ui/icon";
+import { IconText } from "@/components/ui/icon";
 
 type Tab = "overview" | "evaluations" | "training" | "history";
 
@@ -141,12 +141,13 @@ export function StaffProfileView({ staffId, backHref }: { staffId: string; backH
           <div className="absolute inset-0 bg-gradient-to-t from-surface via-surface/25 to-transparent" aria-hidden />
         </div>
         <div className="px-5 pb-5 sm:px-8 sm:pb-7">
-          <div className="-mt-12 flex flex-col gap-4 sm:-mt-14 sm:flex-row sm:items-end sm:justify-between">
+          {/* `relative` keeps the overlap row painted above the banner image. */}
+          <div className="relative -mt-12 flex flex-col gap-4 sm:-mt-14 sm:flex-row sm:items-end sm:justify-between">
             <div className="flex items-end gap-4">
               <Avatar name={staff.displayName} src={staff.avatar} size="2xl" status={staff.status} rank={staff.role} ring />
               <div className="pb-1">
                 <h1 className="font-display text-2xl font-semibold tracking-tight text-fg sm:text-3xl">{staff.displayName}</h1>
-                <p className="text-sm text-muted">@{staff.username} · {staff.pronouns}</p>
+                <p className="text-sm text-muted">@{staff.username}{staff.pronouns ? ` · ${staff.pronouns}` : ""}</p>
               </div>
             </div>
             <div className="flex flex-wrap gap-2 sm:pb-1">
@@ -168,7 +169,11 @@ export function StaffProfileView({ staffId, backHref }: { staffId: string; backH
           <dl className="mt-5 grid grid-cols-2 gap-x-6 gap-y-3 text-sm md:grid-cols-4">
             <Meta icon={Hash} label="Mod ID" value={staff.modId} />
             <Meta icon={Clock} label="Staff since" value={`${formatDate(staff.staffSince, "medium")} · ${formatRelative(staff.staffSince).replace(" ago", "")}`} />
-            <Meta icon={Globe} label="Local time" value={`${localTime(staff.timezone)} · ${staff.timezone.split("/").pop()?.replace(/_/g, " ")}`} />
+            {staff.timezone ? (
+              <Meta icon={Globe} label="Local time" value={`${localTime(staff.timezone)} · ${staff.timezone.split("/").pop()?.replace(/_/g, " ")}`} />
+            ) : (
+              <Meta icon={Globe} label="Local time" value="Not shared" muted />
+            )}
             {canSeeSensitive ? <Meta icon={Mail} label="Email" value={staff.email} /> : <Meta icon={Mail} label="Email" value="Restricted" muted />}
           </dl>
         </div>
@@ -195,7 +200,7 @@ export function StaffProfileView({ staffId, backHref }: { staffId: string; backH
                   <span className="font-display text-lg font-semibold text-fg">{canSeeScore ? staff.standingScore.toFixed(1) : "—"}</span>
                 </RadialProgress>
                 <div>
-                  <p className="font-semibold text-fg"><MetaIcon name={standing.icon} className="h-4 w-4" /> {standing.label}</p>
+                  <IconText icon={standing.icon} className="font-semibold text-fg">{standing.label}</IconText>
                   <p className="mt-0.5 text-xs text-muted">{standing.description}</p>
                 </div>
               </div>
@@ -277,7 +282,7 @@ export function StaffProfileView({ staffId, backHref }: { staffId: string; backH
               <Card key={t.id}>
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    <p className="text-base font-semibold text-fg"><MetaIcon name={t.icon} className="h-4 w-4" /> {t.title}</p>
+                    <IconText icon={t.icon} className="text-base font-semibold text-fg">{t.title}</IconText>
                     <p className="text-xs text-muted">{done} / {t.modules.length} modules completed</p>
                   </div>
                   {isSelf && <LinkButton href="/dashboard/training" size="xs" variant="ghost">Open</LinkButton>}

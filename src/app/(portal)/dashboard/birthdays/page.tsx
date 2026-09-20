@@ -35,7 +35,8 @@ function Birthdays() {
   const [cursor, setCursor] = useState(() => new Date(today.getFullYear(), today.getMonth(), 1));
   const { data, loading, error, reload } = useAsync(() => staffService.list(), [], { key: "staff:list" });
 
-  const visible = useMemo(() => (data ?? []).filter((s) => s.birthdayVisible || s.id === me.id || can("view:sensitive_info")), [data, me.id, can]);
+  // Members who have not shared a birthday (empty value) are never listed.
+  const visible = useMemo(() => (data ?? []).filter((s) => s.birthday && (s.birthdayVisible || s.id === me.id || can("view:sensitive_info"))), [data, me.id, can]);
   const sorted = useMemo(() => [...visible].sort((a, b) => daysUntilBirthday(a.birthday) - daysUntilBirthday(b.birthday)), [visible]);
   const list = useMemo(() => {
     return sorted.filter((s) => {
@@ -90,7 +91,7 @@ function Birthdays() {
           ) : error ? (
             <ErrorState onRetry={reload} />
           ) : list.length === 0 ? (
-            <EmptyState icon={Cake} title="No birthdays in this range" description="Try a wider range — there's always something to celebrate." action={<Button variant="secondary" onClick={() => setFilter("all")}>Show all</Button>} />
+            <EmptyState icon={Cake} title="No birthdays in this range" description="Try a wider range; there's always something to celebrate." action={<Button variant="secondary" onClick={() => setFilter("all")}>Show all</Button>} />
           ) : (
             <div className="stagger grid gap-4 sm:grid-cols-2 2xl:grid-cols-3">
               {list.map((s) => {

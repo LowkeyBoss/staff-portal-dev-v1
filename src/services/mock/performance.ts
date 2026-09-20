@@ -76,7 +76,7 @@ export const mockEvaluationService: EvaluationService = {
       pushHistory({ staffId: staff.id, actorId: e.evaluatorId, type: "standing_change", from: previousStanding, to: standing, note: `Standing updated following ${e.period} (${overall}/10).` });
     }
     pushActivity(staff.id, "evaluation", `${staff.displayName}'s evaluation was completed by ${staffName(e.evaluatorId)}`, "/dashboard/evaluations");
-    pushNotification(staff.id, "evaluation", "New evaluation available", `${staffName(e.evaluatorId)} completed your ${e.period} — ${overall} overall (${STANDING_META[standing].label}).`, "/dashboard/evaluations");
+    pushNotification(staff.id, "evaluation", "New evaluation available", `${staffName(e.evaluatorId)} completed your ${e.period}: ${overall} overall (${STANDING_META[standing].label}).`, "/dashboard/evaluations");
     commit();
     return clone(e);
   },

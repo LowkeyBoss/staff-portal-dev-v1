@@ -67,7 +67,7 @@ function Training() {
 
   return (
     <div>
-      <PageHeader eyebrow="Knowledge" title="Training Center" description="Structured tracks for every rank — lessons, articles, quizzes and assessments. Progress is saved as you go." />
+      <PageHeader eyebrow="Knowledge" title="Training Center" description="Structured tracks for every rank: lessons, articles, quizzes and assessments. Progress is saved as you go." />
 
       {loading || !view || !data ? (
         error ? <ErrorState onRetry={reload} /> : <div className="grid gap-4 lg:grid-cols-3"><SkeletonCard /><SkeletonCard /><SkeletonCard /></div>

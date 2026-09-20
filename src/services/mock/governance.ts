@@ -330,7 +330,7 @@ export const mockAnalyticsService: AnalyticsService = {
         ],
         searchQueries: [
           { label: "ban template", value: 42 }, { label: "raid", value: 38 }, { label: "escalation", value: 31 }, { label: "warning", value: 27 },
-          { label: "leave request", value: 19 }, { label: "evaluation", value: 16 }, { label: "taylor", value: 12 }, { label: "doxxing", value: 9 },
+          { label: "leave request", value: 19 }, { label: "evaluation", value: 16 }, { label: "yuko", value: 12 }, { label: "doxxing", value: 9 },
         ],
         featureAdoption: [
           { label: "Global search", value: 92 }, { label: "Bookmarks", value: 61 }, { label: "Training centre", value: 78 }, { label: "Requests", value: 54 },

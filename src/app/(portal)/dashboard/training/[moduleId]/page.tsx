@@ -17,7 +17,7 @@ import { Markdown } from "@/components/ui/markdown";
 import { ProgressBar } from "@/components/ui/progress";
 import { EmptyState, ErrorState, Skeleton, SkeletonText } from "@/components/ui/feedback";
 import { RequirePermission } from "@/components/domain/require-permission";
-import { MetaIcon } from "@/components/ui/icon";
+import { IconText } from "@/components/ui/icon";
 
 export default function ModulePage() {
   return (
@@ -86,8 +86,8 @@ function ModuleViewer() {
     const passed = score >= mod.passingScore;
     setResult({ score, passed });
     if (passed) await complete(score);
-    else toast.warning(`Scored ${score}% — ${mod.passingScore}% needed`, "Review the explanations and try again.");
-    window.scrollTo({ top: document.getElementById("quiz")?.offsetTop ?? 0, behavior: "smooth" });
+    else toast.warning(`Scored ${score}% of ${mod.passingScore}% needed`, "Review the explanations and try again.");
+    document.getElementById("quiz")?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
 
   return (
@@ -95,7 +95,7 @@ function ModuleViewer() {
       <Link href="/dashboard/training" className="mb-4 inline-flex items-center gap-1.5 text-sm font-medium text-muted transition hover:text-fg"><ArrowLeft className="h-4 w-4" /> Training Center</Link>
       <Card padding="lg" className="animate-fade-in">
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
-          <span className="font-semibold text-accent"><MetaIcon name={track.icon} className="h-4 w-4" /> {track.title}</span>
+          <IconText icon={track.icon} className="font-semibold text-accent">{track.title}</IconText>
           <span aria-hidden>·</span>
           <span>Module {mod.order} of {track.modules.length}</span>
           <Badge tone="neutral" size="sm" className="capitalize">{mod.type}</Badge>
@@ -125,7 +125,7 @@ function ModuleViewer() {
               <div className={cn("mt-4 flex items-start gap-3 rounded-2xl border p-4", result.passed ? "border-emerald-500/30 bg-emerald-500/8" : "border-amber-500/30 bg-amber-500/8")}>
                 {result.passed ? <CheckCircle2 className="mt-0.5 h-5 w-5 text-emerald-500" /> : <XCircle className="mt-0.5 h-5 w-5 text-amber-500" />}
                 <div>
-                  <p className="font-semibold text-fg">{result.passed ? `Passed with ${result.score}% ` : `${result.score}% — not quite yet`}</p>
+                  <p className="font-semibold text-fg">{result.passed ? `Passed with ${result.score}% ` : `${result.score}%. Not quite yet`}</p>
                   <p className="text-sm text-muted">{result.passed ? "Great work. This module is now marked complete." : `You need ${mod.passingScore}%. Check the explanations below and retake when ready.`}</p>
                 </div>
               </div>

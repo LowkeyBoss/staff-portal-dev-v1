@@ -12,7 +12,7 @@ export interface PaletteDef {
 }
 
 export const PALETTES: PaletteDef[] = [
-  { id: "midnight", label: "Midnight", tint: "#7c3aed", description: "Default — violet-tinted near black." },
+  { id: "midnight", label: "Midnight", tint: "#7c3aed", description: "Default. Violet-tinted near black." },
   { id: "obsidian", label: "Obsidian", tint: "#000000", description: "Pure neutral black, no tint." },
   { id: "amethyst", label: "Amethyst", tint: "#a855f7", description: "Rich purple surfaces." },
   { id: "ocean", label: "Ocean", tint: "#0ea5e9", description: "Cool blue depths." },

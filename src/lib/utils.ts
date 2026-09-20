@@ -50,6 +50,16 @@ export function setTimeFormatPreference(v: "12h" | "24h"): void {
 const hourOpts = (): { hour: "numeric" | "2-digit"; minute: "2-digit"; hour12?: boolean } =>
   timeFormat === "24h" ? { hour: "2-digit", minute: "2-digit", hour12: false } : { hour: "numeric", minute: "2-digit" };
 
+/** Format a time explicitly as 12h or 24h, ignoring the saved interface preference. */
+export function formatClock(input: string | Date, format: "12h" | "24h"): string {
+  const d = typeof input === "string" ? new Date(input) : input;
+  if (Number.isNaN(d.getTime())) return "—";
+  return new Intl.DateTimeFormat(
+    "en-US",
+    format === "24h" ? { hour: "2-digit", minute: "2-digit", hour12: false } : { hour: "numeric", minute: "2-digit" },
+  ).format(d);
+}
+
 export function formatDate(input: string | Date, style: DateStyle = "medium"): string {
   const d = typeof input === "string" ? new Date(input) : input;
   if (Number.isNaN(d.getTime())) return "—";

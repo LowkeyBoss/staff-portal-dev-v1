@@ -160,7 +160,7 @@ export const mockStaffService: StaffService = {
       birthYear: null,
       birthdayVisible: false,
       timezone: input.timezone,
-      bio: "New to the team — bio coming soon.",
+      bio: "New to the team; bio coming soon.",
       standing: "satisfactory",
       standingScore: 7.0,
       standingHistory: [{ date: nowIso(), score: 7.0 }],

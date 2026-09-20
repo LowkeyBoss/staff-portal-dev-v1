@@ -21,7 +21,7 @@ import { Dropdown, DropdownItem, DropdownLabel } from "@/components/ui/dropdown"
 import { EmptyState, ErrorState, SkeletonList } from "@/components/ui/feedback";
 import { SuggestionStatusBadge } from "@/components/domain/badges";
 import { RequirePermission } from "@/components/domain/require-permission";
-import { MetaIcon } from "@/components/ui/icon";
+import { IconText } from "@/components/ui/icon";
 
 type Filter = "all" | "open" | SuggestionStatus;
 type Sort = "votes" | "newest";
@@ -69,7 +69,7 @@ function Suggestions() {
 
   return (
     <div>
-      <PageHeader eyebrow="Community" title="Staff Suggestions" description="Ideas to make the staff team work better. Upvote what resonates — leadership reviews the top suggestions every month." actions={<Button leftIcon={<Plus className="h-4 w-4" />} onClick={() => setComposeOpen(true)}>New suggestion</Button>} />
+      <PageHeader eyebrow="Community" title="Staff Suggestions" description="Ideas to make the staff team work better. Upvote what resonates; leadership reviews the top suggestions every month." actions={<Button leftIcon={<Plus className="h-4 w-4" />} onClick={() => setComposeOpen(true)}>New suggestion</Button>} />
 
       <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <FilterChips<Filter> ariaLabel="Filter suggestions" value={filter} onChange={(v) => setFilter(v)} options={[{ value: "all", label: "All", count: data?.length }, { value: "open", label: "Open" }, ...STATUSES.map((s) => ({ value: s as Filter, label: SUGGESTION_STATUS_META[s].label, icon: SUGGESTION_STATUS_META[s].icon, color: SUGGESTION_STATUS_META[s].hex }))]} />
@@ -89,7 +89,7 @@ function Suggestions() {
             const voted = s.votes.includes(user.id);
             return (
               <li key={s.id} className="card-hover flex gap-4 rounded-2xl border border-border bg-surface p-4 shadow-card sm:p-5">
-                <button type="button" onClick={() => void vote(s)} aria-pressed={voted} aria-label={`${voted ? "Remove upvote" : "Upvote"} — ${s.votes.length} votes`} className={cn("flex h-16 w-14 shrink-0 flex-col items-center justify-center gap-0.5 rounded-xl border text-sm font-semibold transition", voted ? "border-transparent bg-brand text-white shadow-glow" : "border-border bg-surface-2 text-muted hover:border-border-strong hover:text-fg")}>
+                <button type="button" onClick={() => void vote(s)} aria-pressed={voted} aria-label={`${voted ? "Remove upvote" : "Upvote"} (${s.votes.length} votes)`} className={cn("flex h-16 w-14 shrink-0 flex-col items-center justify-center gap-0.5 rounded-xl border text-sm font-semibold transition", voted ? "border-transparent bg-brand text-white shadow-glow" : "border-border bg-surface-2 text-muted hover:border-border-strong hover:text-fg")}>
                   <ChevronUp className="h-4 w-4" />
                   <span className="tabular-nums">{s.votes.length}</span>
                 </button>
@@ -106,7 +106,11 @@ function Suggestions() {
                     {can("manage:suggestions") && (
                       <Dropdown trigger={() => <Button size="icon-sm" variant="ghost" aria-label="Change status"><MoreHorizontal className="h-4 w-4" /></Button>}>
                         <DropdownLabel>Set status</DropdownLabel>
-                        {STATUSES.map((st) => <DropdownItem key={st} active={s.status === st} onSelect={() => void setStatus(s, st)}><MetaIcon name={SUGGESTION_STATUS_META[st].icon} className="h-4 w-4" /> {SUGGESTION_STATUS_META[st].label}</DropdownItem>)}
+                        {STATUSES.map((st) => (
+                          <DropdownItem key={st} active={s.status === st} onSelect={() => void setStatus(s, st)}>
+                            <IconText icon={SUGGESTION_STATUS_META[st].icon}>{SUGGESTION_STATUS_META[st].label}</IconText>
+                          </DropdownItem>
+                        ))}
                       </Dropdown>
                     )}
                   </div>

@@ -111,7 +111,7 @@ export function CompleteEvaluationModal({ evaluation, staff, open, onClose, onCo
   };
 
   return (
-    <Modal open={open} onClose={onClose} size="lg" title={`Complete evaluation — ${evaluation.period}`} description="Scores are 1–10. Anchor them to behaviour, not impressions." footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" form="complete-eval" loading={busy}>Submit evaluation</Button></>}>
+    <Modal open={open} onClose={onClose} size="lg" title={`Complete evaluation: ${evaluation.period}`} description="Scores are 1–10. Anchor them to behaviour, not impressions." footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" form="complete-eval" loading={busy}>Submit evaluation</Button></>}>
       <form id="complete-eval" onSubmit={submit} noValidate className="space-y-6">
         {staff && (
           <div className="flex items-center gap-3 rounded-2xl border border-border bg-surface-2/60 p-3">

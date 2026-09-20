@@ -8,7 +8,7 @@ import {
   Search, ShieldAlert, Trash2, UserCircle, UserPlus, Users,
 } from "lucide-react";
 import type { AccountStatus, Role, StaffMember, StaffStatus, Standing } from "@/lib/types";
-import { ACCOUNT_STATUS_META, ROLE_META, ROLE_ORDER, STANDING_META, STANDING_ORDER, assignableRoles, canManageRole, roleRank, standingFromScore } from "@/lib/permissions";
+import { ACCOUNT_STATUS_META, ROLE_META, ROLE_ORDER, STANDING_META, STANDING_ORDER, assignableRoles, canManageRole, compareStaff, roleRank, standingFromScore } from "@/lib/permissions";
 import { formatDate } from "@/lib/utils";
 import { ALL_MODULES, TRAINING_TRACKS } from "@/data/training";
 import { sessionService, staffService, trainingService } from "@/services";
@@ -18,7 +18,7 @@ import { useAuth, useCurrentUser } from "@/providers/auth-provider";
 import { useToast } from "@/components/ui/toast";
 import { PageHeader, StatCard } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { FilterChips, SearchInput } from "@/components/ui/controls";
+import { SearchInput } from "@/components/ui/controls";
 import { SelectMenu } from "@/components/ui/select-menu";
 import { ConfirmDialog, Modal } from "@/components/ui/modal";
 import { Checkbox, Field, Input, Textarea } from "@/components/ui/form";
@@ -52,6 +52,7 @@ function Management() {
   const [query, setQuery] = useState("");
   const [role, setRole] = useState<Role | "all">("all");
   const [status, setStatus] = useState<StaffStatus | "all">("all");
+  const [sort, setSort] = useState<"rank" | "name">("rank");
   const [action, setAction] = useState<Action | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const debounced = useDebouncedValue(query, 200);
@@ -64,8 +65,10 @@ function Management() {
 
   const list = useMemo(() => {
     const q = debounced.trim().toLowerCase();
-    return (data ?? []).filter((s) => (role === "all" || s.role === role) && (status === "all" || s.status === status) && (!q || `${s.displayName} ${s.username} ${s.discordUsername} ${s.modId}`.toLowerCase().includes(q)));
-  }, [data, debounced, role, status]);
+    return (data ?? [])
+      .filter((s) => (role === "all" || s.role === role) && (status === "all" || s.status === status) && (!q || `${s.displayName} ${s.username} ${s.discordUsername} ${s.modId}`.toLowerCase().includes(q)))
+      .sort((a, b) => (sort === "name" ? a.displayName.localeCompare(b.displayName) : compareStaff(a, b)));
+  }, [data, debounced, role, status, sort]);
 
   const patch = (updated: StaffMember) => setData((d) => d?.map((s) => (s.id === updated.id ? updated : s)) ?? d);
   const stats = {
@@ -104,10 +107,11 @@ function Management() {
 
       <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center">
         <SearchInput value={query} onChange={setQuery} placeholder="Search by name, username or mod ID…" className="lg:w-80" />
-        <FilterChips<Role | "all"> ariaLabel="Filter by rank" value={role} onChange={(v) => setRole(v)} className="lg:flex-1" options={[{ value: "all", label: "All ranks" }, ...[...ROLE_ORDER].reverse().map((r) => ({ value: r as Role | "all", label: ROLE_META[r].short, icon: ROLE_META[r].icon, iconSrc: ROLE_META[r].customIcon, color: ROLE_META[r].hex }))]} />
-        <div className="grid grid-cols-2 gap-2 lg:w-80">
+        {/* Rank filtering uses a select to match the Presence / Sort controls on small screens. */}
+        <div className="grid gap-2 min-[420px]:grid-cols-3 lg:ml-auto lg:w-[30rem]">
+          <SelectMenu<Role | "all"> ariaLabel="Filter by rank" value={role} onChange={(v) => setRole(v)} options={[{ value: "all", label: "All ranks" }, ...[...ROLE_ORDER].reverse().map((r) => ({ value: r as Role | "all", label: ROLE_META[r].short, icon: ROLE_META[r].icon, iconSrc: ROLE_META[r].customIcon, color: ROLE_META[r].hex }))]} />
           <SelectMenu ariaLabel="Filter by presence" value={status} onChange={(v) => setStatus(v)} options={[{ value: "all", label: "All presence" }, { value: "active", label: "Active", color: "#34d399" }, { value: "away", label: "Away", color: "#fbbf24" }, { value: "on_leave", label: "On leave", color: "#38bdf8" }, { value: "inactive", label: "Inactive", color: "#a1a1aa" }]} />
-          <SelectMenu ariaLabel="Sort" value="rank" onChange={() => undefined} options={[{ value: "rank", label: "Sort: Rank" }, { value: "name", label: "Sort: Name" }]} />
+          <SelectMenu ariaLabel="Sort staff" value={sort} onChange={(v) => setSort(v)} options={[{ value: "rank", label: "Sort: Rank" }, { value: "name", label: "Sort: Name" }]} />
         </div>
       </div>
 
@@ -229,7 +233,7 @@ function ActionDialogs({ action, onClose, onUpdated, onRemoved, allStaff, onImpe
 
   return (
     <>
-      <Modal open={action.kind === "role" && !confirmRole} onClose={onClose} size="sm" title={`Change rank — ${staff.displayName}`} description={`Currently ${ROLE_META[staff.role].label}.`} footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button onClick={() => setConfirmRole(true)} disabled={newRole === staff.role}>Continue</Button></>}>
+      <Modal open={action.kind === "role" && !confirmRole} onClose={onClose} size="sm" title={`Change rank: ${staff.displayName}`} description={`Currently ${ROLE_META[staff.role].label}.`} footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button onClick={() => setConfirmRole(true)} disabled={newRole === staff.role}>Continue</Button></>}>
         <div className="space-y-4">
           <Field label="New rank" htmlFor="mg-role">
             <SelectMenu<Role> ariaLabel="New rank" value={newRole} onChange={setNewRole} options={assignableRoles(me.role).filter((r) => r !== staff.role).map((r) => ({ value: r, label: ROLE_META[r].label, icon: ROLE_META[r].icon, iconSrc: ROLE_META[r].customIcon, color: ROLE_META[r].hex, description: ROLE_META[r].description }))} />
@@ -239,7 +243,7 @@ function ActionDialogs({ action, onClose, onUpdated, onRemoved, allStaff, onImpe
       </Modal>
       <ConfirmDialog open={action.kind === "role" && confirmRole} onClose={() => setConfirmRole(false)} loading={busy} tone={roleRank(newRole) < roleRank(staff.role) ? "danger" : "primary"} confirmLabel={roleRank(newRole) > roleRank(staff.role) ? "Promote" : "Change rank"} title={`Are you sure you want to ${roleRank(newRole) > roleRank(staff.role) ? "promote" : "demote"} ${staff.displayName}?`} description={<span className="flex flex-wrap items-center justify-center gap-2 sm:justify-start"><RoleBadge role={staff.role} size="sm" /> <span aria-hidden>→</span> <RoleBadge role={newRole} size="sm" /></span>} onConfirm={() => run(async () => onUpdated(await staffService.changeRole(staff.id, newRole, me.id, note)), `${staff.displayName} is now ${ROLE_META[newRole].label}`)} />
 
-      <Modal open={action.kind === "standing"} onClose={onClose} size="sm" title={`Change standing — ${staff.displayName}`} description="Use evaluations for regular changes; manual overrides are for conduct adjustments." footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button loading={busy} onClick={() => run(async () => onUpdated(await staffService.changeStanding(staff.id, newStanding, newScore, me.id, note)), `Standing updated to ${STANDING_META[newStanding].label}`)}>Save standing</Button></>}>
+      <Modal open={action.kind === "standing"} onClose={onClose} size="sm" title={`Change standing: ${staff.displayName}`} description="Use evaluations for regular changes; manual overrides are for conduct adjustments." footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button loading={busy} onClick={() => run(async () => onUpdated(await staffService.changeStanding(staff.id, newStanding, newScore, me.id, note)), `Standing updated to ${STANDING_META[newStanding].label}`)}>Save standing</Button></>}>
         <div className="space-y-4">
           <Field label="Standing" htmlFor="mg-standing">
             <SelectMenu<Standing> ariaLabel="Standing" value={newStanding} onChange={(v) => { setNewStanding(v); if (standingFromScore(newScore) !== v) setNewScore(v === "unsatisfactory" ? 4.5 : Math.min(10, STANDING_META[v].min + 0.5)); }} options={STANDING_ORDER.map((s) => ({ value: s, label: STANDING_META[s].label, icon: STANDING_META[s].icon, color: STANDING_META[s].hex, description: STANDING_META[s].description }))} />
@@ -269,9 +273,9 @@ function ActionDialogs({ action, onClose, onUpdated, onRemoved, allStaff, onImpe
         <Field label="Reason and date (required)" htmlFor="mg-tnote"><Textarea id="mg-tnote" rows={3} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
       </ConfirmDialog>
       <ConfirmDialog open={action.kind === "enable"} onClose={onClose} loading={busy} confirmLabel="Re-enable account" title={`Re-enable ${staff.displayName}'s account?`} description="They'll be able to sign in again with their existing credentials." onConfirm={() => run(async () => onUpdated(await sessionService.setAccountStatus(staff.id, "active", "", me.id)), "Account re-enabled")} />
-      <ConfirmDialog open={action.kind === "rotate"} onClose={onClose} loading={busy} tone="danger" confirmLabel="Rotate token version" title={`Rotate ${staff.displayName}'s token version?`} description="Every access token currently issued to this account becomes invalid immediately. They'll be signed out on all devices and must authenticate again." onConfirm={() => run(async () => { await sessionService.rotateTokenVersion(staff.id, me.id); }, "Token version rotated — all sessions closed")} />
+      <ConfirmDialog open={action.kind === "rotate"} onClose={onClose} loading={busy} tone="danger" confirmLabel="Rotate token version" title={`Rotate ${staff.displayName}'s token version?`} description="Every access token currently issued to this account becomes invalid immediately. They'll be signed out on all devices and must authenticate again." onConfirm={() => run(async () => { await sessionService.rotateTokenVersion(staff.id, me.id); }, "Token version rotated. All sessions closed")} />
 
-      <Modal open={action.kind === "training"} onClose={onClose} size="sm" title={`Assign training — ${staff.displayName}`} description="They'll be notified and the deadline appears in their Training Centre." footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button loading={busy} onClick={() => { if (!dueDate) { toast.warning("Pick a due date"); return; } void run(async () => { await trainingService.assign(staff.id, moduleId, new Date(`${dueDate}T23:00:00`).toISOString(), me.id); }, "Training assigned"); }}>Assign</Button></>}>
+      <Modal open={action.kind === "training"} onClose={onClose} size="sm" title={`Assign training: ${staff.displayName}`} description="They'll be notified and the deadline appears in their Training Centre." footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button loading={busy} onClick={() => { if (!dueDate) { toast.warning("Pick a due date"); return; } void run(async () => { await trainingService.assign(staff.id, moduleId, new Date(`${dueDate}T23:00:00`).toISOString(), me.id); }, "Training assigned"); }}>Assign</Button></>}>
         <div className="space-y-4">
           <Field label="Module" htmlFor="mg-module">
             <SelectMenu ariaLabel="Training module" value={moduleId} onChange={setModuleId} options={TRAINING_TRACKS.flatMap((t) => t.modules.map((m) => ({ value: m.id, label: `${m.order}. ${m.title}`, group: t.title, description: `${m.durationMinutes} min · ${m.type}` })))} />
@@ -325,7 +329,7 @@ function AddStaffModal({ open, onClose, onAdded, allStaff }: { open: boolean; on
     if (!/^\d{15,20}$/.test(form.discordId.trim())) e.discordId = "Discord ID must be the 15–20 digit snowflake.";
     if (!/^\d{4}-\d{2}-\d{2}$/.test(form.birthday)) e.birthday = "Use MM-DD (e.g. 09-12).";
     if (!/^\d{4}-\d{2}-\d{2}$/.test(form.staffSince)) e.staffSince = "Use MM-DD-YYYY (e.g. 09-12-2026).";
-    if (form.tempPassword.length < 10) e.tempPassword = "At least 10 characters — they must change it at first sign-in.";
+    if (form.tempPassword.length < 10) e.tempPassword = "At least 10 characters; they must change it at first sign-in.";
     if (form.avatar && !/^https?:\/\//.test(form.avatar) && !form.avatar.startsWith("data:")) e.avatar = "Use a URL or upload a file.";
     setErrors(e);
     if (Object.keys(e).length) {

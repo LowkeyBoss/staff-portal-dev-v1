@@ -73,7 +73,7 @@ export const PERMISSION_CATALOG: PermissionGroup[] = [
   {
     id: "management",
     label: "Management",
-    description: "Leadership tools — restricted by rank and by the permissions manager.",
+    description: "Leadership tools, restricted by rank and by the permissions manager.",
     items: [
       { id: "view:management", label: "Staff management", description: "Open the staff management console.", kind: "view" },
       { id: "view:staff_history", label: "Staff history", description: "See promotions, demotions and milestones.", kind: "view" },

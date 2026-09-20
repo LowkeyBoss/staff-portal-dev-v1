@@ -17,7 +17,7 @@ import { RadialProgress } from "@/components/ui/progress";
 import { AnnouncementCard } from "@/components/domain/cards";
 import { EVENT_TYPE_META } from "@/config/event-meta";
 import { RequirePermission } from "@/components/domain/require-permission";
-import { MetaIcon } from "@/components/ui/icon";
+import { IconText } from "@/components/ui/icon";
 
 export default function DashboardPage() {
   return (
@@ -54,7 +54,7 @@ function Dashboard() {
         <div className="stagger grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
           <StatCard label="Staff Online" value={data.staffOnline} icon={Users} tone="success" hint={`of ${data.staffTotal} staff members`} delta={{ value: 2, label: " today" }} />
           <StatCard label="Evaluations" value={data.evaluationsPending} icon={ClipboardList} tone="accent" hint={`${data.evaluationsCompletedThisQuarter} completed this quarter`} />
-          <StatCard label="Training Progress" value={`${data.trainingProgress}%`} icon={GraduationCap} tone="info" hint={data.trainingProgress >= 100 ? "All modules complete" : "Keep going — you're close"} />
+          <StatCard label="Training Progress" value={`${data.trainingProgress}%`} icon={GraduationCap} tone="info" hint={data.trainingProgress >= 100 ? "All modules complete" : "Keep going; you're close"} />
           <StatCard label="Upcoming Birthdays" value={data.upcomingBirthdays} icon={Cake} tone="pink" hint={data.nextBirthday ? `${data.nextBirthday.displayName.split(" ")[0]} ${daysUntilBirthday(data.nextBirthday.birthday) === 0 ? "today " : `in ${pluralize(daysUntilBirthday(data.nextBirthday.birthday), "day")}`}` : "Next 30 days"} />
         </div>
       )}
@@ -118,7 +118,7 @@ function Dashboard() {
                 <span className="font-display text-xl font-semibold text-fg">{user.standingScore.toFixed(1)}</span>
               </RadialProgress>
               <div className="min-w-0">
-                <p className="text-lg font-semibold text-fg"><MetaIcon name={standing.icon} className="h-4 w-4" /> {standing.label}</p>
+                <IconText icon={standing.icon} className="text-lg font-semibold text-fg">{standing.label}</IconText>
                 <p className="mt-1 text-[13px] leading-5 text-muted">{standing.meaning}</p>
               </div>
             </div>
@@ -141,7 +141,7 @@ function Dashboard() {
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm font-medium text-fg">{e.title}</span>
-                        <span className="block truncate text-xs text-muted"><MetaIcon name={meta.icon} className="h-4 w-4" /> {meta.label}{!e.allDay && ` · ${formatDate(e.start, "time")}`}</span>
+                        <IconText icon={meta.icon} truncate className="block text-xs text-muted">{meta.label}{!e.allDay && ` · ${formatDate(e.start, "time")}`}</IconText>
                       </span>
                     </li>
                   );

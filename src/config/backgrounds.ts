@@ -139,7 +139,7 @@ export const BACKGROUNDS: BackgroundDef[] = [
     id: "plain",
     label: "Plain",
     group: "static",
-    description: "No background — maximum performance and focus.",
+    description: "No background. Maximum performance and focus.",
     animated: false,
     layers: [],
     overlay: "none",

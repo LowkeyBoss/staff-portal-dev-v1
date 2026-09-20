@@ -114,7 +114,7 @@ function Audit() {
 
   return (
     <div>
-      <PageHeader eyebrow="Management" title="Audit Log" description="A complete, tamper-evident record of every action taken inside the portal — sign-ins, staff changes, evaluations, permission edits, warnings and impersonations." actions={<Button variant="secondary" leftIcon={<Download className="h-4 w-4" />} onClick={exportCsv} disabled={loading}>Export CSV</Button>} />
+      <PageHeader eyebrow="Management" title="Audit Log" description="A complete, tamper-evident record of every action taken inside the portal, including sign-ins, staff changes, evaluations, permission edits, warnings and impersonations." actions={<Button variant="secondary" leftIcon={<Download className="h-4 w-4" />} onClick={exportCsv} disabled={loading}>Export CSV</Button>} />
 
       {loading ? <SkeletonStats /> : data && (
         <div className="stagger mb-6 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">

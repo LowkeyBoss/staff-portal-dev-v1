@@ -93,10 +93,10 @@ function seedAudit(staff: StaffMember[], history: HistoryEvent[], activity: Acti
   }));
   const authEvents: AuditEntry[] = [
     { id: "AU-1", at: nowIso(), actorId: "PH-0001", actorName: "Carlos", impersonating: null, action: "auth.login", targetType: "session", targetId: "ses-current", targetName: "This device", severity: "info", summary: "Signed in with username and password", detail: "Token version 1 · TTL 60m", ip: "10.0.0.42" },
-    { id: "AU-2", at: new Date(Date.now() - 3_600_000 * 26).toISOString(), actorId: "PH-0013", actorName: "Kai Petrova", impersonating: null, action: "auth.login_failed", targetType: null, targetId: null, targetName: null, severity: "warning", summary: "Failed sign-in attempt (incorrect password)", detail: "3 attempts in 5 minutes", ip: "84.12.9.7" },
+    { id: "AU-2", at: new Date(Date.now() - 3_600_000 * 26).toISOString(), actorId: "PH-0014", actorName: "Lena Marsh", impersonating: null, action: "auth.login_failed", targetType: null, targetId: null, targetName: null, severity: "warning", summary: "Failed sign-in attempt (incorrect password)", detail: "3 attempts in 5 minutes", ip: "84.12.9.7" },
     { id: "AU-3", at: new Date(Date.now() - 3_600_000 * 50).toISOString(), actorId: "PH-0002", actorName: "Priya Nair", impersonating: null, action: "auth.token_rotated", targetType: "portal", targetId: "PH-0014", targetName: "Lena Marsh", severity: "critical", summary: "Token version rotated — all sessions invalidated", detail: "Account disabled pending review", ip: "10.0.0.44" },
-    { id: "AU-4", at: new Date(Date.now() - 3_600_000 * 74).toISOString(), actorId: "PH-0004", actorName: "Dana Whitfield", impersonating: null, action: "warning.issued", targetType: "staff", targetId: "PH-0013", targetName: "Kai Petrova", severity: "warning", summary: "Documented warning issued for activity below minimum", detail: "Review in 30 days", ip: "10.0.0.51" },
-    { id: "AU-5", at: new Date(Date.now() - 3_600_000 * 96).toISOString(), actorId: "PH-0001", actorName: "Carlos", impersonating: "PH-0015", action: "auth.impersonate", targetType: "staff", targetId: "PH-0015", targetName: "Ezra Coleman", severity: "critical", summary: "Started a read-only impersonation session", detail: "Ended after 12 minutes", ip: "10.0.0.42" },
+    { id: "AU-4", at: new Date(Date.now() - 3_600_000 * 74).toISOString(), actorId: "PH-0004", actorName: "Sab", impersonating: null, action: "warning.issued", targetType: "staff", targetId: "PH-0014", targetName: "Lena Marsh", severity: "warning", summary: "Final warning issued for extended inactivity without contact", detail: "Review in 30 days", ip: "10.0.0.51" },
+    { id: "AU-5", at: new Date(Date.now() - 3_600_000 * 96).toISOString(), actorId: "PH-0001", actorName: "Carlos", impersonating: "PH-0015", action: "auth.impersonate", targetType: "staff", targetId: "PH-0015", targetName: "Bob", severity: "critical", summary: "Started a read-only impersonation session", detail: "Ended after 12 minutes", ip: "10.0.0.42" },
   ];
   return [...authEvents, ...fromHistory, ...fromActivity].sort((a, b) => b.at.localeCompare(a.at));
 }
@@ -125,7 +125,6 @@ function seed(): MockState {
     ],
     mentorships: staff.filter((s) => s.mentorId).map((s) => ({ id: `MN-${s.id}`, mentorId: s.mentorId!, menteeId: s.id, startedAt: s.staffSince, notes: null })),
     warnings: [
-      { id: "WN-1", staffId: "PH-0013", issuedBy: "PH-0004", severity: "documented", reason: "Activity below the moderator minimum for four consecutive weeks.", expectations: "15 report actions per week and complete Moderator Training module 1 before the review date.", createdAt: new Date(Date.now() - 86_400_000 * 4).toISOString(), acknowledgedAt: new Date(Date.now() - 86_400_000 * 3).toISOString(), reviewDate: new Date(Date.now() + 86_400_000 * 26).toISOString() },
       { id: "WN-2", staffId: "PH-0014", issuedBy: "PH-0004", severity: "final", reason: "No contact for five weeks and unresponsive to staff pings.", expectations: "Make contact with an administrator before the review date or removal will be considered.", createdAt: new Date(Date.now() - 86_400_000 * 20).toISOString(), acknowledgedAt: null, reviewDate: new Date(Date.now() + 86_400_000 * 10).toISOString() },
       { id: "WN-3", staffId: "PH-0019", issuedBy: "PH-0005", severity: "verbal", reason: "Posted a warning without using the template.", expectations: "Use the warning template for every formal warning.", createdAt: new Date(Date.now() - 86_400_000 * 9).toISOString(), acknowledgedAt: new Date(Date.now() - 86_400_000 * 9).toISOString(), reviewDate: null },
     ],
@@ -141,11 +140,7 @@ function seed(): MockState {
       { id: "CM-2", staffId: "PH-0015", issuedBy: "PH-0005", title: "Fastest Academy completion", body: "Finished the Junior Moderator Academy with a 95% assessment score.", createdAt: new Date(Date.now() - 86_400_000 * 11).toISOString() },
     ],
     schedules: seedSchedules(staff),
-    profileLinks: {
-      "PH-0005": [{ id: "PL-1", staffId: "PH-0010", displayName: "Jamie Chen", avatar: null, relationship: "partner", since: new Date(Date.now() - 86_400_000 * 420).toISOString(), note: "Met in the Pride Haven art channels.", confirmed: true }],
-      "PH-0010": [{ id: "PL-2", staffId: "PH-0005", displayName: "Taylor Quinn", avatar: null, relationship: "partner", since: new Date(Date.now() - 86_400_000 * 420).toISOString(), note: null, confirmed: true }],
-      "PH-0003": [{ id: "PL-3", staffId: null, displayName: "Sasha", avatar: null, relationship: "spouse", since: null, note: "Not on the staff team.", confirmed: true }],
-    },
+    profileLinks: {},
     applications: { open: true, closedMessage: "Staff applications are currently closed. Watch #announcements for the next recruitment round.", opensAt: null, updatedBy: "PH-0001", updatedAt: nowIso() },
   };
 }
@@ -154,10 +149,10 @@ const TEAM_COLORS = ["#a78bfa", "#60a5fa", "#34d399", "#f472b6", "#fbbf24"];
 
 function seedTeams(): Team[] {
   const base = [
-    { name: "Aurora Team", slug: "aurora", focus: "support" as const, mentors: ["PH-0002"], members: ["PH-0006", "PH-0010", "PH-0011", "PH-0018"], description: "EU and Africa daytime coverage. Owns the ticket queue and member support." },
-    { name: "Nova Team", slug: "nova", focus: "appeals" as const, mentors: ["PH-0004"], members: ["PH-0005", "PH-0008", "PH-0013", "PH-0014"], description: "Policy stewardship and the punishment appeals process." },
-    { name: "Zenith Team", slug: "zenith", focus: "partnerships" as const, mentors: ["PH-0003"], members: ["PH-0007", "PH-0012", "PH-0009"], description: "Server partnerships, events and APAC coverage." },
-    { name: "Dawn Team", slug: "dawn", focus: "training" as const, mentors: ["PH-0005"], members: ["PH-0015", "PH-0016", "PH-0017", "PH-0019"], description: "The Academy cohort — onboarding and developing our newest moderators." },
+    { name: "Aurora Team", slug: "aurora", focus: "support" as const, mentors: ["PH-0002"], members: ["PH-0006", "PH-0010", "PH-0011"], description: "EU and Africa daytime coverage. Owns the ticket queue and member support." },
+    { name: "Nova Team", slug: "nova", focus: "appeals" as const, mentors: ["PH-0004"], members: ["PH-0005", "PH-0008", "PH-0014"], description: "Policy stewardship and the punishment appeals process." },
+    { name: "Zenith Team", slug: "zenith", focus: "partnerships" as const, mentors: ["PH-0003"], members: ["PH-0007", "PH-0009"], description: "Server partnerships, events and APAC coverage." },
+    { name: "Dawn Team", slug: "dawn", focus: "training" as const, mentors: ["PH-0005"], members: ["PH-0015", "PH-0019"], description: "The Academy cohort — onboarding and developing our newest moderators." },
   ];
   return base.map((t, i) => ({
     id: `TM-${i + 1}`,

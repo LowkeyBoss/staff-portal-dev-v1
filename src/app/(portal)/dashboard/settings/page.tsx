@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { Bell, Check, Download, Eye, EyeOff, FlaskConical, Gauge, KeyRound, Laptop, LogOut, Monitor, Moon, Palette, RefreshCw, ShieldCheck, Smartphone, Sun, User, Image as ImageIcon } from "lucide-react";
+import { Bell, Check, Clock, Download, Eye, EyeOff, FlaskConical, Gauge, KeyRound, Laptop, LogOut, Monitor, Moon, Palette, RefreshCw, ShieldCheck, Smartphone, Sun, User, Image as ImageIcon } from "lucide-react";
 import type { AccountStatus, Role, UserPreferences } from "@/lib/types";
 import { APP_CONFIG, IS_DEMO, IS_PRODUCTION, SHOW_DEMO_UI } from "@/config/app.config";
 import { ROLE_META, ROLE_ORDER, effectivePermissions, isOverrideDriven } from "@/lib/permissions";
@@ -10,17 +10,19 @@ import { ACCENTS, ACCENT_GROUPS, customAccent } from "@/config/accents";
 import { CUSTOM_PALETTE_ID, PALETTES } from "@/config/themes";
 import { BACKGROUNDS, BACKGROUND_GROUPS } from "@/config/backgrounds";
 import { isHex } from "@/lib/color";
-import { cn, formatDate, formatRelative, localTime } from "@/lib/utils";
+import { cn, formatClock, formatDate, formatRelative, localTime } from "@/lib/utils";
 import { authService, sessionService, settingsService } from "@/services";
 import { useAsync } from "@/hooks/use-async";
 import { useLocalStorageState } from "@/hooks/use-misc";
+import { useMinuteClock } from "@/hooks/use-clock";
 import { useAuth } from "@/providers/auth-provider";
 import { useTheme, accentVars, type ThemeMode } from "@/providers/theme-provider";
 import { useToast } from "@/components/ui/toast";
 import { Card, CardHeader, PageHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Switch, Textarea } from "@/components/ui/form";
-import { SelectMenu } from "@/components/ui/select-menu";
+import { SelectMenu, type SelectOption } from "@/components/ui/select-menu";
+import { IconText } from "@/components/ui/icon";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { ConfirmDialog } from "@/components/ui/modal";
@@ -148,7 +150,7 @@ function AccountSection() {
             <Button type="submit" loading={busy} disabled={!dirty || readOnly} leftIcon={<Check className="h-4 w-4" />}>Save changes</Button>
           </div>
         </div>
-        {realUser && realUser.id !== user.id && <p className="mt-3 text-xs text-subtle">Profile edits apply to your own account ({realUser.displayName}) — impersonation is read-only.</p>}
+        {realUser && realUser.id !== user.id && <p className="mt-3 text-xs text-subtle">Profile edits apply to your own account ({realUser.displayName}); impersonation is read-only.</p>}
       </Card>
     </form>
   );
@@ -171,7 +173,7 @@ function AppearanceSection() {
   return (
     <>
       <Card>
-        <CardHeader title="Theme mode" description="Dark, light or follow the system — both themes are fully designed." />
+        <CardHeader title="Theme mode" description="Dark, light or follow the system. Both themes are fully designed." />
         <div className="grid gap-3 sm:grid-cols-3">
           {modes.map((m) => (
             <button key={m.id} type="button" onClick={() => { setTheme(m.id); toast.success(`${m.label} theme enabled`); }} aria-pressed={theme === m.id} className={cn("rounded-2xl border p-4 text-left transition hover:-translate-y-0.5", theme === m.id ? "border-accent/60 bg-accent/8 ring-1 ring-accent/30" : "border-border hover:border-border-strong hover:bg-surface-2")}>
@@ -196,7 +198,7 @@ function AppearanceSection() {
           ))}
         </div>
         <div className="mt-4 flex flex-col gap-3 border-t border-border pt-4 sm:flex-row sm:items-end">
-          <Field label="Custom palette tint" htmlFor="st-tint" hint="Any hex — applies instantly." className="flex-1">
+          <Field label="Custom palette tint" htmlFor="st-tint" hint="Any hex. Applies instantly." className="flex-1">
             <div className="flex gap-2">
               <input id="st-tint" type="color" value={isHex(tint) ? tint : "#7c3aed"} onChange={(e) => setTint(e.target.value)} className="h-10 w-12 shrink-0 cursor-pointer rounded-xl border border-border bg-surface-2 p-1" aria-label="Custom tint colour picker" />
               <Input value={tint} onChange={(e) => setTint(e.target.value)} placeholder="#7c3aed" />
@@ -234,7 +236,7 @@ function AppearanceSection() {
           <Button disabled={!isHex(hex)} onClick={() => { setAccent("custom", hex); toast.success("Custom accent applied"); }}>Apply accent</Button>
         </div>
         {accentId === "custom" && accentCustom && (
-          <p className="mt-3 text-xs text-muted">Active custom accent: <span className="font-mono text-fg">{accentCustom}</span> — {Object.entries(accentVars(customAccent(accentCustom), resolvedTheme === "dark")).map(([k, v]) => `${k} ${v}`).join(" · ")}</p>
+          <p className="mt-3 text-xs text-muted">Active custom accent: <span className="font-mono text-fg">{accentCustom}</span> · {Object.entries(accentVars(customAccent(accentCustom), resolvedTheme === "dark")).map(([k, v]) => `${k} ${v}`).join(" · ")}</p>
         )}
       </Card>
 
@@ -247,8 +249,8 @@ function AppearanceSection() {
           <Field label="Density">
             <SelectMenu ariaLabel="Interface density" value={appearance.density} onChange={(v) => setAppearance({ density: v })} options={[{ value: "comfortable", label: "Comfortable", description: "Default spacing" }, { value: "compact", label: "Compact", description: "Tighter spacing, more on screen" }]} />
           </Field>
-          <Field label="Time format">
-            <SelectMenu ariaLabel="Time format" value={appearance.timeFormat} onChange={(v) => setAppearance({ timeFormat: v })} options={[{ value: "12h", label: "12-hour", description: "3:45 PM" }, { value: "24h", label: "24-hour", description: "15:45" }]} />
+          <Field label="Time format" hint="Examples show your device's actual local time and update every minute.">
+            <TimeFormatSelect value={appearance.timeFormat} onChange={(v) => setAppearance({ timeFormat: v })} />
           </Field>
           <Field label="Week starts on" hint="Used by the calendar and birthday views.">
             <SelectMenu ariaLabel="Week start" value={appearance.weekStartsOn} onChange={(v) => setAppearance({ weekStartsOn: v })} options={[{ value: "sunday", label: "Sunday" }, { value: "monday", label: "Monday" }]} />
@@ -496,7 +498,7 @@ function SecuritySection() {
     setBusy(true);
     try {
       await authService.changePassword(user.id, current, next);
-      toast.success("Password updated", IS_DEMO ? "Demo mode — the shared demo password stays unchanged." : undefined);
+      toast.success("Password updated", IS_DEMO ? "Demo mode: the shared demo password stays unchanged." : undefined);
       setCurrent(""); setNext(""); setConfirm("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to change password.");
@@ -552,7 +554,7 @@ function SecuritySection() {
       </Card>
 
       <Card>
-        <CardHeader title="Active sessions" description="Every device currently holding a valid access token. Revoking one signs that device out immediately — it disappears from this list and must authenticate again." icon={Laptop} action={<Button size="xs" variant="secondary" onClick={() => setConfirmOthers(true)}>Sign out everywhere else</Button>} />
+        <CardHeader title="Active sessions" description="Every device currently holding a valid access token. Revoking one signs that device out immediately; it disappears from this list and must authenticate again." icon={Laptop} action={<Button size="xs" variant="secondary" onClick={() => setConfirmOthers(true)}>Sign out everywhere else</Button>} />
         {loading || !data ? <SkeletonList rows={3} /> : data.sessions.length === 0 ? <EmptyState compact title="No other sessions" description="You're only signed in here." /> : (
           <ul className="divide-y divide-border">
             {data.sessions.map((s) => {
@@ -670,5 +672,25 @@ function DemoSection() {
       <ConfirmDialog open={confirmReset} onClose={() => setConfirmReset(false)} tone="danger" confirmLabel="Reset data" title="Reset all demo data?" description="Requests, suggestions, evaluations, audit entries and other demo changes will be reverted." onConfirm={async () => { const { resetDemoData } = await import("@/services"); resetDemoData(); setConfirmReset(false); toast.success("Demo data reset"); setTimeout(() => window.location.reload(), 400); }} />
     </>
   );
+}
+
+/**
+ * Time-format picker whose options demonstrate each format using the viewer's
+ * REAL local clock (browser locale and timezone), ticking every minute so the
+ * examples never go stale. The saved preference itself is unchanged.
+ */
+function TimeFormatSelect({ value, onChange }: { value: "12h" | "24h"; onChange(v: "12h" | "24h"): void }) {
+  const now = useMinuteClock();
+  const option = (kind: "12h" | "24h"): SelectOption<"12h" | "24h"> => ({
+    value: kind,
+    label: kind === "12h" ? "12-hour" : "24-hour",
+    description: `Right now it's ${formatClock(now, kind)} on your device`,
+    preview: (
+      <IconText iconNode={<Clock className="h-4 w-4 text-accent" aria-hidden />} iconClassName="h-4 w-4 shrink-0 text-accent" className="gap-1 text-sm text-fg">
+        <span className="truncate tabular-nums">{formatClock(now, kind)}</span>
+      </IconText>
+    ),
+  });
+  return <SelectMenu ariaLabel="Time format" value={value} onChange={onChange} options={[option("12h"), option("24h")]} />;
 }
 

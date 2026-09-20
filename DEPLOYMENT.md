@@ -1,10 +1,11 @@
-# Deployment and build setup — Phase 1 + Phase 2
+# Deployment and build setup — Phases 1–3
 
 This document covers deterministic builds and Vercel configuration. Phase 1
 established deterministic builds; Phase 2 added the authentication/security
-foundations (see the Phase 2 section below). It does **not** claim that the staff
-portal is ready for real staff data: production business-data persistence remains a
-later phase.
+foundations; Phase 3 refined the persistent dashboard shell, applied approved
+UI fixes, and updated the sample staff roster (see the Phase 3 section below).
+It does **not** claim that the staff portal is ready for real staff data:
+production business-data persistence remains a later phase.
 
 ## Supported toolchain
 
@@ -367,6 +368,84 @@ real audit log.
 - Full database-backed flows (real sign-in, renewal, revocation, administration)
   require the Vercel preview with the configured PostgreSQL — this sandbox has no
   database, matching the Phase 1 validation limitation.
+
+## Phase 3 — persistent-shell refinements, approved UI fixes, sample roster
+
+Phase 3 kept Next.js App Router and the persistent `(portal)` layout exactly as
+Phase 2 left them (no client-only SPA conversion, no catch-all routing, and the
+server-authoritative auth flow is untouched) while making the shell behave like a
+polished app frame.
+
+### Shell architecture
+
+- The portal now runs in a fixed-height app frame: the window never scrolls on
+  dashboard routes. Only `<main id="main">` scrolls, so the top bar always spans
+  the full viewport width (the page scrollbar can no longer notch its top-right
+  corner) and the shell stays stable between navigations. Scrolling falls back to
+  the window on public pages; `src/lib/scroll.ts` resolves the active scroller
+  for shared controls (`RouteTransition`, back-to-top, background parallax, modal
+  scroll locking).
+- Added `src/app/(portal)/loading.tsx`: segment-level skeleton rendered inside
+  the persistent layout while the next page streams in.
+- Scrollbar preference ("Hidden / Default / Accent") now also styles the root
+  page scrollbar: the selectors include the `html` element and the portal scroll
+  container, not only nested areas. "Hidden" hides the track/thumb only —
+  scrolling itself is never disabled.
+- The impersonation banner still pins below the header (sticky within the main
+  scroller).
+
+### Approved UI fixes
+
+- Login backdrop: the slow Ken-Burns drift on the custom background image was
+  removed. Image modes (default/custom/rotating), scrim, blur, aurora overlay and
+  responsive behavior are unchanged; the image is now fully static.
+- Em dashes were swept from static dashboard copy (headings, descriptions,
+  helper text, empty states, modal titles, toasts, aria-labels) except
+  placeholder glyphs (`?? "—"`), code comments, and sample content bodies.
+- A shared `IconText` primitive keeps a leading icon beside its label as one
+  wrapping unit (icons can no longer stack above their text) and is used at the
+  known trouble spots (dashboard "Your Standing", upcoming list, profile →
+  Training, training module crumbs, suggestion status menu).
+- Teams page: the team picture now always paints above the banner (positioned
+  overlap row), ring border and hover behavior unchanged; the same defensive fix
+  was applied to the staff profile header.
+- Settings → Appearance → Time format: the 12-hour/24-hour options show the
+  viewer's actual local time, ticking every minute (browser locale/timezone);
+  the saved preference logic is unchanged.
+- Resources page: the duplicate category chip row beside the search input was
+  removed; category cards remain the single category filter, and the duplicate
+  search/category state is gone.
+- Staff Management: the rank filter is now a select matching the Presence/Sort
+  selects, and the previously dead Sort select is wired to a real sort.
+
+### Sample staff roster
+
+The sample roster is now the real Pride Haven staff team, by username only —
+Carlos (Owner); Amai, Hydra, Sab (Admin); Mora, Aidyn, Bip, Miko (Senior Mod);
+Yuko, Rye, Milk (Moderator); Bob, Egg (Junior Mod) — replacing the fictional
+sample people across `src/data/*`, the mock store, evaluations/training/feed/
+community seeds, and `scripts/seed.mjs`. Personal details that are not known
+(bios, pronouns, birthdays, timezones, socials, relationships) are left empty
+rather than invented; profile/notification/audit/calendar content that
+referenced removed sample members was re-pointed at surviving members or
+removed. PH-0014 (`lena`, disabled) and PH-0020 (`riley`, terminated) remain as
+auth-flow fixtures for the blocked-access screens, and PH-0019 (Egg) keeps the
+first-login temporary-password gate. `seedVersion` was bumped 6 → 7 so cached
+demo data is reseeded.
+
+### Phase 3 verification
+
+- `npm ci`, `npm run typecheck`, full node test suite (30 tests, including the
+  Phase 2 auth-security tests), `npm run build` all pass.
+- `npm run lint` reports 55 errors / 17 warnings — identical to the Phase 1/2
+  baseline; no new findings were introduced.
+- `npm audit` still reports the same 4 moderate dev-only entries
+  (drizzle-kit → esbuild-kit → esbuild chain, Node ≥18 dev servers only);
+  `npm audit --omit=dev` reports 0.
+- Runtime smoke test against `next start`: `/` redirects to `/dashboard`;
+  `/login`, `/dashboard`, deep links (with query strings), dynamic routes render
+  200; unknown routes 404.
+- No new dependencies; no environment-variable, schema, or middleware changes.
 
 ## Original failed deployment: still unverified
 

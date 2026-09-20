@@ -134,7 +134,7 @@ export const APP_CONFIG: AppConfig = {
     impersonation: true,
   },
 
-  mock: { minDelayMs: 200, maxDelayMs: 560, seedVersion: 6 },
+  mock: { minDelayMs: 200, maxDelayMs: 560, seedVersion: 7 },
 
   storage: {
     session: "ph.session",

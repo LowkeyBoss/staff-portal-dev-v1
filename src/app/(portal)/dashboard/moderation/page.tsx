@@ -78,7 +78,7 @@ function ModerationGuide() {
           <div className="mt-8 grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px]">
             <Card padding="none" className="overflow-hidden">
               <div className="p-5 pb-3 sm:p-6 sm:pb-3">
-                <CardHeader title="Punishment guidelines" description="Standard responses by offense. Severe cases may skip rungs — document why." className="mb-0" />
+                <CardHeader title="Punishment guidelines" description="Standard responses by offense. Severe cases may skip rungs, so document why." className="mb-0" />
               </div>
               <TableShell className="rounded-none border-x-0 border-b-0 shadow-none">
                 <THead>

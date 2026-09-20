@@ -71,7 +71,7 @@ function Teams() {
 
       {!myTeam && !viewing ? (
         <>
-          <EmptyState icon={Network} title="You haven't been assigned to a team yet" description="Teams are created and staffed by the Owner. You can still browse every active team below — your training unlocks once a mentor assigns it." className="mb-6" />
+          <EmptyState icon={Network} title="You haven't been assigned to a team yet" description="Teams are created and staffed by the Owner. You can still browse every active team below; your training unlocks once a mentor assigns it." className="mb-6" />
           <TeamDirectory teams={data.teams} myTeamId={null} onOpen={(id) => { setViewing(id); setTab("overview"); }} />
         </>
       ) : !active ? (
@@ -126,7 +126,10 @@ function TeamBanner({ team, isMine, memberCount }: { team: Team; isMine: boolean
         <div className="absolute inset-0 bg-gradient-to-t from-surface via-surface/35 to-transparent" aria-hidden />
       </div>
       <div className="px-5 pb-5 sm:px-7 sm:pb-6">
-        <div className="-mt-10 flex flex-wrap items-end justify-between gap-4 sm:-mt-12">
+        {/* `relative` lifts this overlap row above the banner: the banner image
+           is absolutely positioned, so without positioning here it would paint
+           on top of the team picture that intentionally overlaps it. */}
+        <div className="relative -mt-10 flex flex-wrap items-end justify-between gap-4 sm:-mt-12">
           <div className="flex items-end gap-4">
             <span className="grid h-20 w-20 shrink-0 place-items-center overflow-hidden rounded-3xl text-2xl font-bold text-white ring-[3px] ring-bg" style={{ background: team.color }}>
               {team.avatar ? <img src={team.avatar} alt="" className="h-full w-full object-cover" /> : team.name.slice(0, 1)}
@@ -225,7 +228,7 @@ function TeamOverview({ team, isMentorHere, onUpdated }: { team: Team; isMentorH
             <div>
               <p className="text-sm font-semibold text-fg">{focus.label}</p>
               <p className="mt-0.5 text-sm leading-6 text-muted">{focus.description}</p>
-              {team.focus !== "training" && <p className="mt-2 text-xs text-subtle">Every team also trains and evaluates its own members — this is the team's additional specialism.</p>}
+              {team.focus !== "training" && <p className="mt-2 text-xs text-subtle">Every team also trains and evaluates its own members; this is the team's additional specialism.</p>}
             </div>
           </div>
         </Card>
@@ -297,7 +300,7 @@ function MyTraining({ tracks, progress, team }: { tracks: TrainingTrack[]; progr
 
       {assigned.length > 0 && (
         <Card className="border-accent/30 bg-accent/5">
-          <CardHeader title="Assigned by your mentor" description="These have a due date — complete them first." icon={ClipboardList} />
+          <CardHeader title="Assigned by your mentor" description="These have a due date, so complete them first." icon={ClipboardList} />
           <ul className="space-y-2">
             {assigned.map((p) => {
               const mod = allModules.find((m) => m.id === p.moduleId);

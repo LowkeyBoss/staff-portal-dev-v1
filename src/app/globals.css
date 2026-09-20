@@ -170,21 +170,25 @@
   input[type="date"]::-webkit-calendar-picker-indicator { opacity: 0.6; cursor: pointer; }
   .dark input[type="date"]::-webkit-calendar-picker-indicator { filter: invert(1); }
 
-  /* Scrollbars live in @layer base so utilities can override them. */
-  * { scrollbar-width: thin; scrollbar-color: color-mix(in oklab, var(--text) 18%, transparent) transparent; }
-  *::-webkit-scrollbar { width: 9px; height: 9px; }
-  *::-webkit-scrollbar-thumb { background: color-mix(in oklab, var(--text) 18%, transparent); border-radius: 999px; border: 2px solid transparent; background-clip: content-box; }
-  *::-webkit-scrollbar-thumb:hover { background: color-mix(in oklab, var(--text) 30%, transparent); background-clip: content-box; }
-  *::-webkit-scrollbar-track { background: transparent; }
+  /* Scrollbars live in @layer base so utilities can override them.
+     The `html` element itself is included in every rule: the far-right page
+     scrollbar belongs to the root element (or to the portal's own scroll
+     container), so it must follow the same setting as nested scroll areas. */
+  *, html { scrollbar-width: thin; scrollbar-color: color-mix(in oklab, var(--text) 18%, transparent) transparent; }
+  *::-webkit-scrollbar, html::-webkit-scrollbar { width: 9px; height: 9px; }
+  *::-webkit-scrollbar-thumb, html::-webkit-scrollbar-thumb { background: color-mix(in oklab, var(--text) 18%, transparent); border-radius: 999px; border: 2px solid transparent; background-clip: content-box; }
+  *::-webkit-scrollbar-thumb:hover, html::-webkit-scrollbar-thumb:hover { background: color-mix(in oklab, var(--text) 30%, transparent); background-clip: content-box; }
+  *::-webkit-scrollbar-track, html::-webkit-scrollbar-track { background: transparent; }
 
   /* Accent-coloured scrollbars */
-  html[data-scrollbars="accent"] * { scrollbar-color: color-mix(in oklab, var(--accent) 55%, transparent) transparent; }
-  html[data-scrollbars="accent"] *::-webkit-scrollbar-thumb { background: color-mix(in oklab, var(--accent) 45%, transparent); background-clip: content-box; }
-  html[data-scrollbars="accent"] *::-webkit-scrollbar-thumb:hover { background: color-mix(in oklab, var(--accent) 70%, transparent); background-clip: content-box; }
+  html[data-scrollbars="accent"], html[data-scrollbars="accent"] * { scrollbar-color: color-mix(in oklab, var(--accent) 55%, transparent) transparent; }
+  html[data-scrollbars="accent"]::-webkit-scrollbar-thumb, html[data-scrollbars="accent"] *::-webkit-scrollbar-thumb { background: color-mix(in oklab, var(--accent) 45%, transparent); background-clip: content-box; }
+  html[data-scrollbars="accent"]::-webkit-scrollbar-thumb:hover, html[data-scrollbars="accent"] *::-webkit-scrollbar-thumb:hover { background: color-mix(in oklab, var(--accent) 70%, transparent); background-clip: content-box; }
 
-  /* Hidden scrollbars everywhere */
-  html[data-scrollbars="hidden"] * { scrollbar-width: none; -ms-overflow-style: none; }
-  html[data-scrollbars="hidden"] *::-webkit-scrollbar { width: 0; height: 0; display: none; }
+  /* Hidden scrollbars everywhere. Hiding a scrollbar never disables scrolling:
+     overflow behaviour is untouched, only the visual track/thumb disappears. */
+  html[data-scrollbars="hidden"], html[data-scrollbars="hidden"] * { scrollbar-width: none; -ms-overflow-style: none; }
+  html[data-scrollbars="hidden"]::-webkit-scrollbar, html[data-scrollbars="hidden"] *::-webkit-scrollbar { width: 0; height: 0; display: none; }
 
   /* Compact density */
   html[data-density="compact"] { font-size: 14.5px; }
