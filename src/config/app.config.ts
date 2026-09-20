@@ -145,6 +145,7 @@ export const APP_CONFIG: AppConfig = {
     palette: "ph.palette",
     paletteCustom: "ph.palette-custom",
     appearance: "ph.appearance",
+    language: "ph.language",
     mockStore: "ph.mock-store",
     sidebar: "ph.sidebar-collapsed",
     prefs: "ph.preferences",

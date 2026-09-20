@@ -25,6 +25,7 @@ export const apiSettingsService: SettingsService = {
     try {
       const row = await governanceRequest<StoredSettings>("/settings");
       return {
+        language: row.language,
         appearance: { ...DEFAULT_APPEARANCE, ...(row.appearance && typeof row.appearance === "object" ? row.appearance : {}) },
         notifications: { ...EMPTY_NOTIFICATIONS, ...(row.notifications ?? {}) },
         theme: (row.theme as UserSettings["theme"]) ?? "dark",
@@ -46,6 +47,9 @@ export const apiSettingsService: SettingsService = {
   },
   async saveNotifications(notifications: UserPreferences["notifications"]) {
     await governanceRequest("/settings", { method: "PUT", body: JSON.stringify({ notifications }) });
+  },
+  async saveLanguage(language: string) {
+    await governanceRequest("/settings", { method: "PUT", body: JSON.stringify({ language }) });
   },
   async reset() {
     await governanceRequest("/settings", { method: "PUT", body: JSON.stringify({ appearance: DEFAULT_APPEARANCE, theme: null, accentId: null, accentCustom: null, paletteId: null, paletteCustom: null }) });

@@ -574,6 +574,8 @@ export const DEFAULT_APPEARANCE: AppearanceSettings = {
 
 /** Everything persisted per-account (mirrored to the backend so it follows the user). */
 export interface UserSettings {
+  /** Interface language (lib/i18n codes); English is the default. */
+  language: string;
   appearance: AppearanceSettings;
   notifications: UserPreferences["notifications"];
   theme: "dark" | "light" | "system";

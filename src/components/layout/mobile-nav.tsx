@@ -5,11 +5,13 @@ import { usePathname } from "next/navigation";
 import { MOBILE_NAV } from "@/config/navigation";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/providers/auth-provider";
+import { useT } from "@/providers/theme-provider";
 import { isActivePath } from "./sidebar";
 
 export function MobileNav() {
   const pathname = usePathname();
   const { can } = useAuth();
+  const t = useT();
   const items = MOBILE_NAV.filter((i) => can(i.permission));
   return (
     <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-border glass safe-bottom lg:hidden" aria-label="Quick navigation">
@@ -24,7 +26,7 @@ export function MobileNav() {
                 <span className={cn("grid h-8 w-12 place-items-center rounded-xl transition-colors", active && "bg-accent/12")}>
                   <Icon className="h-5 w-5" />
                 </span>
-                {item.label}
+                {t(item.i18n ?? item.label)}
               </Link>
             </li>
           );

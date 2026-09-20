@@ -6,6 +6,7 @@ import { ACCENTS, customAccent, findAccent, type AccentDef } from "@/config/acce
 import { CUSTOM_PALETTE_ID, findPalette } from "@/config/themes";
 import { DEFAULT_EFFECTS, findBackground } from "@/config/backgrounds";
 import { DEFAULT_APPEARANCE, type AppearanceSettings } from "@/lib/types";
+import { translate } from "@/lib/i18n";
 import { darken, isHex, lighten, readableAccent, shiftHue } from "@/lib/color";
 import { setTimeFormatPreference } from "@/lib/utils";
 import { settingsService } from "@/services";
@@ -30,6 +31,9 @@ export interface ThemeContextValue {
   setAppearance(patch: Partial<AppearanceSettings>): void;
   reduceMotion: boolean;
   setReduceMotion(v: boolean): void;
+
+  language: string;
+  setLanguage(code: string): void;
 }
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
@@ -77,6 +81,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const [paletteId, setPaletteId] = useState<string>(() => read<string>(APP_CONFIG.storage.palette, "midnight"));
   const [paletteCustom, setPaletteCustom] = useState<string | null>(() => read<string | null>(APP_CONFIG.storage.paletteCustom, null));
   const [appearance, setAppearanceState] = useState<AppearanceSettings>(() => ({ ...DEFAULT_APPEARANCE, ...read<Partial<AppearanceSettings>>(APP_CONFIG.storage.appearance, {}) }));
+  const [language, setLanguageState] = useState<string>(() => read<string>(APP_CONFIG.storage.language, "en"));
 
   const accent = useMemo<AccentDef>(() => {
     if (accentId === "custom" && accentCustom && isHex(accentCustom)) {
@@ -87,7 +92,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   /* ---- hydrate persisted settings from the backend (follows the user across devices) ---- */
   useEffect(() => {
-    if (IS_PRODUCTION) return; // Account preference persistence belongs to the next approved slice.
     let alive = true;
     void settingsService.load().then((remote) => {
       if (!alive || !remote) return;
@@ -97,6 +101,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       setAccentCustom(remote.accentCustom ?? null);
       if (remote.paletteId) setPaletteId(remote.paletteId);
       setPaletteCustom(remote.paletteCustom ?? null);
+      if (remote.language) setLanguageState(remote.language);
     });
     return () => {
       alive = false;
@@ -147,44 +152,64 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     root.setAttribute("data-scrollbars", appearance.scrollbars);
     root.setAttribute("data-density", appearance.density);
     root.setAttribute("data-reduce-motion", String(appearance.reduceMotion));
+    root.setAttribute("data-effects", appearance.effects ?? "enabled");
+    root.setAttribute("data-sidebar", appearance.sidebarOrientation ?? "left");
     root.setAttribute("data-url-bar", String(appearance.urlBar));
+    root.setAttribute("lang", language === "tl" ? "tl" : language);
     setTimeFormatPreference(appearance.timeFormat);
-  }, [appearance]);
+  }, [appearance, language]);
 
   const setTheme = useCallback((mode: ThemeMode) => {
     write(APP_CONFIG.storage.theme, mode);
     setThemeState(mode);
-    if (!IS_PRODUCTION) void settingsService.saveTheme({ theme: mode });
+    void settingsService.saveTheme({ theme: mode }).catch(() => undefined);
   }, []);
   const setAccent = useCallback((id: string, customHex: string | null = null) => {
     setAccentId(id);
     setAccentCustom(customHex);
     write(APP_CONFIG.storage.accentId, id);
     write(APP_CONFIG.storage.accentCustom, customHex);
-    if (!IS_PRODUCTION) void settingsService.saveTheme({ accentId: id, accentCustom: customHex });
+    void settingsService.saveTheme({ accentId: id, accentCustom: customHex }).catch(() => undefined);
   }, []);
   const setPalette = useCallback((id: string, customTint: string | null = null) => {
     setPaletteId(id);
     setPaletteCustom(customTint);
     write(APP_CONFIG.storage.palette, id);
     write(APP_CONFIG.storage.paletteCustom, customTint);
-    if (!IS_PRODUCTION) void settingsService.saveTheme({ paletteId: id, paletteCustom: customTint });
+    void settingsService.saveTheme({ paletteId: id, paletteCustom: customTint }).catch(() => undefined);
   }, []);
   const setAppearance = useCallback((patch: Partial<AppearanceSettings>) => {
     setAppearanceState((prev) => {
       const next = { ...prev, ...patch, backToTop: { ...prev.backToTop, ...(patch.backToTop ?? {}) } };
       write(APP_CONFIG.storage.appearance, next);
-      if (!IS_PRODUCTION) void settingsService.saveAppearance(next);
+      void settingsService.saveAppearance(next).catch(() => undefined);
       return next;
     });
   }, []);
   const setReduceMotion = useCallback((v: boolean) => setAppearance({ reduceMotion: v }), [setAppearance]);
+  const setLanguage = useCallback((code: string) => {
+    write(APP_CONFIG.storage.language, code);
+    setLanguageState(code);
+    void settingsService.saveLanguage(code).catch(() => undefined);
+  }, []);
 
   const value = useMemo<ThemeContextValue>(
-    () => ({ theme, resolvedTheme, setTheme, accentId, accentCustom, accent, setAccent, paletteId, paletteCustom, setPalette, appearance, setAppearance, reduceMotion: appearance.reduceMotion, setReduceMotion }),
-    [theme, resolvedTheme, setTheme, accentId, accentCustom, accent, setAccent, paletteId, paletteCustom, setPalette, appearance, setAppearance, setReduceMotion],
+    () => ({ theme, resolvedTheme, setTheme, accentId, accentCustom, accent, setAccent, paletteId, paletteCustom, setPalette, appearance, setAppearance, reduceMotion: appearance.reduceMotion, setReduceMotion, language, setLanguage }),
+    [theme, resolvedTheme, setTheme, accentId, accentCustom, accent, setAccent, paletteId, paletteCustom, setPalette, appearance, setAppearance, setReduceMotion, language, setLanguage],
   );
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
+}
+
+/** Current interface language, safe outside the provider (falls back to "en"). */
+export function useLanguage(): { language: string; setLanguage(code: string): void } {
+  const ctx = useTheme();
+  return { language: ctx.language ?? "en", setLanguage: ctx.setLanguage };
+}
+
+/** Translate an interface string in the current language (English fallback). */
+export function useT(): (key: string) => string {
+  const { language } = useTheme();
+  return useCallback((key: string) => translate(key, language), [language]);
 }
 
 /** Avatar shape preference, safe to call outside the provider (falls back to circle). */

@@ -36,12 +36,14 @@ const REASON_BY_CODE: Partial<Record<LoginErrorCode, string>> = {
   account_terminated: "account_terminated",
 };
 
-function loginRedirect(code: LoginErrorCode | undefined, nextPath: string): string {
-  const next = safeReturnPath(nextPath);
+function loginRedirect(code: LoginErrorCode | undefined, _nextPath: string): string {
+  // Sign-in lives at "/". Only the failure reason rides along; the deep link is
+  // intentionally not preserved (no open-redirect surface in normal sign-in).
   const reason = code ? REASON_BY_CODE[code] : undefined;
-  const params = new URLSearchParams({ next });
+  const params = new URLSearchParams();
   if (reason) params.set("reason", reason);
-  return `/login?${params.toString()}`;
+  const query = params.toString();
+  return `/${query ? `?${query}` : ""}`;
 }
 
 /**

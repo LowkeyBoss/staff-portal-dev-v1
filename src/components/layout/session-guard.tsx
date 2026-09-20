@@ -29,7 +29,7 @@ export function SessionGuard() {
     if (secondsRemaining === 0) {
       setOpen(false);
       toast.warning("Session expired", "For your security you've been signed out.");
-      router.replace("/login?reason=expired");
+      router.replace("/?reason=expired");
     }
   }, [secondsRemaining, warnAt, sessionExpiresAt, router, toast]);
 
@@ -53,7 +53,7 @@ export function SessionGuard() {
       description="For security, access tokens are short-lived. Extend to keep working, or sign out and back in later."
       footer={
         <>
-          <Button variant="ghost" leftIcon={<LogOut className="h-4 w-4" />} onClick={() => void logout().then(() => router.replace("/login"))}>Sign out</Button>
+          <Button variant="ghost" leftIcon={<LogOut className="h-4 w-4" />} onClick={() => void logout().then(() => router.replace("/"))}>Sign out</Button>
           <Button loading={busy} onClick={() => void extend()}>Stay signed in</Button>
         </>
       }

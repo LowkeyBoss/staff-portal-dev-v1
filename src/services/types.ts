@@ -295,6 +295,8 @@ export interface SettingsService {
   saveAppearance(appearance: AppearanceSettings): Promise<void>;
   saveTheme(patch: Partial<Pick<UserSettings, "theme" | "accentId" | "accentCustom" | "paletteId" | "paletteCustom">>): Promise<void>;
   saveNotifications(notifications: UserPreferences["notifications"]): Promise<void>;
+  /** Persists the interface language (dictionary codes from lib/i18n). */
+  saveLanguage(language: string): Promise<void>;
   reset(): Promise<void>;
   listLinks(staffId: string): Promise<ProfileLink[]>;
   addLink(staffId: string, input: { staffId?: string | null; displayName: string; avatar?: string | null; relationship: ProfileLink["relationship"]; since?: string | null; note?: string | null }, actorId: string): Promise<ProfileLink[]>;
