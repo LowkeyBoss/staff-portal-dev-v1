@@ -81,7 +81,9 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const [paletteId, setPaletteId] = useState<string>(() => read<string>(APP_CONFIG.storage.palette, "midnight"));
   const [paletteCustom, setPaletteCustom] = useState<string | null>(() => read<string | null>(APP_CONFIG.storage.paletteCustom, null));
   const [appearance, setAppearanceState] = useState<AppearanceSettings>(() => ({ ...DEFAULT_APPEARANCE, ...read<Partial<AppearanceSettings>>(APP_CONFIG.storage.appearance, {}) }));
-  const [language, setLanguageState] = useState<string>(() => read<string>(APP_CONFIG.storage.language, "en"));
+  // Language always starts as English so server rendered markup and the first
+  // client render match exactly; the saved preference applies right after mount.
+  const [language, setLanguageState] = useState<string>("en");
 
   const accent = useMemo<AccentDef>(() => {
     if (accentId === "custom" && accentCustom && isHex(accentCustom)) {
@@ -92,6 +94,9 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   /* ---- hydrate persisted settings from the backend (follows the user across devices) ---- */
   useEffect(() => {
+    // Local preference first (instant), then the account value when it differs.
+    const stored = read<string>(APP_CONFIG.storage.language, "en");
+    if (stored !== "en") setLanguageState(stored);
     let alive = true;
     void settingsService.load().then((remote) => {
       if (!alive || !remote) return;
