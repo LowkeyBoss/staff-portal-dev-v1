@@ -4,12 +4,12 @@ import { useEffect, useMemo, useState } from "react";
 import { Check, KeyRound, RotateCcw, ShieldCheck, Trash2, Undo2, Wrench, X } from "lucide-react";
 import type { OverrideEffect, OverrideScope, PermissionOverride } from "@/lib/types";
 import { APP_CONFIG, IS_PRODUCTION } from "@/config/app.config";
-import { ROLE_META, ROLE_ORDER, effectivePermissions } from "@/lib/permissions";
+import { ROLE_META, ROLE_ORDER, PERMISSION_KEYS, OWNER_ONLY, evaluatePermission } from "@/lib/permissions";
 import { PERMISSION_CATALOG } from "@/config/permissions.catalog";
 import { cn, formatDate, formatRelative } from "@/lib/utils";
 import { permissionsService, sessionService, staffService } from "@/services";
 import { useAsync } from "@/hooks/use-async";
-import { useStaffDirectory } from "@/hooks/use-staff";
+import { loadPermissionTargets } from "@/services/api/permissions";
 import { useAuth, useCurrentUser } from "@/providers/auth-provider";
 import { useToast } from "@/components/ui/toast";
 import { Card, CardHeader, PageHeader } from "@/components/ui/card";
@@ -40,7 +40,8 @@ function Tools() {
   const me = useCurrentUser();
   const { reloadOverrides } = useAuth();
   const toast = useToast();
-  const { staff } = useStaffDirectory();
+  const { data: targetAccounts, error: targetError } = useAsync(() => IS_PRODUCTION ? loadPermissionTargets() : staffService.list(), [], { key: "permissions:targets" });
+  const staff = useMemo(() => targetAccounts ?? [], [targetAccounts]);
 
   const [scope, setScope] = useState<Scope>("rank");
   const [target, setTarget] = useState<string>(ROLE_ORDER[0]!);
@@ -60,10 +61,8 @@ function Tools() {
   const targetRole = scope === "rank" ? (target as (typeof ROLE_ORDER)[number]) : staff.find((s) => s.id === target)?.role ?? "junior_mod";
 
   const stateFor = (permission: string): OverrideEffect | "default" => {
-    const userOverride = overrides.find((o) => o.scope === "user" && o.target === target && o.permission === permission);
-    if (userOverride) return userOverride.effect;
-    const rankOverride = overrides.find((o) => o.scope === "rank" && o.target === target && o.permission === permission);
-    if (rankOverride) return rankOverride.effect;
+    const matches = overrides.filter((o) => o.scope === scope && o.target === target && o.permission === permission);
+    if (matches.length) return matches.some((o) => o.effect !== "allow") ? "deny" : "allow";
     return "default";
   };
 
@@ -103,13 +102,14 @@ function Tools() {
 
   const effective = useMemo(() => {
     const preview = { role: targetRole, id: scope === "user" ? target : undefined };
-    return new Set(effectivePermissions(preview));
+    return new Set(PERMISSION_KEYS.filter((p) => evaluatePermission(preview, p, overrides)));
   }, [targetRole, scope, target, overrides]);
 
   return (
     <div>
+      {targetError && <p role="alert" className="mb-4 text-danger">Unable to load account targets. Reload before editing individual permissions.</p>}
       <Card>
-        <CardHeader title="Overrides" description="Override what a rank (or one specific person) can view and do. Overrides beat the rank defaults and apply instantly across the portal." icon={ShieldCheck} />
+        <CardHeader title="Overrides" description="Override what a rank (or one specific person) can view and do. Defaults → rank override → individual override. Owner authority is non-delegable. Server requests use current policy; active screens check every 15 seconds." icon={ShieldCheck} />
         <div className="grid gap-4 border-b border-border pb-5 lg:grid-cols-[200px_minmax(0,1fr)_minmax(0,1fr)]">
           <Field label="Scope" htmlFor="pm-scope">
             <SelectMenu<Scope> ariaLabel="Override scope" value={scope} onChange={setScope} options={[{ value: "rank", label: "By rank", description: "Applies to everyone with this rank" }, { value: "user", label: "By person", description: "Applies to one staff member" }]} />
@@ -155,7 +155,7 @@ function Tools() {
                           <code className="mt-1 block text-[10px] text-subtle">{p.id}</code>
                         </div>
                         <div className="flex shrink-0 items-center gap-1">
-                          <TriState value={state} onChange={(v) => void setOverride(p.id, v)} disabled={busy} label={p.label} />
+                          <TriState value={state} onChange={(v) => void setOverride(p.id, v)} disabled={busy || loading || targetRole === "owner" || OWNER_ONLY.includes(p.id)} label={p.label} />
                         </div>
                       </div>
                       <p className={cn("mt-2 text-[11px] font-semibold", allowed ? "text-emerald-500" : "text-subtle")}>{allowed ? "Currently allowed" : "Currently denied"}</p>
@@ -183,7 +183,7 @@ function Tools() {
                   <span className="text-sm font-medium text-fg">{o.scope === "rank" ? ROLE_META[o.target as keyof typeof ROLE_META]?.label ?? o.target : staff.find((s) => s.id === o.target)?.displayName ?? o.target}</span>
                   <span className="ml-auto flex items-center gap-2">
                     <span className="hidden text-[11px] text-subtle sm:inline">{formatRelative(o.updatedAt)}</span>
-                    <Button size="icon-sm" variant="ghost" aria-label="Remove override" onClick={async () => { setData(await permissionsService.removeOverride(o.id, me.id)); await reloadOverrides(); toast.success("Override removed"); }}><Trash2 className="h-3.5 w-3.5" /></Button>
+                    <Button size="icon-sm" variant="ghost" aria-label="Remove override" onClick={async () => { try { setData(await permissionsService.removeOverride(o.id, me.id)); await reloadOverrides(); toast.success("Override removed"); } catch (e) { toast.error("Unable to remove override", e instanceof Error ? e.message : undefined); reload(); } }}><Trash2 className="h-3.5 w-3.5" /></Button>
                   </span>
                   {o.note && <span className="w-full text-xs text-muted">{o.note}</span>}
                 </li>
@@ -194,17 +194,17 @@ function Tools() {
 
         <Card>
           <CardHeader title="Token rotation" description="Force a staff member to re-authenticate on every device by invalidating their issued tokens." icon={KeyRound} />
-          <p className="mb-4 text-sm leading-6 text-muted">Rotating increments the account's token version. Any access token carrying an older version is rejected immediately, so the member is signed out and must sign in again.</p>
+          <p className="mb-4 text-sm leading-6 text-muted">Permission changes do not require token rotation. Rotating increments the account's token version. Any access token carrying an older version is rejected immediately, so the member is signed out and must sign in again.</p>
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
             <Field label="Staff member" htmlFor="tr-staff" className="flex-1">
-              <SelectMenu ariaLabel="Staff member" value={rotateFor ?? ""} onChange={(v) => setRotateFor(v || null)} options={[{ value: "", label: "Select a staff member" }, ...staff.map((s) => ({ value: s.id, label: s.displayName, description: `Token v${s.account.tokenVersion} · ${ROLE_META[s.role].label}`, color: ROLE_META[s.role].hex }))]} />
+              <SelectMenu ariaLabel="Staff member" value={rotateFor ?? ""} onChange={(v) => setRotateFor(v || null)} options={[{ value: "", label: "Select a staff member" }, ...staff.map((s) => ({ value: s.id, label: s.displayName, description: ROLE_META[s.role].label, color: ROLE_META[s.role].hex }))]} />
             </Field>
             <Button variant="danger" disabled={!rotateFor} loading={busy} leftIcon={<RotateCcw className="h-4 w-4" />} onClick={() => void rotate()}>Rotate tokens</Button>
           </div>
           {rotateFor && (
             <div className="mt-4 flex items-center gap-3 rounded-xl border border-danger/30 bg-danger/8 p-3">
-              <Avatar name={staff.find((s) => s.id === rotateFor)?.displayName ?? "?"} src={staff.find((s) => s.id === rotateFor)?.avatar} size="sm" />
-              <p className="text-xs leading-5 text-muted">You are about to sign <span className="font-medium text-fg">{staff.find((s) => s.id === rotateFor)?.displayName}</span> out of every device. Current token version: <span className="font-mono text-fg">v{staff.find((s) => s.id === rotateFor)?.account.tokenVersion}</span>.</p>
+              <Avatar name={staff.find((s) => s.id === rotateFor)?.displayName ?? "?"} src={null} size="sm" />
+              <p className="text-xs leading-5 text-muted">You are about to sign <span className="font-medium text-fg">{staff.find((s) => s.id === rotateFor)?.displayName}</span> out of every device.</p>
             </div>
           )}
         </Card>
@@ -232,7 +232,7 @@ function Tools() {
         </Card>
       </div>
 
-      <ConfirmDialog open={confirmReset} onClose={() => setConfirmReset(false)} tone="danger" confirmLabel="Clear overrides" title={`Remove every override for ${targetLabel}?`} description="They will return to the default permission set for their rank." onConfirm={async () => { const remaining = overrides.filter((o) => o.target !== target); for (const o of overrides.filter((x) => x.target === target)) await permissionsService.removeOverride(o.id, me.id); setData(remaining); await reloadOverrides(); setConfirmReset(false); toast.success("Overrides cleared"); }} />
+      <ConfirmDialog open={confirmReset} onClose={() => setConfirmReset(false)} tone="danger" confirmLabel="Clear overrides" title={`Remove every override for ${targetLabel}?`} description="They will return to the default permission set for their rank." onConfirm={async () => { const remaining = overrides.filter((o) => o.target !== target || o.scope !== scope); for (const o of overrides.filter((x) => x.target === target && x.scope === scope)) await permissionsService.removeOverride(o.id, me.id); setData(remaining); await reloadOverrides(); setConfirmReset(false); toast.success("Overrides cleared"); }} />
     </div>
   );
 }

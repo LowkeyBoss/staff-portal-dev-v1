@@ -1,9 +1,8 @@
 import "server-only";
+import { authorizationFor, impersonatedUser } from "@/server/authorization";
 import type { LoginErrorCode } from "@/lib/types";
 import {
-  findAccountById,
   publicUser,
-  readImpersonationTarget,
   readTokenCookie,
   resolveOrRenewSession,
   type PublicUser,
@@ -37,12 +36,14 @@ const REASON_BY_CODE: Partial<Record<LoginErrorCode, string>> = {
   account_terminated: "account_terminated",
 };
 
-function loginRedirect(code: LoginErrorCode | undefined, nextPath: string): string {
-  const next = safeReturnPath(nextPath);
+function loginRedirect(code: LoginErrorCode | undefined, _nextPath: string): string {
+  // Sign-in lives at "/". Only the failure reason rides along; the deep link is
+  // intentionally not preserved (no open-redirect surface in normal sign-in).
   const reason = code ? REASON_BY_CODE[code] : undefined;
-  const params = new URLSearchParams({ next });
+  const params = new URLSearchParams();
   if (reason) params.set("reason", reason);
-  return `/login?${params.toString()}`;
+  const query = params.toString();
+  return `/${query ? `?${query}` : ""}`;
 }
 
 /**
@@ -62,12 +63,8 @@ export async function bootstrapProtectedSession(cookieHeader: string | null, cur
     ? resolved.renewed.tokenExpiresAt
     : new Date(resolved.claims.exp * 1000);
 
-  let impersonating: PublicUser | null = null;
-  const targetId = readImpersonationTarget(cookieHeader, account.id);
-  if (targetId) {
-    const target = await findAccountById(targetId);
-    if (target && target.status === "active") impersonating = publicUser(target);
-  }
+  const authorization = await authorizationFor(account, cookieHeader);
+  const impersonating = impersonatedUser(authorization);
 
   return {
     kind: "authenticated",

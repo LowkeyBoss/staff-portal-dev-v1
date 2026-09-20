@@ -48,8 +48,8 @@ export const mockStaffService: StaffService = {
       total: staff.length,
       active: staff.filter((s) => s.status === "active").length,
       onLeave: staff.filter((s) => s.status === "on_leave").length,
-      needsAttention: staff.filter((s) => ["needs_improvement", "probation", "unsatisfactory"].includes(s.standing)).length,
-      averageScore: round1(average(staff.map((s) => s.standingScore))),
+      needsAttention: staff.filter((s) => ["needs_improvement", "probation", "unsatisfactory"].includes(s.standing ?? "")).length,
+      averageScore: round1(average(staff.map((s) => s.standingScore ?? 0))),
       standingDistribution: STANDING_ORDER.map((standing) => ({ standing, count: staff.filter((s) => s.standing === standing).length })),
       roleDistribution: [...ROLE_ORDER].reverse().map((role) => ({ role, count: staff.filter((s) => s.role === role).length })),
       weeklyTeamActivity: weekly,
@@ -98,9 +98,9 @@ export const mockStaffService: StaffService = {
     s.updatedAt = nowIso();
     if (from !== standing) {
       pushHistory({ staffId, actorId, type: "standing_change", from, to: standing, note: note || "Standing updated by administration." });
-      pushActivity(staffId, "standing", `${s.displayName}'s standing changed from ${STANDING_META[from].label} to ${STANDING_META[standing].label}`, "/dashboard/history");
+      pushActivity(staffId, "standing", `${s.displayName}'s standing changed from ${STANDING_META[from!].label} to ${STANDING_META[standing!].label}`, "/dashboard/history");
     }
-    pushNotification(staffId, "evaluation", "Your standing was updated", `${staffName(actorId)} set your standing to ${STANDING_META[standing].label} (${s.standingScore}/10).`, "/dashboard/standing");
+    pushNotification(staffId, "evaluation", "Your standing was updated", `${staffName(actorId)} set your standing to ${STANDING_META[standing!].label}.`, "/dashboard/standing");
     commit();
     return clone(s);
   },

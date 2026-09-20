@@ -25,6 +25,7 @@ import { ProgressBar } from "@/components/ui/progress";
 import { EmptyState, ErrorState, SkeletonCard, SkeletonGrid } from "@/components/ui/feedback";
 import { MetaIcon } from "@/components/ui/icon";
 import { RoleBadge, StandingBadge, StatusBadge, ToneChip } from "@/components/domain/badges";
+import { StaffCard } from "@/components/domain/staff-card";
 import { RequirePermission } from "@/components/domain/require-permission";
 
 type Tab = "overview" | "training" | "roster" | "directory";
@@ -402,29 +403,24 @@ function TeamRoster({ team }: { team: Team }) {
   const { can } = useAuth();
   const me = useCurrentUser();
   const everyone = [...team.mentorIds, ...team.memberIds].map(get).filter(Boolean).sort((a, b) => compareStaff(a!, b!));
+  // Same card layout as the directory, with team context chips.
   return (
-    <Card padding="none" className="overflow-hidden">
-      <ul className="divide-y divide-border">
-        {everyone.map((m) => (
-          <li key={m!.id}>
-            <Link href={m!.id === me.id ? "/dashboard/profile" : `/dashboard/directory/${m!.id}`} className="flex flex-wrap items-center gap-3 px-4 py-3 transition hover:bg-surface-2 sm:px-5">
-              <Avatar name={m!.displayName} src={m!.avatar} size="md" rank={m!.role} status={m!.status} />
-              <span className="min-w-0 flex-1">
-                <span className="flex flex-wrap items-center gap-2">
-                  <span className="truncate font-medium text-fg">{m!.displayName}</span>
-                  {team.mentorIds.includes(m!.id) && <ToneChip color="#fbbf24" size="xs">Mentor</ToneChip>}
-                  {m!.id === me.id && <Badge tone="accent" size="sm">You</Badge>}
-                </span>
-                <span className="block truncate text-xs text-subtle">{m!.modId} · @{m!.username} · joined {formatDate(m!.staffSince, "medium")}</span>
-              </span>
-              <RoleBadge role={m!.role} size="sm" short />
-              <StatusBadge status={m!.status} size="sm" className="hidden sm:inline-flex" />
-              {(can("view:team_standings") || m!.id === me.id) && <StandingBadge standing={m!.standing} size="sm" className="hidden md:inline-flex" />}
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </Card>
+    <div className="stagger grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
+      {everyone.map((m) => (
+        <StaffCard
+          key={m!.id}
+          staff={m!}
+          isSelf={m!.id === me.id}
+          showScore={can("view:team_standings") || m!.id === me.id}
+          chips={
+            <>
+              {team.mentorIds.includes(m!.id) && <ToneChip color="#fbbf24" size="sm">Mentor</ToneChip>}
+              {m!.id === me.id && <Badge tone="accent" size="sm">You</Badge>}
+            </>
+          }
+        />
+      ))}
+    </div>
   );
 }
 

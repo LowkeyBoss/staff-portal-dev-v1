@@ -29,9 +29,11 @@ export function middleware(request: NextRequest) {
     return NextResponse.next({ request: { headers } });
   }
 
+  // The portal home IS the login page. No `next` parameter: sign-in always
+  // lands on the dashboard, so there is no open-redirect surface here.
   const login = request.nextUrl.clone();
-  login.pathname = "/login";
-  login.search = `?next=${encodeURIComponent(pathname + search)}`;
+  login.pathname = "/";
+  login.search = "";
   return NextResponse.redirect(login);
 }
 

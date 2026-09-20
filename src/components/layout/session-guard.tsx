@@ -16,7 +16,7 @@ const mmss = (total: number) => `${Math.floor(total / 60)}:${String(total % 60).
  * and forces re-authentication when the token lapses or is revoked server-side.
  */
 export function SessionGuard() {
-  const { secondsRemaining, extendSession, logout, sessionExpiresAt, realUser } = useAuth();
+  const { secondsRemaining, extendSession, logout, sessionExpiresAt } = useAuth();
   const router = useRouter();
   const toast = useToast();
   const [open, setOpen] = useState(false);
@@ -29,30 +29,9 @@ export function SessionGuard() {
     if (secondsRemaining === 0) {
       setOpen(false);
       toast.warning("Session expired", "For your security you've been signed out.");
-      router.replace("/login?reason=expired");
+      router.replace("/?reason=expired");
     }
   }, [secondsRemaining, warnAt, sessionExpiresAt, router, toast]);
-
-  // Re-validate periodically so a server-side revocation (token version bump) kicks us out.
-  useEffect(() => {
-    if (!realUser || APP_CONFIG.environment !== "production") return;
-    const t = setInterval(() => void checkAlive(), 60_000);
-    async function checkAlive() {
-      try {
-        const res = await fetch(`${APP_CONFIG.api.baseUrl}/auth/session`, { credentials: "same-origin" });
-        if (res.status === 401) {
-          const data = (await res.json().catch(() => ({}))) as { code?: string; error?: string };
-          toast.error("Session invalidated", data.error ?? "Please sign in again.");
-          await logout();
-          router.replace(`/login?reason=${data.code ?? "invalid"}`);
-        }
-      } catch {
-        /* offline — ignore */
-      }
-    }
-    return () => clearInterval(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [realUser]);
 
   const extend = async () => {
     setBusy(true);
@@ -74,7 +53,7 @@ export function SessionGuard() {
       description="For security, access tokens are short-lived. Extend to keep working, or sign out and back in later."
       footer={
         <>
-          <Button variant="ghost" leftIcon={<LogOut className="h-4 w-4" />} onClick={() => void logout().then(() => router.replace("/login"))}>Sign out</Button>
+          <Button variant="ghost" leftIcon={<LogOut className="h-4 w-4" />} onClick={() => void logout().then(() => router.replace("/"))}>Sign out</Button>
           <Button loading={busy} onClick={() => void extend()}>Stay signed in</Button>
         </>
       }

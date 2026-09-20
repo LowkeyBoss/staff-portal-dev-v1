@@ -1,4 +1,4 @@
-import { boolean, index, integer, jsonb, pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import { boolean, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 
 /**
  * Authentication & governance tables.
@@ -32,6 +32,17 @@ export const staffAccounts = pgTable(
     statusSince: text("status_since"),
     /** scrypt hash — never stored or transmitted in plain text. */
     passwordHash: text("password_hash"),
+    /* ---- Persistent profile (Phase 4B): nullable until actually provided ---- */
+    bio: text("bio"),
+    pronouns: text("pronouns"),
+    timezone: text("timezone"),
+    birthdayVisible: boolean("birthday_visible").notNull().default(false),
+    /** Staff start date. */
+    staffSince: timestamp("staff_since", { withTimezone: true }),
+    /** Departure date for former staff, when applicable. */
+    staffUntil: timestamp("staff_until", { withTimezone: true }),
+    /** Current manual standing; null means no standing decision on record. */
+    standing: text("standing"),
     /** Increment to invalidate every outstanding access token for this account. */
     tokenVersion: integer("token_version").notNull().default(1),
     mustChangePassword: boolean("must_change_password").notNull().default(false),
@@ -97,4 +108,221 @@ export const permissionOverrides = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("permission_overrides_target_idx").on(t.target)],
+);
+
+/* ------------------------------------------------------------------ */
+/*  Phase 4B+: persistent staff data (explicit migrations required)     */
+/* ------------------------------------------------------------------ */
+
+/** Additive profile columns extend the existing auth identity table; the
+ * permanent database identity remains staff_accounts.id (never a mutable
+ * rank-based identifier). Nullable profile fields are empty until a person
+ * or an authorized administrator actually provides a value. */
+export const staffHistory = pgTable(
+  "staff_history",
+  {
+    id: text("id").primaryKey(),
+    staffId: text("staff_id")
+      .notNull()
+      .references(() => staffAccounts.id, { onDelete: "cascade" }),
+    actorId: text("actor_id"),
+    /** added | removed | promotion | demotion | standing_change | leave | return | milestone */
+    type: text("type").notNull(),
+    fromRank: text("from_rank"),
+    toRank: text("to_rank"),
+    note: text("note").notNull().default(""),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("staff_history_staff_idx").on(t.staffId), index("staff_history_at_idx").on(t.at)],
+);
+
+/** Per-account dashboard preferences (appearance, language, effects). */
+export const userSettings = pgTable("user_settings", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => staffAccounts.id, { onDelete: "cascade" }),
+  appearance: jsonb("appearance"),
+  notifications: jsonb("notifications"),
+  theme: text("theme"),
+  accentId: text("accent_id"),
+  accentCustom: text("accent_custom"),
+  paletteId: text("palette_id"),
+  paletteCustom: text("palette_custom"),
+  /** en (default) | es | tl | fr | de | ja */
+  language: text("language").notNull().default("en"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Evaluation templates define criteria; assignments record who reviews whom. */
+export const evaluationTemplates = pgTable("evaluation_templates", {
+  id: text("id").primaryKey(),
+  title: text("title").notNull(),
+  description: text("description").notNull().default(""),
+  /** [{ key, label, max }] — the existing five-criterion default is seeded on first use. */
+  criteria: jsonb("criteria").notNull(),
+  active: boolean("active").notNull().default(true),
+  createdBy: text("created_by"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const evaluations = pgTable(
+  "evaluations",
+  {
+    id: text("id").primaryKey(),
+    templateId: text("template_id").references(() => evaluationTemplates.id, { onDelete: "set null" }),
+    staffId: text("staff_id")
+      .notNull()
+      .references(() => staffAccounts.id, { onDelete: "cascade" }),
+    evaluatorId: text("evaluator_id")
+      .notNull()
+      .references(() => staffAccounts.id, { onDelete: "cascade" }),
+    period: text("period").notNull(),
+    /** scheduled | completed | cancelled */
+    status: text("status").notNull().default("scheduled"),
+    scheduledFor: timestamp("scheduled_for", { withTimezone: true }),
+    dueAt: timestamp("due_at", { withTimezone: true }),
+    scores: jsonb("scores"),
+    /** 0-10 at completion. Informational only; never writes standing. */
+    overallScore: text("overall_score"),
+    strengths: jsonb("strengths"),
+    improvements: jsonb("improvements"),
+    feedback: text("feedback").notNull().default(""),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    acknowledgedAt: timestamp("acknowledged_at", { withTimezone: true }),
+    createdBy: text("created_by"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("evaluations_staff_idx").on(t.staffId), index("evaluations_status_idx").on(t.status)],
+);
+
+/** Manual standing decisions. Deliberately separate from evaluation scores. */
+export const standingRecords = pgTable(
+  "standing_records",
+  {
+    id: text("id").primaryKey(),
+    staffId: text("staff_id")
+      .notNull()
+      .references(() => staffAccounts.id, { onDelete: "cascade" }),
+    standing: text("standing").notNull(),
+    reason: text("reason").notNull().default(""),
+    notes: text("notes").notNull().default(""),
+    createdBy: text("created_by"),
+    reviewAt: timestamp("review_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("standing_records_staff_idx").on(t.staffId)],
+);
+
+export const trainingProgress = pgTable(
+  "training_progress",
+  {
+    id: text("id").primaryKey(),
+    staffId: text("staff_id")
+      .notNull()
+      .references(() => staffAccounts.id, { onDelete: "cascade" }),
+    /** Module ids come from the static curriculum in src/data/training.ts. */
+    moduleId: text("module_id").notNull(),
+    /** not_started | in_progress | completed */
+    status: text("status").notNull().default("not_started"),
+    score: text("score"),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    assignedBy: text("assigned_by"),
+    dueAt: timestamp("due_at", { withTimezone: true }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("training_progress_unique").on(t.staffId, t.moduleId)],
+);
+
+/** Mentorship relationships, including the structured Junior Mod Academy. */
+export const mentorships = pgTable(
+  "mentorships",
+  {
+    id: text("id").primaryKey(),
+    mentorId: text("mentor_id")
+      .notNull()
+      .references(() => staffAccounts.id, { onDelete: "cascade" }),
+    menteeId: text("mentee_id")
+      .notNull()
+      .references(() => staffAccounts.id, { onDelete: "cascade" }),
+    /** academy | mentorship */
+    kind: text("kind").notNull().default("mentorship"),
+    /** active | graduated | ended */
+    status: text("status").notNull().default("active"),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+    /** Academy extension deadline (up to 8 extra weeks). */
+    extendedUntil: timestamp("extended_until", { withTimezone: true }),
+    expectedEnd: timestamp("expected_end", { withTimezone: true }),
+    goals: jsonb("goals").notNull().default([]),
+    notes: text("notes").notNull().default(""),
+    createdBy: text("created_by"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("mentorships_mentor_idx").on(t.mentorId), index("mentorships_mentee_idx").on(t.menteeId)],
+);
+
+export const mentorshipUpdates = pgTable(
+  "mentorship_updates",
+  {
+    id: text("id").primaryKey(),
+    mentorshipId: text("mentorship_id")
+      .notNull()
+      .references(() => mentorships.id, { onDelete: "cascade" }),
+    authorId: text("author_id"),
+    body: text("body").notNull(),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("mentorship_updates_assignment_idx").on(t.mentorshipId)],
+);
+
+/** Private administrative records: warnings, concerns and admin notes. */
+export const staffRecords = pgTable(
+  "staff_records",
+  {
+    id: text("id").primaryKey(),
+    staffId: text("staff_id")
+      .notNull()
+      .references(() => staffAccounts.id, { onDelete: "cascade" }),
+    createdBy: text("created_by"),
+    /** warning | concern | note */
+    kind: text("kind").notNull(),
+    /** verbal | documented | final (warnings only) */
+    severity: text("severity"),
+    title: text("title").notNull(),
+    body: text("body").notNull().default(""),
+    /** open | acknowledged | resolved */
+    status: text("status").notNull().default("open"),
+    resolutionNote: text("resolution_note"),
+    resolvedBy: text("resolved_by"),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    acknowledgedAt: timestamp("acknowledged_at", { withTimezone: true }),
+    reviewAt: timestamp("review_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("staff_records_staff_idx").on(t.staffId), index("staff_records_kind_idx").on(t.kind)],
+);
+
+export const changelogEntries = pgTable(
+  "changelog_entries",
+  {
+    id: text("id").primaryKey(),
+    /** e.g. 2.1.0 */
+    version: text("version").notNull(),
+    title: text("title").notNull(),
+    summary: text("summary").notNull().default(""),
+    /** draft | published | archived */
+    status: text("status").notNull().default("draft"),
+    /** [{ category: added|changed|fixed|removed|security|deprecated, items: [] }] */
+    sections: jsonb("sections").notNull().default([]),
+    releasedAt: timestamp("released_at", { withTimezone: true }),
+    createdBy: text("created_by"),
+    createdByName: text("created_by_name"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("changelog_version_idx").on(t.version)],
 );

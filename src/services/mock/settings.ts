@@ -76,6 +76,14 @@ export const mockSettingsService: SettingsService = {
     commit();
   },
 
+  async saveLanguage(language: string) {
+    const id = currentUserId();
+    if (!id) return;
+    const all = readAll();
+    all[id] = { ...(all[id] ?? blank()), language, updatedAt: nowIso() };
+    writeAll(all);
+  },
+
   async reset() {
     const id = currentUserId();
     if (!id) return;
@@ -138,7 +146,7 @@ export const mockSettingsService: SettingsService = {
 };
 
 function blank(): UserSettings {
-  return { appearance: DEFAULT_APPEARANCE, notifications: { announcements: true, evaluations: true, training: true, birthdays: true, requests: true, security: true }, theme: "dark", accentId: "pride", accentCustom: null, paletteId: "midnight", paletteCustom: null, updatedAt: nowIso() };
+  return { language: "en", appearance: DEFAULT_APPEARANCE, notifications: { announcements: true, evaluations: true, training: true, birthdays: true, requests: true, security: true }, theme: "dark", accentId: "pride", accentCustom: null, paletteId: "midnight", paletteCustom: null, updatedAt: nowIso() };
 }
 
 /**

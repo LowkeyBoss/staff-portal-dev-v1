@@ -24,7 +24,8 @@ export interface AccountInfo {
 
 export interface StandingPoint {
   date: string;
-  score: number;
+  /** Informational reference only; standing decisions do not require a score. */
+  score: number | null;
 }
 
 export interface StaffStatistics {
@@ -46,6 +47,8 @@ export interface StaffStatistics {
 }
 
 export interface StaffMember {
+  /** Server-authoritative UI snapshot; never accepted by API authorization. */
+  effectivePermissions?: import("./permissions").Permission[];
   id: string;
   /** Custom mod ID issued to every staff member (used in access tokens). */
   modId: string;
@@ -67,8 +70,10 @@ export interface StaffMember {
   birthdayVisible: boolean;
   timezone: string;
   bio: string;
-  standing: Standing;
-  standingScore: number;
+  /** Current manual standing decision; null when no decision is on record. */
+  standing: Standing | null;
+  /** Optional informational score captured with a standing decision; never derived from evaluations. */
+  standingScore: number | null;
   standingHistory: StandingPoint[];
   statistics: StaffStatistics;
   /** 0 – 100 */
@@ -160,7 +165,8 @@ export interface Evaluation {
   status: EvaluationStatus;
   scores: EvaluationScores;
   overallScore: number;
-  standing: Standing;
+  /** Informational only: standing is a separate manual decision, never derived from the score. */
+  standing: Standing | null;
   strengths: string[];
   improvements: string[];
   notes: string;
@@ -424,6 +430,47 @@ export interface Mentorship {
   menteeId: string;
   startedAt: string;
   notes: string | null;
+  /** "academy" is the six week Junior Mod Academy; "mentorship" is a general pairing. */
+  kind?: "academy" | "mentorship";
+  status?: "active" | "graduated" | "ended";
+  expectedEnd?: string | null;
+  extendedUntil?: string | null;
+  endedAt?: string | null;
+  goals?: string[];
+  updates?: Array<{ id: string; body: string; authorId: string; createdAt: string }>;
+}
+
+/** Administrative record: warning, concern or private note. */
+export type StaffRecordKind = "warning" | "concern" | "note";
+export type StaffRecordStatus = "open" | "resolved";
+export interface StaffRecord {
+  id: string;
+  staffId: string;
+  kind: StaffRecordKind;
+  severity: WarningSeverity | null;
+  title: string;
+  body: string;
+  status: StaffRecordStatus;
+  createdBy: string;
+  createdAt: string;
+  resolvedAt: string | null;
+  resolutionNote: string | null;
+  acknowledgedAt: string | null;
+  reviewAt: string | null;
+}
+
+export type ChangelogCategory = "added" | "changed" | "fixed" | "removed" | "security" | "deprecated";
+export interface ChangelogEntry {
+  id: string;
+  version: string;
+  title: string;
+  summary: string;
+  sections: Array<{ category: ChangelogCategory; items: string[] }>;
+  status: "draft" | "published" | "archived";
+  releasedAt: string | null;
+  createdBy: string | null;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export type WarningSeverity = "verbal" | "documented" | "final";
@@ -480,6 +527,12 @@ export interface AppearanceSettings {
   vignette: boolean;
   parallax: boolean;
   /** "hidden" removes scrollbars, "accent" tints them with the accent colour. */
+  /** Where the persistent navigation lives. Default "left" (the original layout). */
+  sidebarOrientation: "left" | "right" | "top" | "bottom";
+  /** Motion and effects level. "enabled" is the default; "reduced" honors prefers-reduced-motion. */
+  effects: "enabled" | "reduced" | "disabled";
+  /** Multiplier for decorative effects (ambient background glow and drift). 1 = normal. */
+  effectsIntensity: number;
   scrollbars: "hidden" | "default" | "accent";
   density: "comfortable" | "compact";
   /** Show the browser-style URL/breadcrumb bar under the top navigation. */
@@ -506,6 +559,9 @@ export const DEFAULT_APPEARANCE: AppearanceSettings = {
   scrim: 0,
   vignette: false,
   parallax: false,
+  sidebarOrientation: "left",
+  effects: "enabled",
+  effectsIntensity: 1,
   scrollbars: "accent",
   density: "comfortable",
   urlBar: false,
@@ -521,6 +577,8 @@ export const DEFAULT_APPEARANCE: AppearanceSettings = {
 
 /** Everything persisted per-account (mirrored to the backend so it follows the user). */
 export interface UserSettings {
+  /** Interface language (lib/i18n codes); English is the default. */
+  language: string;
   appearance: AppearanceSettings;
   notifications: UserPreferences["notifications"];
   theme: "dark" | "light" | "system";

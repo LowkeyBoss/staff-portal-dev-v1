@@ -95,6 +95,9 @@ export interface AppConfig {
 const environment = (process.env.NEXT_PUBLIC_APP_ENV as AppEnvironment | undefined) ?? "demo";
 const isProduction = environment === "production";
 
+/** Current dashboard version, surfaced on the changelog page. */
+export const DASHBOARD_VERSION = "2.0.0";
+
 export const APP_CONFIG: AppConfig = {
   appName: "Pride Haven Staff Portal",
   shortName: "Pride Haven",
@@ -145,6 +148,7 @@ export const APP_CONFIG: AppConfig = {
     palette: "ph.palette",
     paletteCustom: "ph.palette-custom",
     appearance: "ph.appearance",
+    language: "ph.language",
     mockStore: "ph.mock-store",
     sidebar: "ph.sidebar-collapsed",
     prefs: "ph.preferences",

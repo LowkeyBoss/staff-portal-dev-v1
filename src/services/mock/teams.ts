@@ -163,7 +163,7 @@ export const mockTeamService: TeamService = {
         const reports = members.reduce((n, m) => n + m.statistics.reportsHandled, 0);
         const tickets = members.reduce((n, m) => n + m.statistics.ticketsHandled, 0);
         const moderations = members.reduce((n, m) => n + m.statistics.moderations, 0);
-        const avgStanding = round1(average(members.map((m) => m.standingScore)));
+        const avgStanding = round1(average(members.map((m) => m.standingScore ?? 0)));
         const training = Math.round(average(members.map((m) => m.trainingProgress)) || 0);
         const activity = Math.round(average(members.map((m) => m.statistics.activityScore)) || 0);
         return {

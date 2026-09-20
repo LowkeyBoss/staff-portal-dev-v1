@@ -15,10 +15,13 @@ interface AsyncState<T> {
  * the previous result immediately and revalidates in the background, so there is no skeleton
  * flash and no refetch storm when moving between routes.
  */
+let generation = 0;
 const cache = new Map<string, unknown>();
 const inflight = new Map<string, Promise<unknown>>();
 
 export function invalidateAsyncCache(prefix?: string): void {
+  generation++;
+  inflight.clear();
   if (!prefix) {
     cache.clear();
     return;
@@ -44,7 +47,9 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[] = [], options:
 
   useEffect(() => {
     if (!enabled) return;
-    const id = ++requestId.current;
+    const idRef = requestId;
+    const id = ++idRef.current;
+    const startedGeneration = generation;
     const warm = key && cache.has(key) ? (cache.get(key) as T) : null;
 
     // Paint cached data instantly, then revalidate quietly behind it.
@@ -59,6 +64,7 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[] = [], options:
 
     run()
       .then((data) => {
+        if (generation !== startedGeneration) return;
         if (key) {
           cache.set(key, data);
           inflight.delete(key);
@@ -66,9 +72,11 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[] = [], options:
         if (id === requestId.current) setState({ data, loading: false, error: null });
       })
       .catch((err: unknown) => {
+        if (generation !== startedGeneration) return;
         if (key) inflight.delete(key);
         if (id === requestId.current) setState((s) => ({ data: s.data, loading: false, error: err instanceof Error ? err.message : "Something went wrong." }));
       });
+    return () => { idRef.current++; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [...deps, tick, enabled, key]);
 

@@ -5,7 +5,7 @@ import { Bell, Check, Clock, Download, Eye, EyeOff, FlaskConical, Gauge, KeyRoun
 import type { AccountStatus, Role, UserPreferences } from "@/lib/types";
 import { APP_CONFIG, IS_DEMO, IS_PRODUCTION, SHOW_DEMO_UI } from "@/config/app.config";
 import { ROLE_META, ROLE_ORDER, effectivePermissions, isOverrideDriven } from "@/lib/permissions";
-import { PERMISSION_CATALOG } from "@/config/permissions.catalog";
+import { SUPPORTED_LANGUAGES } from "@/lib/i18n";
 import { ACCENTS, ACCENT_GROUPS, customAccent } from "@/config/accents";
 import { CUSTOM_PALETTE_ID, PALETTES } from "@/config/themes";
 import { BACKGROUNDS, BACKGROUND_GROUPS } from "@/config/backgrounds";
@@ -16,7 +16,7 @@ import { useAsync } from "@/hooks/use-async";
 import { useLocalStorageState } from "@/hooks/use-misc";
 import { useMinuteClock } from "@/hooks/use-clock";
 import { useAuth } from "@/providers/auth-provider";
-import { useTheme, accentVars, type ThemeMode } from "@/providers/theme-provider";
+import { useTheme, useLanguage, useT, accentVars, type ThemeMode } from "@/providers/theme-provider";
 import { useToast } from "@/components/ui/toast";
 import { Card, CardHeader, PageHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -44,22 +44,24 @@ export default function SettingsPage() {
 }
 
 function Settings() {
+  const t = useT();
   const [section, setSection] = useState<Section>("account");
   const sections: Array<{ id: Section; label: string; icon: typeof User; show: boolean }> = [
-    { id: "account", label: "Account", icon: User, show: true },
-    { id: "appearance", label: "Appearance", icon: Palette, show: true },
-    { id: "background", label: "Background", icon: ImageIcon, show: true },
-    { id: "notifications", label: "Notifications", icon: Bell, show: true },
-    { id: "permissions", label: "Permissions", icon: ShieldCheck, show: true },
-    { id: "security", label: "Security", icon: KeyRound, show: true },
-    { id: "demo", label: "Demo tools", icon: FlaskConical, show: SHOW_DEMO_UI && APP_CONFIG.features.demoRoleSwitcher },
+    { id: "account", label: t("settings.section.account"), icon: User, show: true },
+    { id: "appearance", label: t("settings.section.appearance"), icon: Palette, show: true },
+    { id: "background", label: t("settings.section.background"), icon: ImageIcon, show: true },
+    { id: "notifications", label: t("settings.section.notifications"), icon: Bell, show: true },
+    { id: "permissions", label: t("settings.section.permissions"), icon: ShieldCheck, show: true },
+    { id: "security", label: t("settings.section.security"), icon: KeyRound, show: true },
+    { id: "demo", label: t("settings.section.demo"), icon: FlaskConical, show: SHOW_DEMO_UI && APP_CONFIG.features.demoRoleSwitcher },
   ];
   const visible = sections.filter((s) => s.show);
   return (
     <div>
       <PageHeader eyebrow="You" title="Settings" description="Your account, how the portal looks and feels, what you're notified about, what you're allowed to do, and how your access is secured." />
+      {IS_PRODUCTION && <p className="mb-5 rounded-xl border border-border p-3 text-sm text-muted">Account, appearance, background, notification and language preferences are saved to your account and follow you across devices. Permissions and security are enforced by the server.</p>}
       <div className="grid gap-6 lg:grid-cols-[220px_minmax(0,1fr)]">
-        <nav aria-label="Settings sections" className="no-scrollbar -mx-4 flex gap-1 overflow-x-auto px-4 lg:mx-0 lg:flex-col lg:px-0">
+        <nav aria-label="Settings sections" className="no-scrollbar -mx-4 flex gap-1 overflow-x-auto px-4 lg:sticky lg:top-6 lg:mx-0 lg:max-h-[calc(100dvh-3rem)] lg:flex-col lg:self-start lg:overflow-y-auto lg:px-0">
           {visible.map((s) => (
             <button key={s.id} type="button" onClick={() => setSection(s.id)} aria-current={section === s.id ? "page" : undefined} className={cn("flex shrink-0 items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-medium transition", section === s.id ? "bg-accent/12 text-fg" : "text-muted hover:bg-surface-2 hover:text-fg")}>
               <s.icon className={cn("h-4 w-4", section === s.id ? "text-accent" : "text-subtle")} />{s.label}
@@ -144,7 +146,7 @@ function AccountSection() {
           <div className="rounded-xl border border-border bg-surface-2/60 p-3"><Switch checked={birthdayVisible} onChange={(v) => !readOnly && setBirthdayVisible(v)} label="Birthday visibility" description="Show your birthday on the Birthdays page and calendar." disabled={readOnly} /></div>
         </div>
         <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
-          <div className="text-xs text-muted">Mod ID <span className="font-mono text-fg">{user.modId}</span> · Website username <span className="font-mono text-fg">@{user.username}</span> · Discord <span className="font-mono text-fg">@{user.discordUsername}</span></div>
+          <div className="text-xs text-muted">Mod ID <span className="font-mono text-fg">{user.modId}</span> · Website username <span className="font-mono text-fg">@{user.username}</span> · Discord <span className="font-mono text-fg">@{user.discordUsername || "not linked"}</span></div>
           <div className="flex items-center gap-3">
             {error && <span role="alert" className="text-sm text-danger">{error}</span>}
             <Button type="submit" loading={busy} disabled={!dirty || readOnly} leftIcon={<Check className="h-4 w-4" />}>Save changes</Button>
@@ -152,7 +154,29 @@ function AccountSection() {
         </div>
         {realUser && realUser.id !== user.id && <p className="mt-3 text-xs text-subtle">Profile edits apply to your own account ({realUser.displayName}); impersonation is read-only.</p>}
       </Card>
+
+      <LanguageCard />
     </form>
+  );
+}
+
+/** Interface language (4H): English default, persisted per account. */
+function LanguageCard() {
+  const { language, setLanguage } = useLanguage();
+  const toast = useToast();
+  return (
+    <Card>
+      <CardHeader title="Language" description="Interface language. Content written by members (bios, notes, announcements) stays exactly as authored. Untranslated strings fall back to English." />
+      <div className="grid gap-2 sm:grid-cols-3">
+        {SUPPORTED_LANGUAGES.map((l) => (
+          <button key={l.code} type="button" onClick={() => { setLanguage(l.code); toast.success(`Language: ${l.label}`); }} aria-pressed={language === l.code}
+            className={cn("rounded-xl border p-3 text-left transition hover:-translate-y-0.5", language === l.code ? "border-accent/60 bg-accent/8 ring-1 ring-accent/30" : "border-border hover:border-border-strong hover:bg-surface-2")}>
+            <span className="block text-sm font-semibold text-fg">{l.label}</span>
+            <span className="mt-0.5 block text-[11px] text-muted">{l.code === "en" ? "Full coverage" : `Partial coverage (~${Math.round(l.coverage * 100)}%) with English fallback`}</span>
+          </button>
+        ))}
+      </div>
+    </Card>
   );
 }
 
@@ -286,8 +310,25 @@ function AppearanceSection() {
       </Card>
 
       <Card>
-        <CardHeader title="Motion & accessibility" />
-        <Switch checked={appearance.reduceMotion} onChange={(v) => { setAppearance({ reduceMotion: v }); toast.success(v ? "Reduced motion enabled" : "Animations restored"); }} label="Reduce motion" description="Minimise animations and transitions. Your operating system's reduced-motion setting is also respected." />
+        <CardHeader title="Motion &amp; effects" description="Full effects by default. Reduced softens motion (and follows your system preference); Disabled removes it." />
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Animations and effects" htmlFor="st-effects">
+            <SelectMenu ariaLabel="Animations and effects" id="st-effects" value={appearance.effects} onChange={(v) => { setAppearance({ effects: v }); toast.success(v === "enabled" ? "Full effects enabled" : v === "reduced" ? "Motion reduced" : "Effects disabled"); }} options={[{ value: "enabled", label: "Enabled (default)" }, { value: "reduced", label: "Reduced" }, { value: "disabled", label: "Disabled" }]} />
+          </Field>
+          <Field label="Navigation position" htmlFor="st-navpos" hint="Where the persistent navigation docks on desktop.">
+            <SelectMenu ariaLabel="Navigation position" id="st-navpos" value={appearance.sidebarOrientation} onChange={(v) => { setAppearance({ sidebarOrientation: v }); toast.success(`Navigation moved to the ${v}`); }} options={[{ value: "left", label: "Left (default)" }, { value: "right", label: "Right" }, { value: "top", label: "Top bar" }, { value: "bottom", label: "Bottom bar" }]} />
+          </Field>
+        </div>
+        {appearance.effects !== "disabled" && (
+          <div className="mt-4 border-t border-border pt-4">
+            <div className="mb-1.5 flex items-center justify-between text-sm"><label htmlFor="st-intensity" className="font-medium text-fg">Effect intensity</label><span className="font-display text-base font-semibold text-accent">{Math.round((appearance.effectsIntensity ?? 1) * 100)}%</span></div>
+            <input id="st-intensity" type="range" min={0.5} max={1.4} step={0.05} value={appearance.effectsIntensity ?? 1} onChange={(e) => setAppearance({ effectsIntensity: Number(e.target.value) })} className="w-full" aria-valuetext={`${Math.round((appearance.effectsIntensity ?? 1) * 100)} percent`} />
+            <p className="mt-1 text-xs text-muted">Scales the ambient background glow and drift. Subtle (50%) to vivid (140%).</p>
+          </div>
+        )}
+        <div className="mt-2">
+          <Switch checked={appearance.reduceMotion} onChange={(v) => { setAppearance({ reduceMotion: v }); toast.success(v ? "Reduced motion enabled" : "Animations restored"); }} label="Reduce motion (strongest)" description="Removes animations and transitions entirely, overriding the level above." />
+        </div>
       </Card>
     </>
   );
@@ -416,7 +457,7 @@ function NotificationsSection() {
 /*  Permissions (read-only)                                            */
 /* ------------------------------------------------------------------ */
 function PermissionsSection() {
-  const { user, overrides } = useAuth();
+  const { user, overrides, permissionCatalog } = useAuth();
   const granted = useMemo(() => (user ? new Set(effectivePermissions(user)) : new Set<string>()), [user]);
   if (!user) return null;
   const overridden = overrides.filter((o) => (o.scope === "user" && o.target === user.id) || (o.scope === "rank" && o.target === user.role));
@@ -426,11 +467,11 @@ function PermissionsSection() {
         <CardHeader title="Your permissions" description={`Read-only summary of everything you can view and do, based on your rank (${ROLE_META[user.role].label}).`} icon={ShieldCheck} action={<RoleBadge role={user.role} size="sm" />} />
         <div className="grid gap-2 sm:grid-cols-3">
           <div className="rounded-xl border border-border bg-surface-2/60 p-3"><p className="text-xs text-muted">Granted</p><p className="font-display text-2xl font-semibold text-emerald-500">{granted.size}</p></div>
-          <div className="rounded-xl border border-border bg-surface-2/60 p-3"><p className="text-xs text-muted">Restricted</p><p className="font-display text-2xl font-semibold text-fg">{PERMISSION_CATALOG.flatMap((g) => g.items).length - granted.size}</p></div>
+          <div className="rounded-xl border border-border bg-surface-2/60 p-3"><p className="text-xs text-muted">Restricted</p><p className="font-display text-2xl font-semibold text-fg">{permissionCatalog.flatMap((g) => g.items).length - granted.size}</p></div>
           <div className="rounded-xl border border-border bg-surface-2/60 p-3"><p className="text-xs text-muted">Overrides applied</p><p className="font-display text-2xl font-semibold text-accent">{overridden.length}</p></div>
         </div>
       </Card>
-      {PERMISSION_CATALOG.map((group) => (
+      {permissionCatalog.map((group) => (
         <Card key={group.id}>
           <CardHeader title={group.label} description={group.description} />
           <ul className="divide-y divide-border">

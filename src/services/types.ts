@@ -5,6 +5,7 @@ import type {
   PunishmentGuideline, RequestStatus, RequestType, Resource, Role, SearchResult, Session, SessionInfo, StaffMember, StaffRequest,
   StaffStatus, StaffWarning, Standing, Suggestion, SuggestionStatus, TrainingModule, TrainingProgressRecord, TrainingTrack, UserPreferences,
   WarningSeverity,
+  ChangelogCategory, ChangelogEntry, StaffRecord, StaffRecordKind,
 } from "@/lib/types";
 
 /**
@@ -221,7 +222,13 @@ export interface SessionService {
 
 export interface MentorshipService {
   listMentorships(): Promise<Mentorship[]>;
-  assignMentor(menteeId: string, mentorId: string, actorId: string): Promise<Mentorship[]>;
+  assignMentor(menteeId: string, mentorId: string, actorId: string, kind?: "academy" | "mentorship", goals?: string[]): Promise<Mentorship[]>;
+  /** Extends an active Academy assignment by two weeks (eight week total cap). */
+  extendAssignment(mentorshipId: string): Promise<Mentorship | null>;
+  /** Graduates an Academy mentee to Moderator. */
+  graduate(mentorshipId: string): Promise<Mentorship | null>;
+  /** Ends an active assignment; a reason is required. */
+  endAssignment(mentorshipId: string, reason: string): Promise<void>;
   listWarnings(staffId?: string): Promise<StaffWarning[]>;
   issueWarning(input: { staffId: string; severity: WarningSeverity; reason: string; expectations: string; reviewDate: string | null }, actorId: string): Promise<StaffWarning>;
   acknowledgeWarning(id: string, staffId: string): Promise<StaffWarning>;
@@ -270,6 +277,21 @@ export interface AnalyticsService {
 }
 
 
+export interface RecordsService {
+  list(staffId?: string): Promise<StaffRecord[]>;
+  create(input: { staffId: string; kind: StaffRecordKind; severity?: WarningSeverity | null; title: string; body: string; reviewAt?: string | null }): Promise<StaffRecord>;
+  resolve(id: string, resolutionNote: string): Promise<void>;
+  acknowledge(id: string): Promise<void>;
+}
+
+export interface ChangelogService {
+  /** Published entries for everyone; drafts and archived entries for managers. */
+  list(): Promise<ChangelogEntry[]>;
+  create(input: { version: string; title: string; summary: string; sections: Array<{ category: ChangelogCategory; items: string[] }>; status: "draft" | "published"; releasedAt?: string | null }): Promise<ChangelogEntry>;
+  update(id: string, patch: Partial<Pick<ChangelogEntry, "title" | "summary" | "status">> & { sections?: Array<{ category: ChangelogCategory; items: string[] }> }): Promise<ChangelogEntry>;
+  remove(id: string): Promise<void>;
+}
+
 /* ------------------------------------------------------------------ */
 /*  Per-account settings, uploads and profile links                    */
 /* ------------------------------------------------------------------ */
@@ -279,6 +301,8 @@ export interface SettingsService {
   saveAppearance(appearance: AppearanceSettings): Promise<void>;
   saveTheme(patch: Partial<Pick<UserSettings, "theme" | "accentId" | "accentCustom" | "paletteId" | "paletteCustom">>): Promise<void>;
   saveNotifications(notifications: UserPreferences["notifications"]): Promise<void>;
+  /** Persists the interface language (dictionary codes from lib/i18n). */
+  saveLanguage(language: string): Promise<void>;
   reset(): Promise<void>;
   listLinks(staffId: string): Promise<ProfileLink[]>;
   addLink(staffId: string, input: { staffId?: string | null; displayName: string; avatar?: string | null; relationship: ProfileLink["relationship"]; since?: string | null; note?: string | null }, actorId: string): Promise<ProfileLink[]>;

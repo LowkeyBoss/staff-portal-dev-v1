@@ -1,3 +1,5 @@
+import { protectedEndpoint } from "@/server/authorization";
+import { redactIpText } from "@/server/ip-privacy";
 import { NextResponse } from "next/server";
 import { APP_CONFIG } from "@/config/app.config";
 import { clientIp, createSession, deviceFromUA, findAccountByIdentifier, publicUser, tokenCookie, verifyPassword, writeAudit } from "@/server/auth";
@@ -18,7 +20,7 @@ export const dynamic = "force-dynamic";
  * browser-session cookie). Existing sessions are NOT wiped: concurrent sessions are
  * supported and individually revocable via /api/auth/sessions.
  */
-export async function POST(request: Request) {
+export const POST = protectedEndpoint(async (request) => {
   if (APP_CONFIG.environment !== "production") {
     return NextResponse.json({ error: "Password sign-in is handled by the demo service in this environment." }, { status: 400 });
   }
@@ -29,7 +31,10 @@ export async function POST(request: Request) {
     return NextResponse.json({ code: "invalid_credentials", error: "Malformed request." }, { status: 400 });
   }
 
-  const identifier = (body.identifier ?? "").trim();
+  if (!body || typeof body !== "object" || Array.isArray(body) || typeof body.identifier !== "string" || typeof body.password !== "string" || (body.remember !== undefined && typeof body.remember !== "boolean")) {
+    return NextResponse.json({ code: "invalid_credentials", error: "Enter your username and password." }, { status: 400 });
+  }
+  const identifier = body.identifier.trim();
   const password = body.password ?? "";
   const remember = body.remember !== false;
   if (!identifier || !password) {
@@ -70,7 +75,7 @@ export async function POST(request: Request) {
       {
         code: account.status === "terminated" ? "account_terminated" : "account_disabled",
         error: account.status === "terminated" ? "Your staff account has been terminated." : "Your account has been temporarily disabled.",
-        reason: account.statusReason,
+        reason: account.statusReason ? redactIpText(account.statusReason) : null,
         since: account.statusSince,
       },
       { status: 403 },
@@ -90,4 +95,4 @@ export async function POST(request: Request) {
   });
   response.headers.append("Set-Cookie", tokenCookie(session.token, { remember }));
   return response;
-}
+});

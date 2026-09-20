@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { ArrowRight, Info, Users } from "lucide-react";
 import type { Standing } from "@/lib/types";
-import { ROLE_META, STANDING_META, STANDING_ORDER } from "@/lib/permissions";
+import { ROLE_META, STANDING_META, STANDING_ORDER, standingMeta, standingScoreLabel } from "@/lib/permissions";
 import { cn, formatDate } from "@/lib/utils";
 import { evaluationService, staffService } from "@/services";
 import { useAsync } from "@/hooks/use-async";
@@ -34,7 +34,8 @@ function StandingView() {
   const user = useCurrentUser();
   const { can } = useAuth();
   const [tab, setTab] = useState<Tab>("me");
-  const standing = STANDING_META[user.standing];
+  const standing = standingMeta(user.standing);
+  const score = user.standingScore;
   const { data, loading, error, reload } = useAsync(() => evaluationService.listForStaff(user.id), [user.id], { key: `standing:${user.id}` });
   const latest = data?.find((e) => e.status === "completed") ?? null;
   const history = user.standingHistory;
@@ -55,7 +56,7 @@ function StandingView() {
                 <div className="grid h-24 w-24 shrink-0 place-items-center rounded-3xl text-4xl shadow-glow" style={{ background: `linear-gradient(135deg, ${standing.hex}33, ${standing.hex}66)` }} aria-hidden><MetaIcon name={standing.icon} className="h-4 w-4" /></div>
                 <div className="min-w-0 flex-1">
                   <h2 className="font-display text-3xl font-semibold text-fg">{standing.label}</h2>
-                  <p className="mt-1 font-display text-4xl font-semibold tracking-tight text-fg">{user.standingScore.toFixed(1)} <span className="text-lg font-medium text-muted">/ 10</span></p>
+                  <p className="mt-1 font-display text-4xl font-semibold tracking-tight text-fg">{standingScoreLabel(score)} <span className="text-lg font-medium text-muted">/ 10</span></p>
                   <p className="mt-3 max-w-lg text-sm leading-6 text-muted">{standing.meaning}</p>
                 </div>
               </div>
@@ -67,9 +68,9 @@ function StandingView() {
             </Card>
 
             <Card>
-              <CardHeader title="Performance history" description={history.map((p) => p.score.toFixed(1)).join("  →  ")} />
+              <CardHeader title="Standing history" description={history.length ? history.map((p) => (p.score === null ? "decision" : p.score.toFixed(1))).join("  →  ") : "No standing decisions on record yet"} />
               {history.length > 1 ? (
-                <LineChart data={history.map((p) => p.score)} labels={history.map((p) => formatDate(p.date, "short"))} min={5} max={10} height={220} color={standing.hex} formatValue={(v) => `${v.toFixed(1)} / 10`} />
+                <LineChart data={history.map((p) => p.score ?? 0)} labels={history.map((p) => formatDate(p.date, "short"))} min={0} max={10} height={220} color={standing.hex} formatValue={(v) => (v === 0 ? "decision" : `${v.toFixed(1)} / 10`)} />
               ) : (
                 <p className="text-sm text-muted">Your history chart will appear after your second evaluation.</p>
               )}
@@ -137,7 +138,7 @@ function Info3({ label, value }: { label: string; value: string }) {
 function TeamStandings() {
   const { data, loading, error, reload } = useAsync(() => staffService.list(), []);
   const [filter, setFilter] = useState<Standing | "all">("all");
-  const sorted = useMemo(() => [...(data ?? [])].filter((s) => filter === "all" || s.standing === filter).sort((a, b) => b.standingScore - a.standingScore), [data, filter]);
+  const sorted = useMemo(() => [...(data ?? [])].filter((s) => filter === "all" || (s.standing ?? "") === filter).sort((a, b) => (b.standingScore ?? -1) - (a.standingScore ?? -1)), [data, filter]);
   const dist = STANDING_ORDER.map((s) => ({ s, n: (data ?? []).filter((x) => x.standing === s).length }));
   const total = data?.length ?? 0;
 
@@ -164,14 +165,14 @@ function TeamStandings() {
         <TBody>
           {sorted.map((s, i) => {
             const first = s.standingHistory[0]?.score ?? s.standingScore;
-            const delta = s.standingScore - first;
+            const delta = (s.standingScore ?? 0) - (first ?? 0);
             return (
               <Tr key={s.id}>
                 <Td className="w-10 tabular-nums">{i + 1}</Td>
                 <Td><Link href={`/dashboard/directory/${s.id}`} className="flex items-center gap-3"><Avatar name={s.displayName} src={s.avatar} size="sm" status={s.status} /><span className="font-medium text-fg">{s.displayName}</span></Link></Td>
                 <Td><RoleBadge role={s.role} size="sm" short /></Td>
                 <Td><StandingBadge standing={s.standing} size="sm" /></Td>
-                <Td className="text-right font-semibold tabular-nums text-fg">{s.standingScore.toFixed(1)}</Td>
+                <Td className="text-right font-semibold tabular-nums text-fg">{standingScoreLabel(s.standingScore)}</Td>
                 <Td><span className={cn("text-xs font-semibold tabular-nums", delta > 0 ? "text-emerald-500" : delta < 0 ? "text-red-500" : "text-subtle")}>{delta > 0 ? "▲" : delta < 0 ? "▼" : "•"} {Math.abs(delta).toFixed(1)}</span></Td>
               </Tr>
             );

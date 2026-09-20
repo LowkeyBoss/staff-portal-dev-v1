@@ -9,7 +9,7 @@ import { ROLE_META } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/providers/auth-provider";
 import { useNotifications } from "@/providers/notifications-provider";
-import { useTheme, type ThemeMode } from "@/providers/theme-provider";
+import { useTheme, useT, type ThemeMode } from "@/providers/theme-provider";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Dropdown, DropdownItem, DropdownLabel, DropdownSeparator } from "@/components/ui/dropdown";
@@ -26,6 +26,7 @@ export function TopBar({ onOpenMenu, onOpenSearch, onLogout }: { onOpenMenu(): v
   const { user } = useAuth();
   const { unreadCount } = useNotifications();
   const { theme, setTheme } = useTheme();
+  const t = useT();
   const current = findNavItem(pathname);
   const ThemeIcon = THEME_ICONS[theme];
   if (!user) return null;
@@ -36,10 +37,10 @@ export function TopBar({ onOpenMenu, onOpenSearch, onLogout }: { onOpenMenu(): v
     // never be notched by the page scrollbar.
     <header className="relative z-30 shrink-0 border-b border-border glass">
       <div className="mx-auto flex h-16 max-w-[1600px] items-center gap-2 px-4 sm:px-6 lg:px-8">
-        <button type="button" onClick={onOpenMenu} className="-ml-2 rounded-xl p-2 text-muted transition hover:bg-surface-2 hover:text-fg lg:hidden" aria-label="Open navigation menu">
+        <button type="button" onClick={onOpenMenu} className="-ml-2 rounded-xl p-2 text-muted transition hover:bg-surface-2 hover:text-fg lg:hidden" aria-label={t("top.openMenu")}>
           <Menu className="h-5 w-5" />
         </button>
-        <Link href="/dashboard" className="mr-1 lg:hidden" aria-label="Home">
+        <Link href="/dashboard" className="mr-1 lg:hidden" aria-label={t("nav.home")}>
           <Logo size={32} />
         </Link>
 
@@ -53,24 +54,24 @@ export function TopBar({ onOpenMenu, onOpenSearch, onLogout }: { onOpenMenu(): v
             type="button"
             onClick={onOpenSearch}
             className="hidden h-10 w-64 items-center gap-2 rounded-xl border border-border bg-surface-2/60 px-3 text-sm text-subtle transition hover:border-border-strong hover:text-muted md:flex xl:w-80"
-            aria-label="Open global search"
+            aria-label={t("top.openSearch")}
           >
             <Search className="h-4 w-4" />
             <span className="flex-1 truncate text-left">Search the portal</span>
             <Kbd>⌘K</Kbd>
           </button>
-          <button type="button" onClick={onOpenSearch} className="rounded-xl p-2.5 text-muted transition hover:bg-surface-2 hover:text-fg md:hidden" aria-label="Search">
+          <button type="button" onClick={onOpenSearch} className="rounded-xl p-2.5 text-muted transition hover:bg-surface-2 hover:text-fg md:hidden" aria-label={t("top.search")}>
             <Search className="h-5 w-5" />
           </button>
 
-          <button type="button" onClick={() => setTheme(THEME_NEXT[theme])} className="hidden rounded-xl p-2.5 text-muted transition hover:bg-surface-2 hover:text-fg sm:inline-flex" aria-label={`Theme: ${theme}. Switch theme`} title={`Theme: ${theme}`}>
+          <button type="button" onClick={() => setTheme(THEME_NEXT[theme])} className="hidden rounded-xl p-2.5 text-muted transition hover:bg-surface-2 hover:text-fg sm:inline-flex" aria-label={`${t("top.theme")}`} title={`${t("top.theme")}`}>
             <ThemeIcon className="h-5 w-5" />
           </button>
 
           <Dropdown
             width={400}
             trigger={({ open }) => (
-              <button type="button" className={cn("relative inline-flex rounded-xl p-2.5 text-muted transition hover:bg-surface-2 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60", open && "bg-surface-2 text-fg")} aria-haspopup="menu" aria-expanded={open} aria-label={`Notifications${unreadCount ? `, ${unreadCount} unread` : ""}`}>
+              <button type="button" className={cn("relative inline-flex rounded-xl p-2.5 text-muted transition hover:bg-surface-2 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60", open && "bg-surface-2 text-fg")} aria-haspopup="menu" aria-expanded={open} aria-label={`${t("top.notifications")}${unreadCount ? `, ${unreadCount}` : ""}`}>
                 <Bell className="h-5 w-5" />
                 {unreadCount > 0 && <span className="absolute right-1.5 top-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-brand px-1 text-[10px] font-bold text-white ring-2 ring-surface">{unreadCount > 9 ? "9+" : unreadCount}</span>}
               </button>
@@ -81,7 +82,7 @@ export function TopBar({ onOpenMenu, onOpenSearch, onLogout }: { onOpenMenu(): v
 
           <Dropdown
             trigger={({ open }) => (
-              <button type="button" className={cn("inline-flex items-center gap-2 rounded-xl p-1.5 transition hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60", open && "bg-surface-2")} aria-haspopup="menu" aria-expanded={open} aria-label="Account menu">
+              <button type="button" className={cn("inline-flex items-center gap-2 rounded-xl p-1.5 transition hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60", open && "bg-surface-2")} aria-haspopup="menu" aria-expanded={open} aria-label={t("top.accountMenu")}>
                 <Avatar name={user.displayName} src={user.avatar} size="sm" status={user.status} rank={user.role} />
                 <span className="hidden text-left leading-tight xl:block">
                   <span className="block max-w-[140px] truncate text-sm font-semibold text-fg">{user.displayName}</span>
@@ -109,7 +110,7 @@ export function TopBar({ onOpenMenu, onOpenSearch, onLogout }: { onOpenMenu(): v
               </DropdownItem>
             ))}
             <DropdownSeparator />
-            <DropdownItem icon={LogOut} danger onSelect={onLogout}>Log out</DropdownItem>
+            <DropdownItem icon={LogOut} danger onSelect={onLogout}>{t("nav.logout")}</DropdownItem>
           </Dropdown>
         </div>
       </div>

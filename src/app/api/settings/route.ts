@@ -1,0 +1,210 @@
+import { eq } from "drizzle-orm";
+import { NextResponse } from "next/server";
+import { getDb } from "@/db";
+import { userSettings } from "@/db/schema";
+import { DEFAULT_APPEARANCE, SUPPORTED_LANGUAGES } from "@/lib/i18n";
+import { ACCENTS } from "@/config/accents";
+import { PALETTES } from "@/config/themes";
+import { AccessError, authorize, jsonObject, protectedEndpoint } from "@/server/authorization";
+import { requirePermission, safeImage } from "@/server/staff-service";
+import { writeAudit } from "@/server/auth";
+
+export const dynamic = "force-dynamic";
+
+const APPEARANCE_KEYS = new Set(["backgroundId", "backgroundImage", "blur", "opacity", "saturation", "speed", "scrim", "effectsIntensity", "vignette", "parallax", "sidebarOrientation", "effects", "scrollbars", "density", "urlBar", "reduceMotion", "confirmDestructive", "compactTables", "timeFormat", "weekStartsOn", "autoMarkAnnouncementsRead", "avatarShape", "backToTop"]);
+
+function sanitizeAppearance(value: unknown): typeof DEFAULT_APPEARANCE | null {
+  if (value === undefined) return null;
+  if (!value || typeof value !== "object") throw new AccessError(400, "invalid_input", "Invalid appearance settings.");
+  const input = value as Record<string, unknown>;
+  // Strict allowlist: unknown keys, wrong types and invalid enum values are
+  // rejected outright so nothing is ever silently mutated.
+  for (const key of Object.keys(input)) {
+    if (!APPEARANCE_KEYS.has(key)) throw new AccessError(400, "invalid_input", `Unknown appearance setting: ${key}`);
+  }
+  const clean = { ...DEFAULT_APPEARANCE };
+  const pickEnum = <T extends string>(key: string, allowed: readonly T[]): T | undefined => {
+    if (!(key in input)) return undefined;
+    const v = input[key];
+    if (typeof v !== "string" || !allowed.includes(v as T)) throw new AccessError(400, "invalid_input", `Invalid value for ${key}.`);
+    return v as T;
+  };
+  const pickBool = (key: string): boolean | undefined => {
+    if (!(key in input)) return undefined;
+    if (typeof input[key] !== "boolean") throw new AccessError(400, "invalid_input", `Invalid value for ${key}.`);
+    return input[key] as boolean;
+  };
+  const pickNumber = (key: string, min: number, max: number): number | undefined => {
+    if (!(key in input)) return undefined;
+    const v = input[key];
+    if (typeof v !== "number" || !Number.isFinite(v)) throw new AccessError(400, "invalid_input", `Invalid value for ${key}.`);
+    return Math.min(max, Math.max(min, Math.round(v)));
+  };
+  const effects = pickEnum("effects", ["enabled", "reduced", "disabled"] as const);
+  if (effects) clean.effects = effects;
+  const sidebar = pickEnum("sidebarOrientation", ["left", "right", "top", "bottom"] as const);
+  if (sidebar) clean.sidebarOrientation = sidebar;
+  const density = pickEnum("density", ["comfortable", "compact"] as const);
+  if (density) clean.density = density;
+  const scrollbars = pickEnum("scrollbars", ["hidden", "default", "accent"] as const);
+  if (scrollbars) clean.scrollbars = scrollbars;
+  const timeFormat = pickEnum("timeFormat", ["12h", "24h"] as const);
+  if (timeFormat) clean.timeFormat = timeFormat;
+  const weekStartsOn = pickEnum("weekStartsOn", ["sunday", "monday"] as const);
+  if (weekStartsOn) clean.weekStartsOn = weekStartsOn;
+  const avatarShape = pickEnum("avatarShape", ["circle", "rounded", "squircle", "square", "hex"] as const);
+  if (avatarShape) clean.avatarShape = avatarShape;
+  const reduceMotion = pickBool("reduceMotion");
+  if (reduceMotion !== undefined) clean.reduceMotion = reduceMotion;
+  for (const [key, target] of [["urlBar", "urlBar"], ["confirmDestructive", "confirmDestructive"], ["compactTables", "compactTables"], ["autoMarkAnnouncementsRead", "autoMarkAnnouncementsRead"], ["vignette", "vignette"], ["parallax", "parallax"]] as const) {
+    const v = pickBool(key);
+    if (v !== undefined) clean[target] = v;
+  }
+  const blur = pickNumber("blur", 0, 200);
+  if (blur !== undefined) clean.blur = blur;
+  const opacity = pickNumber("opacity", 0, 200);
+  if (opacity !== undefined) clean.opacity = opacity;
+  const saturation = pickNumber("saturation", 0, 200);
+  if (saturation !== undefined) clean.saturation = saturation;
+  const speed = pickNumber("speed", 0, 200);
+  if (speed !== undefined) clean.speed = speed;
+  const scrim = pickNumber("scrim", 0, 200);
+  if (scrim !== undefined) clean.scrim = scrim;
+  if ("effectsIntensity" in input) {
+    const v = input.effectsIntensity;
+    if (typeof v !== "number" || !Number.isFinite(v)) throw new AccessError(400, "invalid_input", "Invalid effect intensity.");
+    clean.effectsIntensity = Math.round(Math.min(1.4, Math.max(0.5, v)) * 100) / 100;
+  }
+  if ("backgroundId" in input) {
+    if (typeof input.backgroundId !== "string" || input.backgroundId.length > 64) throw new AccessError(400, "invalid_input", "Invalid background.");
+    clean.backgroundId = input.backgroundId || "aurora";
+  }
+  if ("backgroundImage" in input) {
+    if (input.backgroundImage === null) clean.backgroundImage = null;
+    else if (typeof input.backgroundImage === "string") {
+      const image = safeImage(input.backgroundImage);
+      if (image === undefined) throw new AccessError(400, "invalid_input", "Custom background must be an https URL or a small data image.");
+      clean.backgroundImage = image;
+    } else throw new AccessError(400, "invalid_input", "Invalid custom background.");
+  }
+  if ("backToTop" in input) {
+    const btt = input.backToTop;
+    if (!btt || typeof btt !== "object") throw new AccessError(400, "invalid_input", "Invalid back-to-top settings.");
+    const b = btt as Record<string, unknown>;
+    for (const key of Object.keys(b)) {
+      if (!["enabled", "position", "icon", "shape"].includes(key)) throw new AccessError(400, "invalid_input", `Unknown back-to-top setting: ${key}`);
+    }
+    if ("enabled" in b) {
+      if (typeof b.enabled !== "boolean") throw new AccessError(400, "invalid_input", "Invalid back-to-top enabled.");
+      clean.backToTop.enabled = b.enabled;
+    }
+    const position = pickEnum("position", ["bottom-right", "bottom-left", "bottom-center"] as const);
+    void position;
+    if ("position" in b) {
+      if (b.position !== "bottom-right" && b.position !== "bottom-left" && b.position !== "bottom-center") throw new AccessError(400, "invalid_input", "Invalid back-to-top position.");
+      clean.backToTop.position = b.position;
+    }
+    if ("icon" in b) {
+      if (b.icon !== "arrow" && b.icon !== "chevron" && b.icon !== "rocket" && b.icon !== "caret") throw new AccessError(400, "invalid_input", "Invalid back-to-top icon.");
+      clean.backToTop.icon = b.icon;
+    }
+    if ("shape" in b) {
+      if (b.shape !== "circle" && b.shape !== "rounded" && b.shape !== "square" && b.shape !== "pill") throw new AccessError(400, "invalid_input", "Invalid back-to-top shape.");
+      clean.backToTop.shape = b.shape;
+    }
+  }
+  return clean;
+}
+
+function sanitizeLanguage(value: unknown): string | null {
+  if (value === undefined) return null;
+  if (typeof value !== "string" || !SUPPORTED_LANGUAGES.some((l) => l.code === value)) throw new AccessError(400, "invalid_input", "Unsupported language.");
+  return value;
+}
+
+function sanitizeTheme(value: unknown): string | null {
+  if (value === undefined) return null;
+  if (typeof value !== "string" || !["dark", "light", "system"].includes(value)) throw new AccessError(400, "invalid_input", "Unknown theme.");
+  return value;
+}
+function sanitizeAccent(value: unknown): string | null {
+  if (value === undefined) return null;
+  if (value === null) return null;
+  if (typeof value !== "string" || !ACCENTS.some((a) => a.id === value)) throw new AccessError(400, "invalid_input", "Unknown accent.");
+  return value;
+}
+function sanitizePalette(value: unknown): string | null {
+  if (value === undefined) return null;
+  if (value === null) return null;
+  if (typeof value !== "string" || !PALETTES.some((p) => p.id === value)) throw new AccessError(400, "invalid_input", "Unknown palette.");
+  return value;
+}
+
+function rowToSettings(row: typeof userSettings.$inferSelect | undefined) {
+  return {
+    language: row?.language ?? "en",
+    theme: row?.theme ?? null,
+    accentId: row?.accentId ?? null,
+    accentCustom: row?.accentCustom ?? null,
+    paletteId: row?.paletteId ?? null,
+    paletteCustom: row?.paletteCustom ?? null,
+    appearance: row?.appearance ?? DEFAULT_APPEARANCE,
+    notifications: row?.notifications ?? {},
+    updatedAt: row?.updatedAt?.toISOString() ?? null,
+  };
+}
+
+/** GET /api/settings — the caller's persisted settings (or defaults). */
+export const GET = protectedEndpoint(async (request) => {
+  const auth = await authorize(request);
+  const [row] = await getDb().select().from(userSettings).where(eq(userSettings.userId, auth.actor.id)).limit(1);
+  return NextResponse.json(rowToSettings(row));
+});
+
+/** PUT /api/settings — persist the caller's preferences. */
+export const PUT = protectedEndpoint(async (request) => {
+  const auth = await authorize(request, undefined, { mutation: true });
+  requirePermission(auth, "view:directory");
+  const body = await jsonObject(request);
+  const patch: Partial<typeof userSettings.$inferInsert> = { updatedAt: new Date() };
+  const language = sanitizeLanguage(body.language);
+  if (language) patch.language = language;
+  const theme = sanitizeTheme(body.theme);
+  if (theme) patch.theme = theme;
+  const accentId = sanitizeAccent(body.accentId);
+  if (body.accentId === null) patch.accentId = null; else if (accentId) patch.accentId = accentId;
+  const paletteId = sanitizePalette(body.paletteId);
+  if (body.paletteId === null) patch.paletteId = null; else if (paletteId) patch.paletteId = paletteId;
+  if (body.accentCustom !== undefined) {
+    if (body.accentCustom !== null && (typeof body.accentCustom !== "string" || !/^#[0-9a-fA-F]{6}$/.test(body.accentCustom))) throw new AccessError(400, "invalid_input", "Custom accent must be a hex color.");
+    patch.accentCustom = body.accentCustom;
+  }
+  if (body.paletteCustom !== undefined) {
+    if (body.paletteCustom !== null && (typeof body.paletteCustom !== "string" || !/^#[0-9a-fA-F]{6}$/.test(body.paletteCustom))) throw new AccessError(400, "invalid_input", "Custom palette color must be a hex color.");
+    patch.paletteCustom = body.paletteCustom;
+  }
+  const appearance = sanitizeAppearance(body.appearance);
+  if (appearance) patch.appearance = appearance;
+  if (body.notifications !== undefined) {
+    if (!body.notifications || typeof body.notifications !== "object") throw new AccessError(400, "invalid_input", "Invalid notification settings.");
+    const input = body.notifications as Record<string, unknown>;
+    const clean: Record<string, boolean> = {};
+    for (const key of Object.keys(input).slice(0, 32)) {
+      if (typeof input[key] !== "boolean") throw new AccessError(400, "invalid_input", "Notification preferences must be boolean.");
+      clean[key.replace(/[^a-z0-9_]/gi, "").slice(0, 40)] = input[key] as boolean;
+    }
+    patch.notifications = clean;
+  }
+  const db = getDb();
+  const [existing] = await db.select().from(userSettings).where(eq(userSettings.userId, auth.actor.id)).limit(1);
+  let row: typeof userSettings.$inferSelect;
+  if (existing) {
+    [row] = await db.update(userSettings).set(patch).where(eq(userSettings.userId, auth.actor.id)).returning();
+  } else {
+    [row] = await db.insert(userSettings).values({ userId: auth.actor.id, ...patch }).returning();
+  }
+  if (language && existing && existing.language !== language) {
+    await writeAudit({ actorId: auth.actor.id, actorName: auth.actor.displayName, impersonating: auth.impersonating ? auth.subject.id : null, action: "settings.updated", severity: "info", summary: `Changed interface language`, detail: null, targetType: "self", targetId: null, targetName: null });
+  }
+  return NextResponse.json(rowToSettings(row));
+});

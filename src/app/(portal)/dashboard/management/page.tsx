@@ -8,7 +8,7 @@ import {
   Search, ShieldAlert, Trash2, UserCircle, UserPlus, Users,
 } from "lucide-react";
 import type { AccountStatus, Role, StaffMember, StaffStatus, Standing } from "@/lib/types";
-import { ACCOUNT_STATUS_META, ROLE_META, ROLE_ORDER, STANDING_META, STANDING_ORDER, assignableRoles, canManageRole, compareStaff, roleRank, standingFromScore } from "@/lib/permissions";
+import { ACCOUNT_STATUS_META, ROLE_META, ROLE_ORDER, STANDING_META, STANDING_ORDER, assignableRoles, canManageRole, compareStaff, roleRank } from "@/lib/permissions";
 import { formatDate } from "@/lib/utils";
 import { ALL_MODULES, TRAINING_TRACKS } from "@/data/training";
 import { sessionService, staffService, trainingService } from "@/services";
@@ -75,7 +75,7 @@ function Management() {
     total: data?.length ?? 0,
     active: data?.filter((s) => s.status === "active").length ?? 0,
     onLeave: data?.filter((s) => s.status === "on_leave").length ?? 0,
-    attention: data?.filter((s) => roleRank(s.role) < roleRank("admin") && ["needs_improvement", "probation", "unsatisfactory"].includes(s.standing)).length ?? 0,
+    attention: data?.filter((s) => roleRank(s.role) < roleRank("admin") && ["needs_improvement", "probation", "unsatisfactory"].includes(s.standing ?? "")).length ?? 0,
   };
 
   const impersonate = async (staff: StaffMember) => {
@@ -187,8 +187,7 @@ function ActionDialogs({ action, onClose, onUpdated, onRemoved, allStaff, onImpe
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState("");
   const [newRole, setNewRole] = useState<Role>("moderator");
-  const [newStanding, setNewStanding] = useState<Standing>("good");
-  const [newScore, setNewScore] = useState(8);
+  const [newStanding, setNewStanding] = useState<Standing>("satisfactory");
   const [moduleId, setModuleId] = useState(ALL_MODULES[0]!.id);
   const [dueDate, setDueDate] = useState("");
   const [confirmRole, setConfirmRole] = useState(false);
@@ -204,8 +203,7 @@ function ActionDialogs({ action, onClose, onUpdated, onRemoved, allStaff, onImpe
       setNewRole(options.find((r) => roleRank(r) === idx) ?? options[0] ?? "moderator");
     }
     if (action.kind === "standing") {
-      setNewStanding(action.staff.standing);
-      setNewScore(action.staff.standingScore);
+      setNewStanding(action.staff.standing ?? "satisfactory");
     }
     if (action.kind === "training") {
       const next = TRAINING_TRACKS.filter((t) => roleRank(t.role) <= roleRank(action.staff.role) + 1).flatMap((t) => t.modules)[0];
@@ -243,16 +241,12 @@ function ActionDialogs({ action, onClose, onUpdated, onRemoved, allStaff, onImpe
       </Modal>
       <ConfirmDialog open={action.kind === "role" && confirmRole} onClose={() => setConfirmRole(false)} loading={busy} tone={roleRank(newRole) < roleRank(staff.role) ? "danger" : "primary"} confirmLabel={roleRank(newRole) > roleRank(staff.role) ? "Promote" : "Change rank"} title={`Are you sure you want to ${roleRank(newRole) > roleRank(staff.role) ? "promote" : "demote"} ${staff.displayName}?`} description={<span className="flex flex-wrap items-center justify-center gap-2 sm:justify-start"><RoleBadge role={staff.role} size="sm" /> <span aria-hidden>→</span> <RoleBadge role={newRole} size="sm" /></span>} onConfirm={() => run(async () => onUpdated(await staffService.changeRole(staff.id, newRole, me.id, note)), `${staff.displayName} is now ${ROLE_META[newRole].label}`)} />
 
-      <Modal open={action.kind === "standing"} onClose={onClose} size="sm" title={`Change standing: ${staff.displayName}`} description="Use evaluations for regular changes; manual overrides are for conduct adjustments." footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button loading={busy} onClick={() => run(async () => onUpdated(await staffService.changeStanding(staff.id, newStanding, newScore, me.id, note)), `Standing updated to ${STANDING_META[newStanding].label}`)}>Save standing</Button></>}>
+      <Modal open={action.kind === "standing"} onClose={onClose} size="sm" title={`Change standing: ${staff.displayName}`} description="A standing decision is its own record: pick the level and state the reason. Evaluations never change standing." footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button loading={busy} onClick={() => { if (note.trim().length < 4) { toast.warning("A reason is required"); return; } void run(async () => onUpdated(await staffService.changeStanding(staff.id, newStanding, 0, me.id, note.trim())), `Standing updated to ${STANDING_META[newStanding].label}`); }}>Save standing</Button></>}>
         <div className="space-y-4">
-          <Field label="Standing" htmlFor="mg-standing">
-            <SelectMenu<Standing> ariaLabel="Standing" value={newStanding} onChange={(v) => { setNewStanding(v); if (standingFromScore(newScore) !== v) setNewScore(v === "unsatisfactory" ? 4.5 : Math.min(10, STANDING_META[v].min + 0.5)); }} options={STANDING_ORDER.map((s) => ({ value: s, label: STANDING_META[s].label, icon: STANDING_META[s].icon, color: STANDING_META[s].hex, description: STANDING_META[s].description }))} />
+          <Field label="Standing" htmlFor="mg-standing" hint={staff.standing ? `Currently ${STANDING_META[staff.standing].label}.` : "No standing on record yet."}>
+            <SelectMenu<Standing> ariaLabel="Standing" value={newStanding} onChange={(v) => setNewStanding(v)} options={STANDING_ORDER.map((s) => ({ value: s, label: STANDING_META[s].label, icon: STANDING_META[s].icon, color: STANDING_META[s].hex, description: STANDING_META[s].description }))} />
           </Field>
-          <div>
-            <div className="mb-1.5 flex items-center justify-between text-sm"><label htmlFor="mg-score" className="font-medium text-fg">Score</label><span className="font-display text-base font-semibold text-accent">{newScore.toFixed(1)}</span></div>
-            <input id="mg-score" type="range" min={1} max={10} step={0.1} value={newScore} onChange={(e) => { const v = Number(e.target.value); setNewScore(v); setNewStanding(standingFromScore(v)); }} className="w-full" />
-          </div>
-          <Field label="Reason (recorded in the audit log)" htmlFor="mg-snote"><Textarea id="mg-snote" rows={3} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+          <Field label="Reason (required, recorded in the audit log)" htmlFor="mg-snote" required><Textarea id="mg-snote" rows={3} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Missed two consecutive shifts without notice; probation with a four week review." /></Field>
         </div>
       </Modal>
 

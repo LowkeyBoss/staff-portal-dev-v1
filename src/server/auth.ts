@@ -1,4 +1,5 @@
 import "server-only";
+import { redactIpText } from "./ip-privacy";
 import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { getDb } from "@/db";
@@ -138,9 +139,10 @@ async function checkSessionRow(claims: AuthTokenClaims, now = Date.now()): Promi
     return { ok: false, code: "token_expired", claims, account, message: "You were signed out after inactivity. Please sign in again." };
   }
 
-  if (account.status === "disabled") return { ok: false, code: "account_disabled", claims, account, message: account.statusReason ?? "This account has been temporarily disabled." };
-  if (account.status === "terminated") return { ok: false, code: "account_terminated", claims, account, message: account.statusReason ?? "This account has been terminated." };
+  if (account.status === "disabled") return { ok: false, code: "account_disabled", claims, account, message: redactIpText(account.statusReason ?? "This account has been temporarily disabled.") };
+  if (account.status === "terminated") return { ok: false, code: "account_terminated", claims, account, message: redactIpText(account.statusReason ?? "This account has been terminated.") };
 
+  if (account.status !== "active") return { ok: false, code: "account_disabled", claims, account, message: "This account is not active." };
   return { ok: true, claims, account, session };
 }
 
@@ -149,7 +151,7 @@ async function checkSessionRow(claims: AuthTokenClaims, now = Date.now()): Promi
  * signature → expiry → account exists → token version current → session not revoked
  * → absolute session expiry → idle timeout → account status.
  */
-export async function resolveSession(token: string | null | undefined): Promise<ResolvedSession> {
+export async function resolveSession(token: string | null | undefined, options: { touch?: boolean } = {}): Promise<ResolvedSession> {
   const check = verifyToken(token);
   if (!check.ok || !check.claims) {
     // Claims are preserved on expiry so the renewal path can re-check the session row.
@@ -161,7 +163,7 @@ export async function resolveSession(token: string | null | undefined): Promise<
   const resolved = await checkSessionRow(claims);
   if (!resolved.ok || !resolved.session) return resolved;
 
-  await getDb().update(authSessions).set({ lastActiveAt: new Date() }).where(eq(authSessions.id, resolved.session.id));
+  if (options.touch !== false) await getDb().update(authSessions).set({ lastActiveAt: new Date() }).where(eq(authSessions.id, resolved.session.id));
   return resolved;
 }
 
@@ -284,6 +286,7 @@ export interface PublicUser {
   banner: string | null;
   rank: Role;
   birthday: string | null;
+  accountStatus: string;
   mustChangePassword: boolean;
   tokenVersion: number;
   sessionId: string | null;
@@ -303,6 +306,7 @@ export function publicUser(account: AccountRow, extras: { sessionId?: string | n
     banner: account.bannerUrl,
     rank: account.rank as Role,
     birthday: account.birthday,
+    accountStatus: account.status,
     mustChangePassword: account.mustChangePassword,
     tokenVersion: account.tokenVersion,
     sessionId: extras.sessionId ?? null,

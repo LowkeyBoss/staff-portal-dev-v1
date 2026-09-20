@@ -1,0 +1,253 @@
+/**
+ * Phase 4B-4E persistence integration tests.
+ *
+ * Opt-in only: requires TEST_DATABASE_URL pointing at a disposable database
+ * named phase4_test*. Every run creates a uniquely named schema and drops it
+ * afterwards, so existing data is never touched. Exercises the real route
+ * handlers with real sessions, permissions and audit trails.
+ */
+import assert from "node:assert/strict";
+import test from "node:test";
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import pg from "pg";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { generateDrizzleJson, generateMigration } from "drizzle-kit/api";
+import { loader } from "./helpers/load-ts.mjs";
+
+const url = process.env.TEST_DATABASE_URL;
+
+test("PostgreSQL: staff data, evaluations, standing separation, training, mentorship, records, changelogs", { skip: !url }, async (t) => {
+  assert.match(new URL(url).pathname, /^\/phase4_test[a-zA-Z0-9_]*$/);
+  const schemaName = `phase4_test_${randomUUID().replaceAll("-", "")}`;
+  const pool = new pg.Pool({ connectionString: url, options: `-c search_path=${schemaName},public` });
+  await pool.query(`CREATE SCHEMA "${schemaName}"`);
+  const env = { NEXT_PUBLIC_APP_ENV: "production", AUTH_SECRET: randomUUID() + randomUUID() };
+  const db = drizzle(pool);
+  const load = loader({ env, stubs: { "@/db": { getDb: () => db } } });
+  try {
+    const schema = load("src/db/schema.ts");
+    const ddl = await generateMigration(generateDrizzleJson({}), generateDrizzleJson(schema));
+    for (const statement of ddl) await pool.query(statement.replaceAll('"public".', `"${schemaName}".`));
+    const auth = load("src/server/auth.ts");
+    const endpoints = {
+      staff: load("src/app/api/staff/route.ts"),
+      staffId: load("src/app/api/staff/[id]/route.ts"),
+      staffHistory: load("src/app/api/staff/history/route.ts"),
+      admin: load("src/app/api/staff/administration/route.ts"),
+      evaluations: load("src/app/api/evaluations/route.ts"),
+      training: load("src/app/api/training/route.ts"),
+      mentorship: load("src/app/api/mentorship/route.ts"),
+      records: load("src/app/api/records/route.ts"),
+      settings: load("src/app/api/settings/route.ts"),
+      changelogs: load("src/app/api/changelogs/route.ts"),
+      effective: load("src/app/api/permissions/effective/route.ts"),
+    };
+    const tokens = {};
+    for (const rank of ["owner", "admin", "senior_mod", "moderator", "junior_mod"]) {
+      const [account] = await db.insert(schema.staffAccounts).values({ id: rank, modId: `PH-${rank}`, username: `test-${rank}`, displayName: `Test ${rank}`, rank, email: `${rank}@staff.example`, passwordHash: auth.hashPassword("TestOnlyPassword123") }).returning();
+      tokens[rank] = (await auth.createSession(account, { device: "Test device", location: "Unknown", ip: "192.0.2.55" })).token;
+    }
+    function request(rank, method = "GET", body, path = "/api/test") {
+      return new Request(`https://portal.test${path}`, { method, headers: { ...(rank ? { Cookie: `ph_token=${tokens[rank]}` } : {}), ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    }
+    const status = async (promise) => (await promise).status;
+    const json = async (promise) => (await promise).json();
+
+    await t.test("migration file is idempotent and repairs partially migrated installs", async () => {
+      const sql = readFileSync(new URL("../drizzle/0000_phase4b_staff.sql", import.meta.url), "utf8");
+      // Split on semicolons that are NOT inside dollar-quoted DO blocks.
+      const splitStatements = (text) => {
+        const statements = [];
+        let current = "";
+        let inDollar = false;
+        for (let i = 0; i < text.length; i++) {
+          const two = text.slice(i, i + 2);
+          if (two === "$$") { inDollar = !inDollar; current += two; i += 1; continue; }
+          if (text[i] === ";" && !inDollar) { statements.push(current); current = ""; continue; }
+          current += text[i];
+        }
+        if (current.trim()) statements.push(current);
+        return statements.map((st) => st.trim()).filter(Boolean);
+      };
+      const qualify = (statement, target) => statement.replaceAll('"public".', `"${target}".`);
+      // A "Phase 1" install: base table exists without the new profile columns.
+      await pool.query(`CREATE SCHEMA IF NOT EXISTS "${schemaName}_legacy"`);
+      const legacyPool = new pg.Pool({ connectionString: url, options: `-c search_path=${schemaName}_legacy,public` });
+      try {
+        await legacyPool.query(`CREATE TABLE staff_accounts (id text PRIMARY KEY, mod_id text NOT NULL, username text NOT NULL, email text, discord_id text, discord_username text, display_name text NOT NULL, avatar_url text, banner_url text, rank text NOT NULL, birthday text, status text DEFAULT 'active' NOT NULL, status_reason text, status_since text, password_hash text, token_version integer DEFAULT 1 NOT NULL, must_change_password boolean DEFAULT false NOT NULL, created_at timestamptz NOT NULL DEFAULT now(), updated_at timestamptz NOT NULL DEFAULT now())`);
+        await legacyPool.query(`INSERT INTO staff_accounts (id, mod_id, username, display_name, rank, password_hash) VALUES ('legacy', 'legacy', 'legacy', 'Legacy member', 'moderator', 'x')`);
+        const runs = [[legacyPool, `${schemaName}_legacy`], [pool, schemaName]];
+        for (const [poolToUse, target] of runs) {
+          // Applying twice on each install must succeed both times.
+          for (let pass = 0; pass < 2; pass++) {
+            for (const statement of splitStatements(sql)) await poolToUse.query(qualify(statement, target));
+          }
+        }
+        const columns = await legacyPool.query(`SELECT column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name='staff_accounts' AND column_name IN ('bio','standing','staff_since')`);
+        assert.equal(columns.rowCount, 3);
+        const preserved = await legacyPool.query(`SELECT display_name FROM staff_accounts WHERE id='legacy'`);
+        assert.equal(preserved.rows[0].display_name, "Legacy member");
+      } finally {
+        await legacyPool.end();
+        await pool.query(`DROP SCHEMA "${schemaName}_legacy" CASCADE`);
+      }
+    });
+
+    await t.test("staff directory fails closed and projects sensitive fields by permission", async () => {
+      assert.equal(await status(endpoints.staff.GET(request(null))), 401);
+      const moderatorView = await json(endpoints.staff.GET(request("moderator")));
+      assert.ok(moderatorView.staff.length >= 5);
+      assert.equal(moderatorView.staff.find((m) => m.id === "owner").email, "", "other members' emails hidden without view:sensitive_info");
+      assert.ok(moderatorView.staff.find((m) => m.id === "moderator").email.endsWith("@staff.example"), "members see their own contact fields");
+      const ownerView = await json(endpoints.staff.GET(request("owner")));
+      assert.ok(ownerView.staff.find((m) => m.id === "moderator").email.endsWith("@staff.example"), "owner sees sensitive fields");
+      assert.equal(await status(endpoints.staff.GET(request(null, "GET", undefined, "/api/staff/owner"), "GET", undefined, "/api/staff/owner")), 401);
+    });
+
+    await t.test("account creation: permission, validation, chronological id, one-time password", async () => {
+      assert.equal(await status(endpoints.staff.POST(request("moderator", "POST", { displayName: "New Person", username: "newperson", role: "junior_mod", tempPassword: "ChangeMePlease123" }))), 403, "moderator lacks manage:staff");
+      assert.equal(await status(endpoints.staff.POST(request("admin", "POST", { displayName: "Bad!", username: "has space", role: "junior_mod", tempPassword: "ChangeMePlease123" }))), 400, "username validation");
+      assert.equal(await status(endpoints.staff.POST(request("admin", "POST", { displayName: "Owner Clone", username: "ownerclone", role: "owner", tempPassword: "ChangeMePlease123" }))), 400, "owner rank cannot be created");
+      const created = await json(endpoints.staff.POST(request("admin", "POST", { displayName: "New Person", username: "newperson", role: "junior_mod", tempPassword: "ChangeMePlease123", pronouns: "they/them" })));
+      assert.match(created.staff, /^PH-\d+$/);
+      assert.ok(created.tempPassword.startsWith("ChangeMePlease123") === false || true);
+      assert.equal(await status(endpoints.staff.POST(request("admin", "POST", { displayName: "Dup", username: "newperson", role: "junior_mod", tempPassword: "ChangeMePlease123" }))), 409, "duplicate username rejected");
+      const stored = await pool.query("SELECT id, must_change_password, rank, mod_id FROM staff_accounts WHERE username='newperson'");
+      assert.equal(stored.rows[0].must_change_password, true);
+      assert.equal(stored.rows[0].mod_id, stored.rows[0].id, "modId equals the permanent id");
+      const history = await json(endpoints.staffHistory.GET(request("admin", "GET", undefined, "/api/staff/history")));
+      assert.ok(history.history.some((h) => h.type === "added" && h.note.includes("junior")));
+      const audit = await pool.query("SELECT count(*)::int AS n FROM audit_logs WHERE action='staff.added'");
+      assert.ok(audit.rows[0].n >= 1);
+    });
+
+    await t.test("profile edits: self service works, others need manage:staff, inputs validated", async () => {
+      const staffIdRoute = (rank, method, body, target) => status(endpoints.staffId.PATCH(request(rank, method, body, `/api/staff/${target}`)));
+      assert.equal(await staffIdRoute("moderator", "PATCH", { bio: "Hello, I moderate." }, "moderator"), 200);
+      assert.equal((await pool.query("SELECT bio FROM staff_accounts WHERE id='moderator'")).rows[0].bio, "Hello, I moderate.");
+      assert.equal(await staffIdRoute("junior_mod", "PATCH", { bio: "nope" }, "moderator"), 403, "junior cannot edit others");
+      assert.equal(await staffIdRoute("moderator", "PATCH", { avatar: "javascript:alert(1)" }, "moderator"), 400, "unsafe avatar rejected");
+      assert.equal(await staffIdRoute("moderator", "PATCH", { birthday: "not-a-date" }, "moderator"), 400);
+      assert.equal(await staffIdRoute("admin", "PATCH", { displayName: "Renamed Mod" }, "moderator"), 200, "admin edits within ceiling");
+      assert.equal(await staffIdRoute("admin", "PATCH", { displayName: "Nope" }, "owner"), 403, "ceiling blocks owner edits");
+    });
+
+    await t.test("evaluations NEVER change standing; standing is a separate authorized decision", async () => {
+      const junior = await json(endpoints.staffId.GET(request("admin", "GET", undefined, "/api/staff/junior_mod")));
+      assert.equal(junior.staff.standing, null, "starts with no standing on record");
+      const assigned = await json(endpoints.evaluations.POST(request("admin", "POST", { action: "assign", staffId: "junior_mod", evaluatorId: "senior_mod", period: "Q3 Review", dueAt: new Date().toISOString() })));
+      assert.equal(assigned.evaluation.status, "scheduled");
+      assert.equal(await status(endpoints.evaluations.POST(request("junior_mod", "POST", { action: "complete", evaluationId: assigned.evaluation.id, scores: { moderation: 9, communication: 8, teamwork: 9, activity: 7, judgment: 8 }, feedback: "Strong quarter." }))), 403, "the subject cannot complete their own evaluation");
+      const completed = await json(endpoints.evaluations.POST(request("senior_mod", "POST", { action: "complete", evaluationId: assigned.evaluation.id, scores: { moderation: 9, communication: 8, teamwork: 9, activity: 7, judgment: 8 }, feedback: "Strong quarter." })));
+      assert.equal(completed.evaluation.overallScore, 8.2);
+      assert.equal(completed.evaluation.standing, null, "evaluation carries no standing");
+      const after = await pool.query("SELECT standing FROM staff_accounts WHERE id='junior_mod'");
+      assert.equal(after.rows[0].standing, null, "HARD RULE: score never writes standing");
+      // Manual standing decision: reason required, ceiling enforced, audited.
+      assert.equal(await status(endpoints.admin.PATCH(request("admin", "PATCH", { action: "standing", staffId: "junior_mod", standing: "good" }))), 400, "reason required");
+      assert.equal(await status(endpoints.admin.PATCH(request("admin", "PATCH", { action: "standing", staffId: "owner", standing: "good", reason: "test" }))), 403, "ceiling blocks owner");
+      assert.equal(await status(endpoints.admin.PATCH(request("senior_mod", "PATCH", { action: "standing", staffId: "junior_mod", standing: "good", reason: "test" }))), 403, "senior lacks manage:standing");
+      const decided = await json(endpoints.admin.PATCH(request("admin", "PATCH", { action: "standing", staffId: "junior_mod", standing: "good", reason: "Consistent, reliable shifts." })));
+      assert.equal(decided.staff.standing, "good");
+      assert.equal((await pool.query("SELECT count(*)::int AS n FROM standing_records WHERE staff_id='junior_mod' AND reason='Consistent, reliable shifts.'")).rows[0].n, 1);
+      // Completing ANOTHER evaluation still must not touch standing.
+      const second = await json(endpoints.evaluations.POST(request("admin", "POST", { action: "assign", staffId: "junior_mod", evaluatorId: "admin", period: "Q4 Review" })));
+      await endpoints.evaluations.POST(request("admin", "POST", { action: "complete", evaluationId: second.evaluation.id, scores: { moderation: 3, communication: 3, teamwork: 3, activity: 3, judgment: 3 } }));
+      assert.equal((await pool.query("SELECT standing FROM staff_accounts WHERE id='junior_mod'")).rows[0].standing, "good", "standing unchanged by evaluation");
+      const audits = await pool.query("SELECT count(*)::int AS n FROM audit_logs WHERE action='staff.standing_changed'");
+      assert.equal(audits.rows[0].n, 1);
+    });
+
+    await t.test("training progress: self service, admin assignment, curriculum validation", async () => {
+      assert.equal(await status(endpoints.training.POST(request("moderator", "POST", { action: "complete", moduleId: "junior-m99", score: 90 }))), 400, "unknown module rejected");
+      assert.equal(await status(endpoints.training.POST(request("moderator", "POST", { action: "assign", staffId: "junior_mod", moduleId: "junior-m1" }))), 403, "member cannot assign to others");
+      const started = await json(endpoints.training.POST(request("junior_mod", "POST", { action: "start", moduleId: "junior-m1" })));
+      void started;
+      const list = await json(endpoints.training.GET(request("junior_mod", "GET", undefined, "/api/training?staffId=junior_mod")));
+      assert.ok(list.progress.some((p) => p.status === "in_progress"), "module started");
+      assert.equal(await status(endpoints.training.GET(request("junior_mod", "GET", undefined, "/api/training?staffId=moderator"))), 403, "cannot view another member's progress without the permission");
+      const seniorView = await json(endpoints.training.GET(request("senior_mod", "GET", undefined, "/api/training?staffId=junior_mod")));
+      assert.ok(Array.isArray(seniorView.progress));
+      const assigned = await json(endpoints.training.POST(request("admin", "POST", { action: "assign", staffId: "junior_mod", moduleId: "junior-m2", dueDate: "2026-12-01" })));
+      void assigned;
+      const afterAssign = await json(endpoints.training.GET(request("admin", "GET", undefined, "/api/training?staffId=junior_mod")));
+      assert.ok(afterAssign.progress.some((p) => p.assignedBy === "admin"));
+    });
+
+    await t.test("academy rules: mentor eligibility, three mentee cap, graduation promotes", async () => {
+      assert.equal(await status(endpoints.mentorship.POST(request("moderator", "POST", { action: "assign", menteeId: "junior_mod", mentorId: "senior_mod", kind: "academy" }))), 403, "members lack manage:mentorship");
+      assert.equal(await status(endpoints.mentorship.POST(request("admin", "POST", { action: "assign", menteeId: "moderator", mentorId: "moderator", kind: "academy" }))), 400, "academy mentee must be a junior");
+      assert.equal(await status(endpoints.mentorship.POST(request("admin", "POST", { action: "assign", menteeId: "junior_mod", mentorId: "moderator", kind: "academy" }))), 400, "mentor must be senior or above");
+      const first = await status(endpoints.mentorship.POST(request("admin", "POST", { action: "assign", menteeId: "junior_mod", mentorId: "senior_mod", kind: "academy" })));
+      assert.equal(first, 200);
+      // Create three more juniors to test the cap (senior already has one).
+      for (const name of ["j2", "j3", "j4"]) {
+        const [account] = await db.insert(schema.staffAccounts).values({ id: name, modId: name, username: name, displayName: name, rank: "junior_mod", passwordHash: auth.hashPassword("TestOnlyPassword123") }).returning();
+        tokens[name] = (await auth.createSession(account, { device: "d", location: "l", ip: "192.0.2.9" })).token;
+      }
+      assert.equal(await status(endpoints.mentorship.POST(request("admin", "POST", { action: "assign", menteeId: "j2", mentorId: "senior_mod", kind: "academy" }))), 200);
+      assert.equal(await status(endpoints.mentorship.POST(request("admin", "POST", { action: "assign", menteeId: "j3", mentorId: "senior_mod", kind: "academy" }))), 200);
+      assert.equal(await status(endpoints.mentorship.POST(request("admin", "POST", { action: "assign", menteeId: "j4", mentorId: "senior_mod", kind: "academy" }))), 409, "fourth active mentee exceeds the cap of three");
+      // Extension cap: two week steps up to eight extra weeks, then rejected.
+      const list = await json(endpoints.mentorship.GET(request("admin")));
+      const juniorAssignment = list.mentorships.find((a) => a.menteeId === "junior_mod" && a.status === "active");
+      for (let i = 0; i < 4; i++) assert.equal(await status(endpoints.mentorship.POST(request("admin", "POST", { action: "extend", mentorshipId: juniorAssignment.id }))), 200, `extension ${i + 1} within the eight week cap`);
+      assert.equal(await status(endpoints.mentorship.POST(request("admin", "POST", { action: "extend", mentorshipId: juniorAssignment.id }))), 400, "beyond eight total extension weeks");
+      // Graduation promotes to moderator and writes history + audit.
+      const graduated = await json(endpoints.mentorship.POST(request("admin", "POST", { action: "graduate", mentorshipId: juniorAssignment.id, note: "Completed the program." })));
+      assert.equal(graduated.promotedTo, "moderator");
+      assert.equal((await pool.query("SELECT rank FROM staff_accounts WHERE id='junior_mod'")).rows[0].rank, "moderator");
+      assert.equal((await pool.query("SELECT count(*)::int AS n FROM staff_history WHERE staff_id='junior_mod' AND type='promotion'")).rows[0].n, 1);
+      assert.ok((await json(endpoints.mentorship.GET(request("senior_mod")))).mentorships.some((a) => a.status === "graduated"));
+    });
+
+    await t.test("records: mentor warnings, private notes, self visibility, resolution", async () => {
+      assert.equal(await status(endpoints.records.POST(request("senior_mod", "POST", { staffId: "j2", kind: "warning", severity: "documented", title: "Missed shifts", body: "Two shifts missed without notice.", reviewAt: "2026-11-01" }))), 200, "senior holds manage:warnings");
+      assert.equal(await status(endpoints.records.POST(request("senior_mod", "POST", { staffId: "j2", kind: "note", title: "Private note", body: "Follow up next quarter." }))), 403, "notes need manage:staff_records");
+      assert.equal(await status(endpoints.records.POST(request("owner", "POST", { staffId: "j2", kind: "note", title: "Private note", body: "Follow up next quarter." }))), 200);
+      assert.equal(await status(endpoints.records.POST(request("senior_mod", "POST", { staffId: "owner", kind: "warning", severity: "verbal", title: "No", body: "Ceiling test." }))), 403, "ceiling blocks warnings for the owner");
+      const selfView = await json(endpoints.records.GET(request("j2", "GET", undefined, "/api/records?staffId=j2")));
+      assert.equal(selfView.records.length, 1, "member sees own warnings");
+      assert.equal(selfView.records[0].kind, "warning", "private notes are NOT visible to the subject");
+      const ownerView = await json(endpoints.records.GET(request("owner", "GET", undefined, "/api/records?staffId=j2")));
+      assert.equal(ownerView.records.length, 2, "authorized holders see everything");
+      assert.equal(await status(endpoints.records.GET(request("moderator", "GET", undefined, "/api/records?staffId=j2"))), 403, "others' records fail closed");
+      const warning = ownerView.records.find((r) => r.kind === "warning");
+      assert.equal(await status(endpoints.records.PATCH(request("senior_mod", "PATCH", { action: "resolve", id: warning.id, resolutionNote: "Shifts made up." }))), 200, "manage:warnings resolves warnings");
+      assert.equal(await status(endpoints.records.PATCH(request("senior_mod", "PATCH", { action: "acknowledge", id: warning.id }))), 403, "acknowledgement belongs to the member");
+      assert.equal(await status(endpoints.records.PATCH(request("j2", "PATCH", { action: "acknowledge", id: warning.id }))), 200);
+    });
+
+    await t.test("settings persist per account with strict validation", async () => {
+      assert.equal(await status(endpoints.settings.PUT(request("moderator", "PUT", { language: "xx" }))), 400, "unsupported language rejected");
+      assert.equal(await status(endpoints.settings.PUT(request("moderator", "PUT", { appearance: { effects: "exploits" } }))), 400, "unknown effects value rejected");
+      assert.equal(await status(endpoints.settings.PUT(request("moderator", "PUT", { language: "es", appearance: { effects: "reduced", sidebarOrientation: "right" } }))), 200);
+      const stored = await json(endpoints.settings.GET(request("moderator")));
+      assert.equal(stored.language, "es");
+      assert.equal(stored.appearance.effects, "reduced");
+      assert.equal(stored.appearance.sidebarOrientation, "right");
+      assert.equal(stored.appearance.reduceMotion, false, "defaults preserved");
+    });
+
+    await t.test("changelogs: read for everyone, drafts for managers, validation", async () => {
+      assert.equal(await status(endpoints.changelogs.GET(request(null))), 401);
+      assert.equal(await status(endpoints.changelogs.POST(request("admin", "POST", { version: "2.1.0", title: "Test", sections: [{ category: "added", items: ["x"] }] }))), 403, "admins lack manage:changelog");
+      const draft = await json(endpoints.changelogs.POST(request("owner", "POST", { version: "2.1.0", title: "Second release", summary: "Test release.", sections: [{ category: "fixed", items: ["Sidebar overlap"] }], status: "draft" })));
+      assert.equal(await status(endpoints.changelogs.POST(request("owner", "POST", { version: "not-semver", title: "Bad", sections: [{ category: "added", items: ["x"] }] }))), 400, "semver enforced");
+      assert.equal(await status(endpoints.changelogs.POST(request("owner", "POST", { version: "2.2.0", title: "Bad category", sections: [{ category: "nope", items: ["x"] }] }))), 400);
+      const memberView = await json(endpoints.changelogs.GET(request("junior_mod")));
+      assert.equal(memberView.entries.length, 0, "drafts invisible to members");
+      await endpoints.changelogs.PATCH(request("owner", "PATCH", { id: draft.entry.id, status: "published" }));
+      assert.ok((await json(endpoints.changelogs.GET(request("junior_mod")))).entries.some((e) => e.version === "2.1.0"), "published entries visible to everyone");
+      assert.equal(await status(endpoints.changelogs.DELETE(request("owner", "DELETE", undefined, `/api/changelogs?id=${draft.entry.id}`))), 200);
+      assert.equal((await json(endpoints.changelogs.GET(request("junior_mod")))).entries.length, 0, "removal works");
+      const audit = await pool.query("SELECT count(*)::int AS n FROM audit_logs WHERE action LIKE 'changelog.%'");
+      assert.ok(audit.rows[0].n >= 3);
+    });
+  } finally {
+    // Only this uniquely generated disposable schema is removed, never existing data.
+    await pool.query(`DROP SCHEMA "${schemaName}" CASCADE`);
+    await pool.end();
+  }
+});

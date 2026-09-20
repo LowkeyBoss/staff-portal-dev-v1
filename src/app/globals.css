@@ -292,6 +292,7 @@
 .rank-card {
   transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.25s ease;
 }
+.rank-card { transition-duration: 0.15s !important; }
 .rank-card:hover {
   transform: translateY(-2px);
   box-shadow: 0 0 0 1.5px color-mix(in oklab, var(--rank) 65%, transparent), 0 18px 40px -20px color-mix(in oklab, var(--rank) 60%, transparent);
@@ -301,7 +302,7 @@
 .impersonating-outline { box-shadow: inset 0 0 0 2px color-mix(in oklab, #f59e0b 70%, transparent), inset 0 0 44px -18px #f59e0b; }
 
 /* Modal polish: subtle lift while hovered */
-.modal-panel { transition: box-shadow 0.3s ease, transform 0.3s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.3s ease; }
+.modal-panel { transition: box-shadow 0.18s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.18s ease; }
 .modal-panel:hover { border-color: color-mix(in oklab, var(--accent) 30%, var(--border-strong)); box-shadow: 0 28px 70px -22px rgba(0, 0, 0, 0.8), 0 0 0 1px color-mix(in oklab, var(--accent) 18%, transparent); }
 
 /* Native select polish */
@@ -313,18 +314,42 @@ select optgroup { background: var(--surface-2); color: var(--text-subtle); font-
 .drag-handle:active { cursor: grabbing; }
 
 /* ================================================================== */
-/*  Motion preferences                                                 */
+/*  Motion preferences and effects level                                */
 /* ================================================================== */
+/* "reduced" softens motion instead of aborting it: transitions keep a  */
+/* short, calm fade (hover feedback stays usable) and looping decor     */
+/* animations settle after a single cycle.                              */
+html[data-effects="reduced"] *,
+html[data-effects="reduced"] *::before,
+html[data-effects="reduced"] *::after {
+  animation-duration: 0.25s !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.12s !important;
+  scroll-behavior: auto !important;
+}
+html[data-effects="reduced"] .animate-shimmer,
+html[data-effects="reduced"] .shine::after { animation: none !important; }
+html[data-effects="disabled"] *,
+html[data-effects="disabled"] *::before,
+html[data-effects="disabled"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}
+/* The system-level accessibility preference behaves like "reduced"     */
+/* unless effects are explicitly disabled or enabled overrides exist.   */
 @media (prefers-reduced-motion: reduce) {
-  html:not([data-reduce-motion="false"]) *,
-  html:not([data-reduce-motion="false"]) *::before,
-  html:not([data-reduce-motion="false"]) *::after {
-    animation-duration: 0.01ms !important;
+  html:not([data-effects="enabled"]):not([data-effects="disabled"]):not([data-reduce-motion="false"]) *,
+  html:not([data-effects="enabled"]):not([data-effects="disabled"]):not([data-reduce-motion="false"]) *::before,
+  html:not([data-effects="enabled"]):not([data-effects="disabled"]):not([data-reduce-motion="false"]) *::after {
+    animation-duration: 0.25s !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    transition-duration: 0.12s !important;
     scroll-behavior: auto !important;
   }
 }
+/* Explicit per-account reduce-motion toggle wins over everything. */
 html[data-reduce-motion="true"] *,
 html[data-reduce-motion="true"] *::before,
 html[data-reduce-motion="true"] *::after {
@@ -333,3 +358,12 @@ html[data-reduce-motion="true"] *::after {
   transition-duration: 0.01ms !important;
   scroll-behavior: auto !important;
 }
+
+/* Text selection: content is selectable everywhere; controls opt out.  */
+button, [role="button"], nav a, summary label { user-select: none; -webkit-user-select: none; }
+main p, main h1, main h2, main h3, main h4, main h5, main h6, main li, main td, main th, main dd, main dt, main blockquote, main code, main pre, main span { user-select: text; -webkit-user-select: text; }
+::selection { background: color-mix(in oklab, var(--accent) 30%, transparent); color: var(--text); }
+
+/* Permission revalidation masks all surfaces, including body-portaled dialogs. */
+html[data-permission-check="true"] body,
+html[data-permission-check="true"] body * { visibility: hidden !important; }

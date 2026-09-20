@@ -2,11 +2,13 @@
 
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useMemo, useState } from "react";
-import { Download, ScrollText, ShieldAlert } from "lucide-react";
+import { Download, Eye, ScrollText, ShieldAlert } from "lucide-react";
 import type { AuditAction, AuditEntry, AuditSeverity } from "@/lib/types";
 import type { IconName } from "@/config/icons";
 import { cn, formatDate, formatRelative } from "@/lib/utils";
-import { auditService, staffService } from "@/services";
+import { IS_PRODUCTION } from "@/config/app.config";
+import { auditStats } from "@/services/api/audit";
+import { auditService } from "@/services";
 import { useAsync } from "@/hooks/use-async";
 import { useDebouncedValue } from "@/hooks/use-misc";
 import { useAuth } from "@/providers/auth-provider";
@@ -68,7 +70,9 @@ function Audit() {
   const debounced = useDebouncedValue(query, 200);
 
   const { data, loading, error, reload } = useAsync(async () => {
-    const [entries, stats, staff] = await Promise.all([auditService.list({ limit: 800 }), auditService.stats(), staffService.list({ includeTerminated: can("view:sensitive_info") })]);
+    const entries = await auditService.list({ limit: 800 });
+    const stats = auditStats(entries);
+    const staff = [...new Map(entries.filter((e) => e.actorId).map((e) => [e.actorId!, { id: e.actorId!, displayName: e.actorName, avatar: null }])).values()];
     return { entries, stats, staff };
   }, [can], { key: "audit:all" });
 
@@ -101,8 +105,8 @@ function Audit() {
   const shown = filtered.slice((page - 1) * PAGE, page * PAGE);
 
   const exportCsv = () => {
-    const rows = [["Timestamp", "Actor", "Action", "Severity", "Target", "Summary", "Detail", "Impersonating", "IP"], ...filtered.map((e) => [e.at, e.actorName, e.action, e.severity, e.targetName ?? "", e.summary, e.detail ?? "", e.impersonating ?? "", e.ip ?? ""])];
-    const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
+    const rows = [["Timestamp", "Actor", "Action", "Severity", "Target", "Summary", "Detail", "Impersonating", ...(can("view:ip_details") ? ["IP"] : [])], ...filtered.map((e) => [e.at, e.actorName, e.action, e.severity, e.targetName ?? "", e.summary, e.detail ?? "", e.impersonating ?? "", ...(can("view:ip_details") ? [e.ip ?? ""] : [])])];
+    const csv = rows.map((r) => r.map((c) => `"${( /^[=+@\-\t\r]/.test(String(c)) ? `'${c}` : String(c)).replace(/"/g, '""')}"`).join(",")).join("\n");
     const blob = new Blob([csv], { type: "text/csv" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
@@ -114,7 +118,7 @@ function Audit() {
 
   return (
     <div>
-      <PageHeader eyebrow="Management" title="Audit Log" description="A complete, tamper-evident record of every action taken inside the portal, including sign-ins, staff changes, evaluations, permission edits, warnings and impersonations." actions={<Button variant="secondary" leftIcon={<Download className="h-4 w-4" />} onClick={exportCsv} disabled={loading}>Export CSV</Button>} />
+      <PageHeader eyebrow="Management" title="Audit Log" description={IS_PRODUCTION ? "Recent security and administrative events from PostgreSQL. Filters, export and summary cards cover the latest 800 events; this is not an all-time archive or a tamper-evident ledger." : "Recent recorded actions inside the demo portal."} actions={<Button variant="secondary" leftIcon={<Download className="h-4 w-4" />} onClick={exportCsv} disabled={loading}>Export CSV</Button>} />
 
       {loading ? <SkeletonStats /> : data && (
         <div className="stagger mb-6 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
@@ -178,31 +182,74 @@ function Audit() {
         </>
       )}
 
-      <Modal open={!!open} onClose={() => setOpen(null)} title="Audit entry" size="md" footer={<Button onClick={() => setOpen(null)}>Close</Button>}>
-        {open && (
-          <dl className="space-y-3 text-sm">
-            {[
-              ["Action", open.action],
-              ["Severity", SEVERITY[open.severity].label],
-              ["Actor", `${open.actorName}${open.actorId ? ` (${open.actorId})` : ""}`],
-              ["Impersonating", open.impersonating ?? "—"],
-              ["Target", open.targetName ? `${open.targetName} (${open.targetId})` : "—"],
-              ["Summary", open.summary],
-              ["Detail", open.detail ?? "—"],
-              ["IP address", open.ip ?? "—"],
-              ["Timestamp", formatDate(open.at, "long") + " · " + formatDate(open.at, "time")],
-            ].map(([k, v]) => (
-              <div key={k as string} className="grid gap-1 rounded-xl border border-border bg-surface-2/50 p-3 sm:grid-cols-[140px_minmax(0,1fr)] sm:gap-3">
-                <dt className="text-xs font-semibold uppercase tracking-wider text-subtle">{k}</dt>
-                <dd className={cn("break-words text-fg", k === "Action" && "font-mono text-xs")}>{v}</dd>
+      <Modal open={!!open} onClose={() => setOpen(null)} title="Audit entry" size="md" footer={<div className="flex w-full flex-wrap items-center justify-between gap-2"><code className="truncate font-mono text-[11px] text-subtle">ID {open?.id}</code><Button onClick={() => setOpen(null)}>Close</Button></div>}>
+        {open && (() => {
+          const sev = SEVERITY[open.severity];
+          const actor = data?.staff.find((s) => s.id === open.actorId);
+          const impersonator = open.impersonating ? data?.staff.find((s) => s.displayName === open.impersonating) : null;
+          return (
+            <div className="space-y-4">
+              {/* Header: severity, summary and actor at a glance */}
+              <div className="flex items-start gap-3 rounded-2xl border border-border bg-surface-2/50 p-4">
+                <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl" style={{ background: `color-mix(in oklab, ${sev.hex} 16%, transparent)`, color: sev.hex }}>
+                  <MetaIcon name={sev.icon} className="h-5 w-5" />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge tone={open.severity === "critical" ? "danger" : open.severity === "warning" ? "warning" : "neutral"} size="sm">{sev.label}</Badge>
+                    <code className="rounded-md bg-surface-3 px-1.5 py-0.5 font-mono text-[11px] text-muted">{open.action}</code>
+                    {open.impersonating && <Badge tone="warning" size="sm">While impersonating</Badge>}
+                  </div>
+                  <p className="mt-1.5 break-words text-sm font-semibold text-fg">{open.summary}</p>
+                  <p className="mt-1 text-xs text-subtle">{formatDate(open.at, "long")} · {formatDate(open.at, "time")}</p>
+                </div>
               </div>
-            ))}
-          </dl>
-        )}
+
+              {/* People: actor, impersonator, target */}
+              <dl className="grid gap-3 sm:grid-cols-2">
+                <div className="rounded-xl border border-border p-3">
+                  <dt className="text-[11px] font-semibold uppercase tracking-wider text-subtle">Actor</dt>
+                  <dd className="mt-1.5 flex min-w-0 items-center gap-2">
+                    <Avatar name={open.actorName} src={actor?.avatar} size="sm" />
+                    <span className="min-w-0"><span className="block truncate text-sm font-medium text-fg">{open.actorName}</span>{open.actorId && <span className="block truncate font-mono text-[11px] text-subtle">{open.actorId}</span>}</span>
+                  </dd>
+                </div>
+                <div className="rounded-xl border border-border p-3">
+                  <dt className="text-[11px] font-semibold uppercase tracking-wider text-subtle">Target</dt>
+                  <dd className="mt-1.5 min-w-0">
+                    {open.targetName ? (
+                      <span className="block truncate text-sm font-medium text-fg">{open.targetName}{open.targetId && <span className="ml-1.5 font-mono text-[11px] text-subtle">{open.targetId}</span>}</span>
+                    ) : (
+                      <span className="text-sm text-subtle">No specific target</span>
+                    )}
+                  </dd>
+                </div>
+              </dl>
+              {open.impersonating && (
+                <div className="flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-fg">
+                  <Eye className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-300" />
+                  <span>Performed by <strong>{open.impersonating}</strong> while impersonating{impersonator ? " (impersonator)" : ""}.</span>
+                </div>
+              )}
+
+              {/* Detail block */}
+              <div className="rounded-xl border border-border p-3">
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-subtle">Detail</p>
+                <p className={cn("mt-1.5 break-words text-sm leading-6", open.detail ? "text-fg" : "text-subtle")}>{open.detail ?? "No additional detail was recorded."}</p>
+              </div>
+              {can("view:ip_details") && (
+                <div className="rounded-xl border border-border p-3">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-subtle">IP address</p>
+                  <p className="mt-1.5 break-words font-mono text-sm text-fg">{open.ip ?? "Not recorded"}</p>
+                </div>
+              )}
+            </div>
+          );
+        })()}
       </Modal>
 
       <Card className="mt-6">
-        <CardHeader title="Events over the last 14 days" description="Recorded automatically by every mutation in the portal" />
+        <CardHeader title="Events over the last 14 days" description="UTC dates, within the recent-event window" />
         <div className="flex items-end gap-1.5" style={{ height: 140 }}>
           {data?.stats.timeline.map((d) => {
             const max = Math.max(...data.stats.timeline.map((x) => x.value), 1);

@@ -50,6 +50,7 @@ function makeLoader(env = {}, stubs = {}) {
     "@/config/ranks": () => run("../src/config/ranks.ts"),
     "@/server/token": () => run("../src/server/token.ts"),
     "./token": () => run("../src/server/token.ts"),
+    "./ip-privacy": () => run("../src/server/ip-privacy.ts"),
     "@/server/oauth-state": () => run("../src/server/oauth-state.ts"),
     "./oauth-state": () => run("../src/server/oauth-state.ts"),
     "@/lib/types": () => ({}),
@@ -98,7 +99,10 @@ test("cookie name defaults to ph_token and middleware + server auth share it", (
   const request = makeRequest("/dashboard", "");
   const res = middleware.middleware(request);
   assert.equal(res.kind, "redirect", "no cookie in production must redirect");
-  assert.ok(String(res.url).includes("/login?next="));
+  // Phase 4F: the portal home IS the login page, and normal sign-in carries no
+  // user-controllable `next` parameter (no open-redirect surface).
+  assert.ok(String(res.url).endsWith("/") || String(res.url).endsWith("/login") === false && new URL(String(res.url)).pathname === "/", "middleware redirects to the home login page");
+  assert.ok(!String(res.url).includes("next="), "no next parameter in the normal login redirect");
 });
 
 test("PH_TOKEN_COOKIE override is honored consistently (Phase 1 mismatch resolved)", () => {
@@ -467,10 +471,12 @@ test("first-login password requirement and impersonation guards reject server-si
 
 test("every mutating auth route enforces impersonation/password guards in source", () => {
   const routes = {
-    "../src/app/api/auth/sessions/route.ts": ["readImpersonationTarget", "requirePasswordChanged"],
-    "../src/app/api/auth/impersonation/route.ts": ["requirePasswordChanged", "ROLE_PERMISSIONS", "roleRank"],
-    "../src/app/api/auth/password/route.ts": ["readImpersonationTarget"],
+    "../src/app/api/auth/sessions/route.ts": ["authorize", "mutation: true"],
+    "../src/app/api/auth/impersonation/route.ts": ["authorize", "view:impersonation", "roleRank", "mutation: true"],
+    "../src/app/api/auth/password/route.ts": ["authorize", "mutation: true", "allowPasswordChange: true"],
   };
+  const guard = readFileSync(new URL("../src/server/authorization.ts", import.meta.url), "utf8");
+  assert.ok(guard.includes("readImpersonationTarget") && guard.includes("requirePasswordChanged"));
   for (const [file, markers] of Object.entries(routes)) {
     const source = readFileSync(new URL(file, import.meta.url), "utf8");
     for (const marker of markers) {

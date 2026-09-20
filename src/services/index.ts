@@ -3,19 +3,24 @@
  *
  * The UI imports services from here only. Authentication and account/session
  * administration swap to the real API automatically in production
- * (`NEXT_PUBLIC_APP_ENV=production`); every other service still runs on the mock layer
- * until its `/api/*` counterpart exists. To finish the migration, implement the
+ * (`NEXT_PUBLIC_APP_ENV=production`); unmigrated services fail explicitly in production
+ * until their `/api/*` counterparts exist. Demo services never back real accounts. To finish the migration, implement the
  * interfaces in `./types.ts` against the API and swap the assignments below — no
  * component changes required.
  */
 import { IS_PRODUCTION } from "@/config/app.config";
 import type {
   AnalyticsService, AnnouncementService, ApplicationsService, AuditService, AuthService, CalendarService, DashboardService,
-  EvaluationService, HandbookService, MentorshipService, ModerationService, NotificationService, PermissionsService,
-  RequestService, ResourceService, SearchService, SessionService, SettingsService, StaffService, SuggestionService,
-  TeamService, TrainingService, UploadService,
+  ChangelogService, EvaluationService, HandbookService, MentorshipService, ModerationService, NotificationService,
+  PermissionsService, RecordsService, RequestService, ResourceService, SearchService, SessionService, SettingsService,
+  StaffService, SuggestionService, TeamService, TrainingService, UploadService,
 } from "./types";
+import { apiPermissionsService } from "./api/permissions";
+import { apiAuditService } from "./api/audit";
+import { unavailableService } from "./unavailable";
 import { apiAuthService } from "./api/auth";
+import { apiChangelogService, apiEvaluationService, apiMentorshipService, apiRecordsService, apiStaffService, apiTrainingService } from "./api/staff";
+import { apiSettingsService } from "./api/settings";
 import { apiSessionService } from "./api/sessions";
 import { mockAuthService } from "./mock/auth";
 import { mockStaffService } from "./mock/staff";
@@ -30,33 +35,35 @@ import { mockApplicationsService, mockTeamService } from "./mock/teams";
 import { resetState, subscribe } from "./mock/store";
 
 export const authService: AuthService = IS_PRODUCTION ? apiAuthService : mockAuthService;
-export const staffService: StaffService = mockStaffService;
-export const evaluationService: EvaluationService = mockEvaluationService;
-export const resourceService: ResourceService = mockResourceService;
-export const handbookService: HandbookService = mockHandbookService;
-export const moderationService: ModerationService = mockModerationService;
-export const searchService: SearchService = mockSearchService;
-export const trainingService: TrainingService = mockTrainingService;
-export const announcementService: AnnouncementService = mockAnnouncementService;
-export const notificationService: NotificationService = mockNotificationService;
-export const calendarService: CalendarService = mockCalendarService;
-export const dashboardService: DashboardService = mockDashboardService;
-export const requestService: RequestService = mockRequestService;
-export const suggestionService: SuggestionService = mockSuggestionService;
-export const auditService: AuditService = mockAuditService;
-export const permissionsService: PermissionsService = mockPermissionsService;
+export const staffService: StaffService = IS_PRODUCTION ? apiStaffService : mockStaffService;
+export const evaluationService: EvaluationService = IS_PRODUCTION ? apiEvaluationService : mockEvaluationService;
+export const resourceService: ResourceService = IS_PRODUCTION ? unavailableService<ResourceService>("resourceService") : mockResourceService;
+export const handbookService: HandbookService = IS_PRODUCTION ? unavailableService<HandbookService>("handbookService") : mockHandbookService;
+export const moderationService: ModerationService = IS_PRODUCTION ? unavailableService<ModerationService>("moderationService") : mockModerationService;
+export const searchService: SearchService = IS_PRODUCTION ? unavailableService<SearchService>("searchService") : mockSearchService;
+export const trainingService: TrainingService = IS_PRODUCTION ? apiTrainingService : mockTrainingService;
+export const announcementService: AnnouncementService = IS_PRODUCTION ? unavailableService<AnnouncementService>("announcementService") : mockAnnouncementService;
+export const notificationService: NotificationService = IS_PRODUCTION ? unavailableService<NotificationService>("notificationService") : mockNotificationService;
+export const calendarService: CalendarService = IS_PRODUCTION ? unavailableService<CalendarService>("calendarService") : mockCalendarService;
+export const dashboardService: DashboardService = IS_PRODUCTION ? unavailableService<DashboardService>("dashboardService") : mockDashboardService;
+export const requestService: RequestService = IS_PRODUCTION ? unavailableService<RequestService>("requestService") : mockRequestService;
+export const suggestionService: SuggestionService = IS_PRODUCTION ? unavailableService<SuggestionService>("suggestionService") : mockSuggestionService;
+export const auditService: AuditService = IS_PRODUCTION ? apiAuditService : mockAuditService;
+export const permissionsService: PermissionsService = IS_PRODUCTION ? apiPermissionsService : mockPermissionsService;
 export const sessionService: SessionService = IS_PRODUCTION ? apiSessionService : mockSessionService;
-export const mentorshipService: MentorshipService = mockMentorshipService;
-export const analyticsService: AnalyticsService = mockAnalyticsService;
-export const settingsService: SettingsService = mockSettingsService;
-export const uploadService: UploadService = mockUploadService;
-export const teamService: TeamService = mockTeamService;
-export const applicationsService: ApplicationsService = mockApplicationsService;
+export const mentorshipService: MentorshipService = IS_PRODUCTION ? apiMentorshipService : mockMentorshipService;
+export const analyticsService: AnalyticsService = IS_PRODUCTION ? unavailableService<AnalyticsService>("analyticsService") : mockAnalyticsService;
+export const settingsService: SettingsService = IS_PRODUCTION ? apiSettingsService : mockSettingsService;
+export const uploadService: UploadService = IS_PRODUCTION ? unavailableService<UploadService>("uploadService") : mockUploadService;
+export const teamService: TeamService = IS_PRODUCTION ? unavailableService<TeamService>("teamService") : mockTeamService;
+export const applicationsService: ApplicationsService = IS_PRODUCTION ? unavailableService<ApplicationsService>("applicationsService") : mockApplicationsService;
+export const recordsService: RecordsService = IS_PRODUCTION ? apiRecordsService : unavailableService<RecordsService>("recordsService");
+export const changelogService: ChangelogService = IS_PRODUCTION ? apiChangelogService : unavailableService<ChangelogService>("changelogService");
 
 /** Notifies listeners whenever data changes (would map to websockets/polling with a real API). */
-export const subscribeToChanges = subscribe;
+export const subscribeToChanges: typeof subscribe = IS_PRODUCTION ? () => () => undefined : subscribe;
 
 /** Demo-only helper to restore the sample dataset. */
-export const resetDemoData = resetState;
+export const resetDemoData = () => { if (IS_PRODUCTION) throw new Error("Demo reset is disabled in production."); return resetState(); };
 
 export type * from "./types";

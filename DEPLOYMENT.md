@@ -481,3 +481,23 @@ notification/application workflow gaps. Production mode still uses mock business
 services in many places.
 
 Do not interpret a deterministic build as approval to expose real staff data.
+
+## Phase 4A — approved security foundation
+
+See [docs/PHASE-4A.md](docs/PHASE-4A.md) for the authoritative permission policy,
+API contracts, live-update timing, production safety/availability changes, validation
+and remaining Phase 4 slices. This section supersedes the earlier statements that
+production uses mock business services or rank-only administrative authorization.
+
+- Global permission overrides and audit reads now use PostgreSQL. Existing sensitive
+  account/session operations use the centralized, current-data server guard.
+- Active sessions revalidate permissions every 15 seconds in the foreground and on
+  focus/reconnect. Checks do not renew tokens or keep idle sessions alive.
+- Owner-only IP access by default; other ranks require an explicit grant. Unauthorized
+  audit data is redacted before serialization, not merely hidden in the UI.
+- Unmigrated business services are explicitly unavailable in production, rather than
+  silently reading/writing browser-local sample records. Demo workflows remain.
+- No production migration, seed, schema change, dependency or required environment
+  change. Optional `TEST_DATABASE_URL` is exclusively for disposable DB tests.
+- This is **Phase 4A only**, not full Phase 4, a general production-readiness claim,
+  homepage routing implementation, or authorization to begin Phase 5.

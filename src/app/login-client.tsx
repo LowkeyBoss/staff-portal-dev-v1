@@ -30,8 +30,9 @@ function LoginScreen() {
   const params = useSearchParams();
   const toast = useToast();
   // Same-origin return paths only — rejects protocol-relative, absolute and backslash paths.
-  const nextParam = params.get("next");
-  const next = nextParam && nextParam.startsWith("/") && !nextParam.startsWith("//") && !nextParam.includes("\\") ? nextParam : "/dashboard";
+  // Normal sign-in always lands on the dashboard; return paths are handled by
+  // validated OAuth state, never by a user-controllable query parameter.
+  const next = "/dashboard";
   const reason = params.get("reason");
   const queryError = params.get("error");
 

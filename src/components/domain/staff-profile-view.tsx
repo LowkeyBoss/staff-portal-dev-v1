@@ -3,12 +3,12 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { ArrowLeft, Clock, Crown, Flag, Globe, Hash, Heart, Mail, Pencil, ShieldCheck, Ticket, Zap } from "lucide-react";
-import type { Evaluation, HistoryEventType } from "@/lib/types";
+import type { Evaluation, HistoryEventType, StaffRecord } from "@/lib/types";
 import type { IconName } from "@/config/icons";
 import { rankVars } from "@/config/ranks";
-import { ROLE_META, STANDING_META, canManageRole, roleRank } from "@/lib/permissions";
+import { ROLE_META, STANDING_META, canManageRole, roleRank, standingMeta, standingScoreLabel } from "@/lib/permissions";
 import { formatDate, formatRelative, localTime, pluralize } from "@/lib/utils";
-import { evaluationService, settingsService, staffService, teamService, trainingService } from "@/services";
+import { evaluationService, recordsService, settingsService, staffService, teamService, trainingService } from "@/services";
 import { useAsync } from "@/hooks/use-async";
 import { useStaffDirectory } from "@/hooks/use-staff";
 import { useAuth, useCurrentUser } from "@/providers/auth-provider";
@@ -18,6 +18,10 @@ import { Card, CardHeader } from "@/components/ui/card";
 import { LinkButton } from "@/components/ui/button";
 import { Tabs, type TabItem } from "@/components/ui/tabs";
 import { EmptyState, ErrorState, Skeleton, SkeletonCard } from "@/components/ui/feedback";
+import { Button } from "@/components/ui/button";
+import { Field, Input, Textarea } from "@/components/ui/form";
+import { SelectMenu } from "@/components/ui/select-menu";
+import { Modal } from "@/components/ui/modal";
 import { LineChart } from "@/components/ui/charts";
 import { ProgressBar, RadialProgress } from "@/components/ui/progress";
 import { Timeline, type TimelineEntry } from "@/components/ui/timeline";
@@ -26,7 +30,7 @@ import { RoleBadge, StandingBadge, StatusBadge, ToneChip } from "./badges";
 import { EvaluationCard, EvaluationDetailModal } from "./evaluation-card";
 import { IconText } from "@/components/ui/icon";
 
-type Tab = "overview" | "evaluations" | "training" | "history";
+type Tab = "overview" | "evaluations" | "training" | "records" | "history";
 
 export const HISTORY_META: Record<HistoryEventType, { label: string; icon: IconName; hex: string }> = {
   promotion: { label: "Promotion", icon: "historyPromotion", hex: "#34d399" },
@@ -71,9 +75,138 @@ export const RELATIONSHIP_LABELS: Record<string, string> = {
   duo: "Moderation duo",
 };
 
+/**
+ * Administrative records tab (Phase 4E). Holders of view:staff_records see
+ * everything (warnings, concerns, private notes) and manage:staff_records can
+ * write and resolve; members see their own warnings only, and can acknowledge.
+ */
+function RecordsTab({ staffId, records, canSeeAll, canWrite, onChanged }: { staffId: string; records: StaffRecord[]; canSeeAll: boolean; canWrite: boolean; onChanged(): void }) {
+  const toast = useToast();
+  const [creating, setCreating] = useState(false);
+  const create = async (input: { kind: "warning" | "concern" | "note"; severity: "verbal" | "documented" | "final" | null; title: string; body: string; reviewAt: string | null }) => {
+    await recordsService.create({ staffId, ...input });
+    setCreating(false);
+    onChanged();
+    toast.success("Record saved");
+  };
+  const resolve = async (id: string, note: string) => {
+    await recordsService.resolve(id, note);
+    onChanged();
+    toast.success("Record resolved");
+  };
+  const acknowledge = async (id: string) => {
+    await recordsService.acknowledge(id);
+    onChanged();
+    toast.success("Acknowledged");
+  };
+  const open = records.filter((r) => r.status === "open");
+  const closed = records.filter((r) => r.status !== "open");
+  return (
+    <div className="space-y-4">
+      {!canSeeAll && <p className="rounded-xl border border-border bg-surface-2/60 p-3 text-sm text-muted">You are seeing your own warnings. Concerns and administrative notes are visible only to authorized staff.</p>}
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-sm font-semibold text-fg">Open records ({open.length})</h2>
+        {canWrite && <Button size="sm" variant="primary" onClick={() => setCreating(true)}>New record</Button>}
+      </div>
+      {open.length === 0 ? (
+        <EmptyState compact emoji="" title="Nothing open" description="No open records for this member." />
+      ) : (
+        <div className="space-y-3">
+          {open.map((record) => <RecordCard key={record.id} record={record} canSeeAll={canSeeAll} canWrite={canWrite} canAcknowledge={record.staffId === staffId} onResolve={resolve} onAcknowledge={acknowledge} />)}
+        </div>
+      )}
+      {closed.length > 0 && (
+        <Card padding="sm">
+          <CardHeader title="Resolved" description={`${closed.length} record${closed.length === 1 ? "" : "s"} in the archive.`} />
+          <div className="space-y-3">
+            {closed.map((record) => <RecordCard key={record.id} record={record} canSeeAll={canSeeAll} canWrite={false} canAcknowledge={false} onResolve={resolve} onAcknowledge={acknowledge} />)}
+          </div>
+        </Card>
+      )}
+      {creating && <RecordForm onClose={() => setCreating(false)} onSave={create} />}
+    </div>
+  );
+}
+
+const RECORD_KIND_META = {
+  warning: { label: "Warning", hex: "#fb923c" },
+  concern: { label: "Concern", hex: "#fbbf24" },
+  note: { label: "Admin note", hex: "#a78bfa" },
+} as const;
+
+function RecordCard({ record, canSeeAll, canWrite, canAcknowledge, onResolve, onAcknowledge }: {
+  record: StaffRecord; canSeeAll: boolean; canWrite: boolean; canAcknowledge: boolean;
+  onResolve(id: string, note: string): Promise<void>; onAcknowledge(id: string): Promise<void>;
+}) {
+  const [resolving, setResolving] = useState(false);
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const kind = RECORD_KIND_META[record.kind];
+  return (
+    <Card padding="sm" className="p-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="rounded-full px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider" style={{ background: `${kind.hex}22`, color: kind.hex }}>{kind.label}</span>
+        {record.severity && <Badge tone={record.severity === "final" ? "danger" : record.severity === "documented" ? "warning" : "neutral"} size="sm">{record.severity}</Badge>}
+        {record.status === "resolved" && <Badge tone="success" size="sm">Resolved</Badge>}
+        {record.acknowledgedAt ? <Badge tone="info" size="sm">Acknowledged</Badge> : record.status === "open" && <Badge tone="warning" size="sm">Unacknowledged</Badge>}
+      </div>
+      <p className="mt-2 text-sm font-semibold text-fg">{record.title}</p>
+      <p className="mt-1 whitespace-pre-wrap text-sm leading-6 text-muted">{record.body}</p>
+      <p className="mt-2 text-xs text-subtle">
+        Recorded {formatDate(record.createdAt, "medium")}
+        {record.reviewAt ? ` · Review by ${formatDate(record.reviewAt, "medium")}` : ""}
+        {record.status === "resolved" && record.resolutionNote ? ` · Resolution: ${record.resolutionNote}` : ""}
+      </p>
+      <div className="mt-3 flex flex-wrap gap-2 border-t border-border pt-3">
+        {canAcknowledge && !record.acknowledgedAt && (
+          <Button size="xs" variant="secondary" onClick={() => void onAcknowledge(record.id)}>Acknowledge</Button>
+        )}
+        {canWrite && record.status === "open" && (
+          <Button size="xs" variant="ghost" onClick={() => setResolving((r) => !r)}>{resolving ? "Cancel" : "Resolve"}</Button>
+        )}
+      </div>
+      {resolving && (
+        <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+          <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder="How was this resolved?" aria-label="Resolution note" />
+          <Button size="sm" loading={busy} disabled={note.trim().length < 4} onClick={async () => { setBusy(true); try { await onResolve(record.id, note.trim()); } finally { setBusy(false); } }}>Save</Button>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function RecordForm({ onClose, onSave }: { onClose(): void; onSave(input: { kind: "warning" | "concern" | "note"; severity: "verbal" | "documented" | "final" | null; title: string; body: string; reviewAt: string | null }): Promise<void> }) {
+  const [kind, setKind] = useState<"warning" | "concern" | "note">("warning");
+  const [severity, setSeverity] = useState<"verbal" | "documented" | "final">("documented");
+  const [title, setTitle] = useState("");
+  const [body, setBody] = useState("");
+  const [reviewAt, setReviewAt] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <Modal open onClose={onClose} title="New record" description="Warnings, concerns and private admin notes. Notes are never shown to the member." size="sm"
+      footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" form="record-form" loading={busy}>Save record</Button></>}>
+      <form id="record-form" onSubmit={async (e) => { e.preventDefault(); if (title.trim().length < 4 || body.trim().length < 4) return setError("Give the record a title and details."); setError(null); setBusy(true); try { await onSave({ kind, severity: kind === "warning" ? severity : null, title: title.trim(), body: body.trim(), reviewAt: reviewAt || null }); } catch (err) { setError(err instanceof Error ? err.message : "Unable to save."); setBusy(false); } }} noValidate className="space-y-4">
+        {error && <p role="alert" className="rounded-xl border border-danger/30 bg-danger/8 px-3 py-2 text-sm text-danger">{error}</p>}
+        <Field label="Kind" htmlFor="rec-kind">
+          <SelectMenu ariaLabel="Record kind" id="rec-kind" value={kind} onChange={(v: string) => setKind(v as "warning" | "concern" | "note")} options={[{ value: "warning", label: "Warning" }, { value: "concern", label: "Concern" }, { value: "note", label: "Admin note (private)" }]} />
+        </Field>
+        {kind === "warning" && (
+          <Field label="Severity" htmlFor="rec-sev" hint="Verbal: a recorded chat. Documented: formal written warning. Final: last step before demotion or removal.">
+            <SelectMenu ariaLabel="Severity" id="rec-sev" value={severity} onChange={(v: string) => setSeverity(v as "verbal" | "documented" | "final")} options={[{ value: "verbal", label: "Verbal" }, { value: "documented", label: "Documented" }, { value: "final", label: "Final" }]} />
+          </Field>
+        )}
+        <Field label="Title" htmlFor="rec-title" required><Input id="rec-title" value={title} onChange={(e) => setTitle(e.target.value)} /></Field>
+        <Field label="Details" htmlFor="rec-body" required><Textarea id="rec-body" rows={4} value={body} onChange={(e) => setBody(e.target.value)} /></Field>
+        <Field label="Review date (optional)" htmlFor="rec-review"><Input id="rec-review" type="date" value={reviewAt} onChange={(e) => setReviewAt(e.target.value)} /></Field>
+      </form>
+    </Modal>
+  );
+}
+
 export function StaffProfileView({ staffId, backHref }: { staffId: string; backHref?: string }) {
   const me = useCurrentUser();
-  const { can } = useAuth();
+  const { can, readOnly } = useAuth();
   const toast = useToast();
   const { get } = useStaffDirectory();
   const isSelf = me.id === staffId;
@@ -86,15 +219,18 @@ export function StaffProfileView({ staffId, backHref }: { staffId: string; backH
   const { data, loading, error, reload, setData } = useAsync(async () => {
     const staff = await staffService.getById(staffId);
     if (!staff) return null;
-    const [evaluations, tracks, progress, history, links] = await Promise.all([
+    const [evaluations, tracks, progress, history, links, records] = await Promise.all([
       canSeeEvaluations ? evaluationService.listForStaff(staffId) : Promise.resolve([] as Evaluation[]),
       trainingService.getTracks(),
-      trainingService.getProgress(staffId),
+      // Viewing another member's module detail needs a wider permission; the
+      // profile still renders with a neutral training state instead of failing.
+      trainingService.getProgress(staffId).catch(() => []),
       staffService.getHistory(staffId),
       settingsService.listLinks(staffId),
+      recordsService.list(staffId).catch(() => []),
     ]);
-    const team = await teamService.getForStaff(staffId);
-    return { staff, evaluations, tracks, progress, history, links, team };
+    const team = await teamService.getForStaff(staffId).catch(() => null);
+    return { staff, evaluations, tracks, progress, history, links, records, team };
   }, [staffId, canSeeEvaluations]);
 
   const acknowledge = async (id: string) => {
@@ -111,15 +247,17 @@ export function StaffProfileView({ staffId, backHref }: { staffId: string; backH
   if (!data) return <EmptyState emoji="" title="Staff member not found" description="They may have left the team or the link is out of date." action={<LinkButton href="/dashboard/directory" variant="primary">Back to directory</LinkButton>} />;
 
   const { staff, evaluations, progress, history, links, team } = data;
-  const standing = STANDING_META[staff.standing];
+  const standing = standingMeta(staff.standing);
   const role = ROLE_META[staff.role];
   const completedEvals = evaluations.filter((e) => e.status === "completed");
   const canManage = !isSelf && can("manage:staff") && canManageRole(me.role, staff.role);
 
+  const recordsVisible = isSelf || can("view:staff_records");
   const tabs: TabItem<Tab>[] = [
     { value: "overview", label: "Overview" },
     ...(canSeeEvaluations ? [{ value: "evaluations" as const, label: "Evaluations", count: completedEvals.length }] : []),
     { value: "training", label: "Training" },
+    ...(recordsVisible ? [{ value: "records" as const, label: "Records", count: data.records.length }] : []),
     { value: "history", label: "History", count: history.length },
   ];
 
@@ -196,18 +334,18 @@ export function StaffProfileView({ staffId, backHref }: { staffId: string; backH
             <Card>
               <CardHeader title="Standing" />
               <div className="flex items-center gap-4">
-                <RadialProgress value={canSeeScore ? staff.standingScore : 0} max={10} size={80} stroke={8} color={standing.hex}>
-                  <span className="font-display text-lg font-semibold text-fg">{canSeeScore ? staff.standingScore.toFixed(1) : "—"}</span>
+                <RadialProgress value={canSeeScore ? staff.standingScore ?? 0 : 0} max={10} size={80} stroke={8} color={standing.hex}>
+                  <span className="font-display text-lg font-semibold text-fg">{canSeeScore ? standingScoreLabel(staff.standingScore) : "—"}</span>
                 </RadialProgress>
                 <div>
                   <IconText icon={standing.icon} className="font-semibold text-fg">{standing.label}</IconText>
                   <p className="mt-0.5 text-xs text-muted">{standing.description}</p>
                 </div>
               </div>
-              {canSeeScore && staff.standingHistory.length > 1 && (
+              {canSeeScore && staff.standingHistory.filter((p) => p.score !== null).length > 1 && (
                 <div className="mt-4">
                   <p className="mb-1 text-xs text-subtle">Performance history</p>
-                  <p className="text-sm font-medium text-fg">{staff.standingHistory.map((p) => p.score.toFixed(1)).join("  →  ")}</p>
+                  <p className="text-sm font-medium text-fg">{staff.standingHistory.filter((p) => p.score !== null).map((p) => p.score!.toFixed(1)).join("  →  ")}</p>
                 </div>
               )}
             </Card>
@@ -308,6 +446,8 @@ export function StaffProfileView({ staffId, backHref }: { staffId: string; backH
           })}
         </div>
       )}
+
+      {tab === "records" && <RecordsTab staffId={staffId} records={data.records} canSeeAll={can("view:staff_records")} canWrite={can("manage:staff_records") && !readOnly} onChanged={reload} />}
 
       {tab === "history" && (
         history.length === 0 ? (

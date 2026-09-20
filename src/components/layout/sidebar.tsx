@@ -7,6 +7,7 @@ import { NAV_GROUPS } from "@/config/navigation";
 import { ROLE_META } from "@/lib/permissions";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/providers/auth-provider";
+import { useT } from "@/providers/theme-provider";
 import { Avatar } from "@/components/ui/avatar";
 import { Logo, Wordmark } from "@/components/domain/logo";
 import { RoleIcon } from "@/components/domain/badges";
@@ -17,12 +18,43 @@ export function isActivePath(pathname: string, href: string) {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
-export function Sidebar({ collapsed, onToggleCollapsed, mobileOpen, onCloseMobile, onLogout }: { collapsed: boolean; onToggleCollapsed(): void; mobileOpen: boolean; onCloseMobile(): void; onLogout(): void }) {
+export type SidebarOrientation = "left" | "right" | "top" | "bottom";
+
+export function Sidebar({ collapsed, onToggleCollapsed, mobileOpen, onCloseMobile, onLogout, orientation = "left" }: { collapsed: boolean; onToggleCollapsed(): void; mobileOpen: boolean; onCloseMobile(): void; onLogout(): void; orientation?: SidebarOrientation }) {
   const pathname = usePathname();
   const { user, can } = useAuth();
+  const t = useT();
   if (!user) return null;
 
   const groups = NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => can(i.permission)) })).filter((g) => g.items.length > 0);
+  const flat = groups.flatMap((g) => g.items);
+
+  /* Horizontal rail for the "top" and "bottom" orientations (desktop). */
+  if (orientation === "top" || orientation === "bottom") {
+    return (
+      <nav aria-label="Primary" className={cn("z-30 hidden w-full items-center gap-1 border-border bg-surface/70 px-3 backdrop-blur-xl lg:flex", orientation === "top" ? "border-b" : "border-t", "h-14 overflow-x-auto")}>
+        <Link href="/dashboard" className="mr-2 shrink-0 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60" aria-label="Pride Haven Staff Portal home">
+          <Wordmark />
+        </Link>
+        {flat.map((item) => {
+          const active = isActivePath(pathname, item.href);
+          const Icon = item.icon;
+          return (
+            <Link key={item.href} href={item.href} aria-current={active ? "page" : undefined} title={t(item.i18n ?? item.label)}
+              className={cn("flex h-10 shrink-0 items-center gap-2 rounded-xl px-3 text-sm font-medium transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60",
+                active ? "bg-accent/12 text-fg" : "text-muted hover:bg-surface-2 hover:text-fg")}>
+              <Icon className={cn("h-[18px] w-[18px] shrink-0", active ? "text-accent" : "text-subtle")} />
+              <span className="whitespace-nowrap">{t(item.i18n ?? item.label)}</span>
+            </Link>
+          );
+        })}
+        <div className="ml-auto flex shrink-0 items-center gap-1 pl-3">
+          <Link href="/dashboard/settings" className="rounded-lg p-2 text-subtle transition hover:bg-surface-2 hover:text-fg" aria-label="Settings" title="Settings"><Settings className="h-4 w-4" /></Link>
+          <button type="button" onClick={onLogout} className="rounded-lg p-2 text-subtle transition hover:bg-danger/10 hover:text-danger" aria-label="Log out" title="Log out"><LogOut className="h-4 w-4" /></button>
+        </div>
+      </nav>
+    );
+  }
 
   const nav = (compact: boolean) => (
     <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4" aria-label="Primary">
@@ -40,7 +72,7 @@ export function Sidebar({ collapsed, onToggleCollapsed, mobileOpen, onCloseMobil
                     href={item.href}
                     onClick={onCloseMobile}
                     aria-current={active ? "page" : undefined}
-                    title={compact ? item.label : undefined}
+                    title={compact ? t(item.i18n ?? item.label) : undefined}
                     className={cn(
                       "group relative flex items-center gap-3 rounded-xl text-sm font-medium transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60",
                       compact ? "h-10 justify-center" : "h-10 px-3",
@@ -49,7 +81,7 @@ export function Sidebar({ collapsed, onToggleCollapsed, mobileOpen, onCloseMobil
                   >
                     {active && <span className="absolute left-0 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r-full bg-brand" aria-hidden />}
                     <Icon className={cn("h-[18px] w-[18px] shrink-0 transition-colors", active ? "text-accent" : "text-subtle group-hover:text-fg")} />
-                    {!compact && <span className="truncate">{item.label}</span>}
+                    {!compact && <span className="truncate">{t(item.i18n ?? item.label)}</span>}
                   </Link>
                 </li>
               );
@@ -95,7 +127,7 @@ export function Sidebar({ collapsed, onToggleCollapsed, mobileOpen, onCloseMobil
   return (
     <>
       {/* Desktop / tablet sidebar */}
-      <aside className={cn("fixed inset-y-0 left-0 z-40 hidden flex-col border-r border-border bg-surface/70 backdrop-blur-xl transition-[width] duration-300 lg:flex", collapsed ? "w-[76px]" : "w-[272px]")}>
+      <aside className={cn("fixed inset-y-0 z-40 hidden flex-col bg-surface/70 backdrop-blur-xl transition-[width] duration-300 lg:flex", orientation === "right" ? "right-0 border-l border-border" : "left-0 border-r border-border", collapsed ? "w-[76px]" : "w-[272px]")}>
         <div className={cn("flex h-16 items-center border-b border-border", collapsed ? "justify-center px-2" : "justify-between px-4")}>
           <Link href="/dashboard" className="rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60" aria-label="Pride Haven Staff Portal home">
             {collapsed ? <Logo size={34} /> : <Wordmark />}

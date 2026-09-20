@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { staffAccounts } from "@/db/schema";
-import { clientIp, hashPassword, readImpersonationTarget, readTokenCookie, resolveSession, verifyPassword, writeAudit } from "@/server/auth";
+import { clientIp, hashPassword, verifyPassword, writeAudit } from "@/server/auth";
+import { authorize, jsonObject, protectedEndpoint } from "@/server/authorization";
 import { consumeRateLimit } from "@/server/rate-limit";
 
 export const dynamic = "force-dynamic";
@@ -13,13 +14,11 @@ export const dynamic = "force-dynamic";
  * This is the ONLY mutation allowed while `mustChangePassword` is set (first-login
  * requirement), and it is blocked entirely while impersonating (read-only mode).
  */
-export async function POST(request: Request) {
-  const cookieHeader = request.headers.get("cookie");
-  const resolved = await resolveSession(readTokenCookie(cookieHeader));
-  if (!resolved.ok || !resolved.account) return NextResponse.json({ code: resolved.code ?? "invalid_credentials", error: resolved.message ?? "Sign-in required." }, { status: 401 });
-  if (readImpersonationTarget(cookieHeader, resolved.account.id)) {
-    return NextResponse.json({ code: "impersonation_read_only", error: "Password changes are blocked in read-only impersonation." }, { status: 403 });
-  }
+export const POST = protectedEndpoint(async (request) => {
+  // Changing one's own password is an intrinsic security capability, including
+  // first-login recovery; it cannot be delegated to another account.
+  const auth = await authorize(request, undefined, { mutation: true, allowPasswordChange: true });
+  const resolved = { account: auth.actor };
 
   const ip = clientIp(request);
   const limit = consumeRateLimit(`password:${resolved.account.id}`, 8, 60 * 60_000);
@@ -27,7 +26,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ code: "rate_limited", error: "Too many password changes. Try again later." }, { status: 429, headers: { "Retry-After": String(limit.retryAfterSeconds) } });
   }
 
-  const { current, next } = (await request.json().catch(() => ({}))) as { current?: string; next?: string };
+  const { current, next } = await jsonObject(request);
   if (!current || !next) return NextResponse.json({ error: "Enter your current and new password." }, { status: 400 });
   if (typeof current !== "string" || typeof next !== "string" || next.length > 1024) return NextResponse.json({ error: "Enter your current and new password." }, { status: 400 });
   if (!verifyPassword(current, resolved.account.passwordHash)) return NextResponse.json({ error: "Your current password is incorrect." }, { status: 400 });
@@ -37,4 +36,4 @@ export async function POST(request: Request) {
   await getDb().update(staffAccounts).set({ passwordHash: hashPassword(next), mustChangePassword: false, updatedAt: new Date() }).where(eq(staffAccounts.id, resolved.account.id));
   await writeAudit({ actorId: resolved.account.id, actorName: resolved.account.displayName, action: "auth.password_changed", severity: "notice", summary: "Password changed", ip });
   return NextResponse.json({ ok: true });
-}
+});

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { ArrowRight, Award, BookOpen, Cake, ClipboardList, GraduationCap, Inbox, Shield, Users } from "lucide-react";
-import { STANDING_META } from "@/lib/permissions";
+import { standingMeta, standingScoreLabel } from "@/lib/permissions";
 import { daysUntilBirthday, formatDate, formatRelative, getGreeting, pluralize } from "@/lib/utils";
 import { IS_DEMO } from "@/config/app.config";
 import { dashboardService } from "@/services";
@@ -31,7 +31,8 @@ function Dashboard() {
   const user = useCurrentUser();
   const { get } = useStaffDirectory();
   const { data, loading, error, reload } = useAsync(() => dashboardService.getSummary(user.id), [user.id], { key: `dashboard:${user.id}` });
-  const standing = STANDING_META[user.standing];
+  const standing = standingMeta(user.standing);
+  const score = user.standingScore;
 
   return (
     <div className="space-y-6 sm:space-y-8">
@@ -114,8 +115,8 @@ function Dashboard() {
             <div className="pointer-events-none absolute -right-8 -top-8 h-32 w-32 rounded-full bg-brand opacity-20 blur-3xl" aria-hidden />
             <CardHeader title="Your Standing" action={<LinkButton href="/dashboard/standing" size="xs" variant="ghost" rightIcon={<ArrowRight className="h-3.5 w-3.5" />}>Details</LinkButton>} />
             <div className="flex items-center gap-4">
-              <RadialProgress value={user.standingScore} max={10} size={84} stroke={8} color={standing.hex} label={`Standing score ${user.standingScore} of 10`}>
-                <span className="font-display text-xl font-semibold text-fg">{user.standingScore.toFixed(1)}</span>
+              <RadialProgress value={score ?? 0} max={10} size={84} stroke={8} color={standing.hex} label={`Standing ${standing.label}`}>
+                <span className="font-display text-xl font-semibold text-fg">{standingScoreLabel(score)}</span>
               </RadialProgress>
               <div className="min-w-0">
                 <IconText icon={standing.icon} className="text-lg font-semibold text-fg">{standing.label}</IconText>
