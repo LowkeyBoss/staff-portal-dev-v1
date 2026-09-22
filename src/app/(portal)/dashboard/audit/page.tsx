@@ -22,7 +22,7 @@ import { Modal } from "@/components/ui/modal";
 import { EmptyState, ErrorState, SkeletonList, SkeletonStats } from "@/components/ui/feedback";
 import { MetaIcon } from "@/components/ui/icon";
 import { Avatar } from "@/components/ui/avatar";
-import { RequirePermission } from "@/components/domain/require-permission";
+import { Can, RequirePermission } from "@/components/domain/require-permission";
 
 const SEVERITY: Record<AuditSeverity, { label: string; hex: string; icon: IconName }> = {
   info: { label: "Info", hex: "#60a5fa", icon: "statusActive" },
@@ -118,7 +118,7 @@ function Audit() {
 
   return (
     <div>
-      <PageHeader eyebrow="Management" title="Audit Log" description={IS_PRODUCTION ? "Recent security and administrative events from PostgreSQL. Filters, export and summary cards cover the latest 800 events; this is not an all-time archive or a tamper-evident ledger." : "Recent recorded actions inside the demo portal."} actions={<Button variant="secondary" leftIcon={<Download className="h-4 w-4" />} onClick={exportCsv} disabled={loading}>Export CSV</Button>} />
+      <PageHeader eyebrow="Management" title="Audit Log" description={IS_PRODUCTION ? "Recent security and administrative events from PostgreSQL. Filters, export and summary cards cover the latest 800 events; this is not an all-time archive or a tamper-evident ledger." : "Recent recorded actions inside the demo portal."} actions={<Can permission="export:data"><Button variant="secondary" leftIcon={<Download className="h-4 w-4" />} onClick={exportCsv} disabled={loading}>Export CSV</Button></Can>} />
 
       {loading ? <SkeletonStats /> : data && (
         <div className="stagger mb-6 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">

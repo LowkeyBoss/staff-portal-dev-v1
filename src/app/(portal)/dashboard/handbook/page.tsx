@@ -1,12 +1,8 @@
 "use client";
 
-import { RequirePermission } from "@/components/domain/require-permission";
-import { HandbookView } from "@/components/domain/handbook-view";
+import { HandbookReader } from "@/components/domain/handbook-reader";
 
+/** Handbook index: renders the first chapter inside the persistent shell. */
 export default function HandbookPage() {
-  return (
-    <RequirePermission permission="view:handbook">
-      <HandbookView />
-    </RequirePermission>
-  );
+  return <HandbookReader />;
 }

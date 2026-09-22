@@ -20,7 +20,7 @@ import { Avatar } from "@/components/ui/avatar";
 import { Dropdown, DropdownItem, DropdownLabel } from "@/components/ui/dropdown";
 import { EmptyState, ErrorState, SkeletonList } from "@/components/ui/feedback";
 import { SuggestionStatusBadge } from "@/components/domain/badges";
-import { RequirePermission } from "@/components/domain/require-permission";
+import { Can, RequirePermission } from "@/components/domain/require-permission";
 import { IconText } from "@/components/ui/icon";
 
 type Filter = "all" | "open" | SuggestionStatus;
@@ -69,7 +69,7 @@ function Suggestions() {
 
   return (
     <div>
-      <PageHeader eyebrow="Community" title="Staff Suggestions" description="Ideas to make the staff team work better. Upvote what resonates; leadership reviews the top suggestions every month." actions={<Button leftIcon={<Plus className="h-4 w-4" />} onClick={() => setComposeOpen(true)}>New suggestion</Button>} />
+      <PageHeader eyebrow="Community" title="Staff Suggestions" description="Ideas to make the staff team work better. Upvote what resonates; leadership reviews the top suggestions every month." actions={<Can permission="create:suggestions"><Button leftIcon={<Plus className="h-4 w-4" />} onClick={() => setComposeOpen(true)}>New suggestion</Button></Can>} />
 
       <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <FilterChips<Filter> ariaLabel="Filter suggestions" value={filter} onChange={(v) => setFilter(v)} options={[{ value: "all", label: "All", count: data?.length }, { value: "open", label: "Open" }, ...STATUSES.map((s) => ({ value: s as Filter, label: SUGGESTION_STATUS_META[s].label, icon: SUGGESTION_STATUS_META[s].icon, color: SUGGESTION_STATUS_META[s].hex }))]} />
@@ -81,7 +81,7 @@ function Suggestions() {
       ) : error ? (
         <ErrorState onRetry={reload} />
       ) : list.length === 0 ? (
-        <EmptyState icon={Lightbulb} emoji="" title="No suggestions here yet" description="Have an idea? Be the first to share it." action={<Button onClick={() => setComposeOpen(true)}>New suggestion</Button>} />
+        <EmptyState icon={Lightbulb} emoji="" title="No suggestions here yet" description="Have an idea? Be the first to share it." action={can("create:suggestions") ? <Button onClick={() => setComposeOpen(true)}>New suggestion</Button> : undefined} />
       ) : (
         <ul className="stagger mx-auto max-w-4xl space-y-3">
           {list.map((s) => {

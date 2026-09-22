@@ -1,14 +1,14 @@
 "use client";
 
 import { useParams } from "next/navigation";
-import { RequirePermission } from "@/components/domain/require-permission";
-import { HandbookView } from "@/components/domain/handbook-view";
+import { HandbookReader } from "@/components/domain/handbook-reader";
 
-export default function HandbookArticlePage() {
+/**
+ * A chapter URL. The surrounding layout stays mounted, so navigating here from
+ * another chapter swaps only this component while keeping the URL bookmarkable
+ * and directly loadable on refresh.
+ */
+export default function HandbookChapterPage() {
   const params = useParams<{ slug: string }>();
-  return (
-    <RequirePermission permission="view:handbook">
-      <HandbookView slug={params.slug} />
-    </RequirePermission>
-  );
+  return <HandbookReader slug={params.slug} />;
 }

@@ -99,7 +99,41 @@ function seedAudit(staff: StaffMember[], history: HistoryEvent[], activity: Acti
     { id: "AU-4", at: new Date(Date.now() - 3_600_000 * 74).toISOString(), actorId: "PH-0004", actorName: "Sab", impersonating: null, action: "warning.issued", targetType: "staff", targetId: "PH-0014", targetName: "Lena Marsh", severity: "warning", summary: "Final warning issued for extended inactivity without contact", detail: "Review in 30 days", ip: "10.0.0.51" },
     { id: "AU-5", at: new Date(Date.now() - 3_600_000 * 96).toISOString(), actorId: "PH-0001", actorName: "Carlos", impersonating: "PH-0015", action: "auth.impersonate", targetType: "staff", targetId: "PH-0015", targetName: "Bob", severity: "critical", summary: "Started a read-only impersonation session", detail: "Ended after 12 minutes", ip: "10.0.0.42" },
   ];
-  return [...authEvents, ...fromHistory, ...fromActivity].sort((a, b) => b.at.localeCompare(a.at));
+  // A realistic spread of recorded authentication activity across several
+  // accounts so the Login History tool has genuine data to page through in the
+  // demo environment (production reads the real audit table).
+  const devices = ["Chrome · Windows", "Safari · macOS", "Firefox · Linux", "Chrome · Android", "Safari · iOS"];
+  const synthetic: AuditEntry[] = [];
+  const seedAccounts = staff.slice(0, 8);
+  seedAccounts.forEach((member, index) => {
+    const events = 6 + ((index * 7) % 30);
+    for (let i = 0; i < events; i++) {
+      const failed = (i + index) % 9 === 0;
+      const at = new Date(Date.now() - (i * 11 + index * 3) * 3_600_000).toISOString();
+      const device = devices[(i + index) % devices.length]!;
+      const discord = (i + index) % 4 === 0;
+      synthetic.push({
+        id: `AU-lg-${member.id}-${i}`,
+        at,
+        actorId: member.id,
+        actorName: member.displayName,
+        impersonating: null,
+        action: failed ? "auth.login_failed" : "auth.login",
+        targetType: failed ? null : "session",
+        targetId: failed ? null : `ses-h-${member.id}-${i}`,
+        targetName: failed ? null : device,
+        severity: failed ? "warning" : "info",
+        summary: failed
+          ? "Failed sign-in attempt"
+          : discord
+            ? "Signed in with Discord"
+            : "Signed in with username and password",
+        detail: `${device} · token v1`,
+        ip: "10.0.0.42",
+      });
+    }
+  });
+  return [...authEvents, ...synthetic, ...fromHistory, ...fromActivity].sort((a, b) => b.at.localeCompare(a.at));
 }
 
 function seed(): MockState {
@@ -130,9 +164,15 @@ function seed(): MockState {
       { id: "WN-3", staffId: "PH-0019", issuedBy: "PH-0005", severity: "verbal", reason: "Posted a warning without using the template.", expectations: "Use the warning template for every formal warning.", createdAt: new Date(Date.now() - 86_400_000 * 9).toISOString(), acknowledgedAt: new Date(Date.now() - 86_400_000 * 9).toISOString(), reviewDate: null },
     ],
     sessions: [
-      { id: "ses-current", device: "This device · Chrome · macOS", location: "New York, US", issuedAt: new Date(Date.now() - 3_600_000).toISOString(), lastActive: nowIso(), expiresAt: new Date(Date.now() + 3_600_000).toISOString(), current: true, tokenVersion: 1 },
-      { id: "ses-2", device: "iPhone · Discord in-app browser", location: "New York, US", issuedAt: new Date(Date.now() - 86_400_000).toISOString(), lastActive: new Date(Date.now() - 3_600_000 * 19).toISOString(), expiresAt: new Date(Date.now() + 3_600_000 * 5).toISOString(), current: false, tokenVersion: 1 },
-      { id: "ses-3", device: "Windows · Firefox", location: "London, UK", issuedAt: new Date(Date.now() - 86_400_000 * 2).toISOString(), lastActive: new Date(Date.now() - 3_600_000 * 70).toISOString(), expiresAt: new Date(Date.now() - 3_600_000 * 10).toISOString(), current: false, tokenVersion: 0 },
+      { id: "ses-current", ip: "203.0.113.10", userId: "PH-0001", device: "This device · Chrome · macOS", location: "New York, US", issuedAt: new Date(Date.now() - 3_600_000).toISOString(), lastActive: nowIso(), expiresAt: new Date(Date.now() + 3_600_000).toISOString(), current: true, tokenVersion: 1 },
+      { id: "ses-2", ip: "198.51.100.24", userId: "PH-0001", device: "iPhone · Discord in-app browser", location: "New York, US", issuedAt: new Date(Date.now() - 86_400_000).toISOString(), lastActive: new Date(Date.now() - 3_600_000 * 19).toISOString(), expiresAt: new Date(Date.now() + 3_600_000 * 5).toISOString(), current: false, tokenVersion: 1 },
+      { id: "ses-3", ip: "203.0.113.77", userId: "PH-0001", device: "Windows · Firefox", location: "London, UK", issuedAt: new Date(Date.now() - 86_400_000 * 2).toISOString(), lastActive: new Date(Date.now() - 3_600_000 * 70).toISOString(), expiresAt: new Date(Date.now() - 3_600_000 * 10).toISOString(), current: false, tokenVersion: 0 },
+      // A handful of other accounts have demo sessions so the administrative
+      // Sessions & Tokens tool has more than one account to work with.
+      { id: "ses-4", ip: "198.51.100.5", userId: "PH-0002", device: "Chrome · Windows", location: "Mumbai, IN", issuedAt: new Date(Date.now() - 3_600_000 * 6).toISOString(), lastActive: new Date(Date.now() - 3_600_000 * 2).toISOString(), expiresAt: new Date(Date.now() + 3_600_000 * 18).toISOString(), current: false, tokenVersion: 1 },
+      { id: "ses-5", ip: "203.0.113.140", userId: "PH-0005", device: "Safari · macOS", location: "Berlin, DE", issuedAt: new Date(Date.now() - 86_400_000 * 3).toISOString(), lastActive: new Date(Date.now() - 3_600_000 * 30).toISOString(), expiresAt: new Date(Date.now() + 3_600_000 * 12).toISOString(), current: false, tokenVersion: 1 },
+      { id: "ses-6", ip: "198.51.100.61", userId: "PH-0010", device: "Chrome · Android", location: "Manila, PH", issuedAt: new Date(Date.now() - 3_600_000 * 40).toISOString(), lastActive: new Date(Date.now() - 3_600_000 * 4).toISOString(), expiresAt: new Date(Date.now() + 3_600_000 * 8).toISOString(), current: false, tokenVersion: 1 },
+      { id: "ses-7", ip: "203.0.113.9", userId: "PH-0015", device: "Firefox · Linux", location: "Toronto, CA", issuedAt: new Date(Date.now() - 86_400_000 * 5).toISOString(), lastActive: new Date(Date.now() - 86_400_000 * 2).toISOString(), expiresAt: new Date(Date.now() - 3_600_000).toISOString(), current: false, tokenVersion: 0 },
     ],
     counters: { failedLogins: 1, impersonations: 1, searches: 0 },
     teams: seedTeams(),

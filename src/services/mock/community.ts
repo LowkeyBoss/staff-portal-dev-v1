@@ -3,6 +3,7 @@ import { uid } from "@/lib/utils";
 import { REQUEST_STATUS_META, REQUEST_TYPE_META, SUGGESTION_STATUS_META } from "@/data/community";
 import type { RequestService, SuggestionService } from "../types";
 import { clone, commit, delay, getState, nowIso, pushActivity, pushNotification, staffName } from "./store";
+import { requireDemoPermission } from "./security";
 
 const newestFirst = <T extends { createdAt: string }>(a: T, b: T) => b.createdAt.localeCompare(a.createdAt);
 
@@ -16,6 +17,7 @@ export const mockRequestService: RequestService = {
     return clone(getState().requests).sort(newestFirst);
   },
   async create(input) {
+    requireDemoPermission("create:requests");
     await delay(1.2);
     const request: StaffRequest = { id: uid("RQ"), ...input, status: "pending", reviewerId: null, reviewerNote: null, createdAt: nowIso(), updatedAt: nowIso() };
     getState().requests.unshift(request);
@@ -44,6 +46,7 @@ export const mockSuggestionService: SuggestionService = {
     return clone(getState().suggestions).sort(newestFirst);
   },
   async create(input) {
+    requireDemoPermission("create:suggestions");
     await delay(1);
     const suggestion: Suggestion = { id: uid("SG"), ...input, status: "considering", votes: [input.authorId], createdAt: nowIso(), updatedAt: nowIso() };
     getState().suggestions.unshift(suggestion);

@@ -326,3 +326,189 @@ export const changelogEntries = pgTable(
   },
   (t) => [index("changelog_version_idx").on(t.version)],
 );
+
+/* ------------------------------------------------------------------ */
+/*  Documentation (Phase 4F): handbook + resources                     */
+/* ------------------------------------------------------------------ */
+
+/**
+ * One table backs BOTH documentation systems. `type` discriminates them so the
+ * two reading experiences stay intentionally different (sequential chapters vs
+ * a browsable library) while metadata, revisions, collaborators, permissions
+ * and audit behaviour are shared instead of drifting apart.
+ *
+ * Handbook chapters carry ordered `sections`; resources carry a single `content`
+ * string. Both are stored here, and only one of the two is populated per row.
+ */
+export const documents = pgTable(
+  "documents",
+  {
+    /** Stable surrogate id. Never positional, never derived from the slug. */
+    id: text("id").primaryKey(),
+    /** handbook | resource */
+    type: text("type").notNull(),
+    /** URL key, unique per type (enforced by documents_type_slug_key below). */
+    slug: text("slug").notNull(),
+    title: text("title").notNull(),
+    description: text("description").notNull().default(""),
+    /** Resources: markdown body. Handbook: empty (see `sections`). */
+    content: text("content").notNull().default(""),
+    /** Handbook: [{ id, heading, body }] ordered chapter sections. */
+    sections: jsonb("sections").notNull().default([]),
+    /** Resource category; null for handbook chapters. */
+    category: text("category"),
+    tags: jsonb("tags").notNull().default([]),
+    /** The owning author. Distinct from collaborators and from managers. */
+    authorId: text("author_id").notNull(),
+    /** draft | published | archived */
+    status: text("status").notNull().default("draft"),
+    /** Hidden chapters stay published-but-unlisted for readers. */
+    hidden: boolean("hidden").notNull().default(false),
+    /** Explicit persisted ordering; array order is never the model. */
+    position: integer("position").notNull().default(0),
+    /** Current published semantic version, e.g. 3.2.0. */
+    version: text("version").notNull().default("1.0.0"),
+    /** Body that is live for readers; drafts edit `content`/`sections`. */
+    publishedContent: text("published_content"),
+    publishedSections: jsonb("published_sections"),
+    /** True when the working copy differs from the published copy. */
+    hasDraft: boolean("has_draft").notNull().default(false),
+    publishedAt: timestamp("published_at", { withTimezone: true }),
+    lastReviewedAt: timestamp("last_reviewed_at", { withTimezone: true }),
+    /** Soft delete: archiving never destroys revisions or audit history. */
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    createdBy: text("created_by"),
+    updatedBy: text("updated_by"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("documents_type_slug_key").on(t.type, t.slug),
+    index("documents_type_idx").on(t.type),
+    index("documents_author_idx").on(t.authorId),
+    index("documents_status_idx").on(t.status),
+  ],
+);
+
+/** Immutable history. A restore appends a new revision, never rewrites one. */
+export const documentRevisions = pgTable(
+  "document_revisions",
+  {
+    id: text("id").primaryKey(),
+    documentId: text("document_id").notNull(),
+    /** Semantic version this revision published, e.g. 3.3.0. */
+    version: text("version").notNull(),
+    title: text("title").notNull(),
+    description: text("description").notNull().default(""),
+    content: text("content").notNull().default(""),
+    sections: jsonb("sections").notNull().default([]),
+    /** Free-text summary of what changed. */
+    changeSummary: text("change_summary").notNull().default(""),
+    changedBy: text("changed_by"),
+    changedByName: text("changed_by_name"),
+    /** published | restored — restores are distinguishable in the timeline. */
+    kind: text("kind").notNull().default("published"),
+    /** When kind=restored, the version that was rolled back to. */
+    restoredFromVersion: text("restored_from_version"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("document_revisions_doc_version_key").on(t.documentId, t.version),
+    index("document_revisions_doc_idx").on(t.documentId),
+  ],
+);
+
+/** Collaborators may edit; only the author publishes (unless separately granted). */
+export const documentCollaborators = pgTable(
+  "document_collaborators",
+  {
+    id: text("id").primaryKey(),
+    documentId: text("document_id").notNull(),
+    staffId: text("staff_id").notNull(),
+    /** editor — reserved for future levels; publishing stays with the author. */
+    role: text("role").notNull().default("editor"),
+    addedBy: text("added_by"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("document_collaborators_doc_staff_key").on(t.documentId, t.staffId),
+    index("document_collaborators_staff_idx").on(t.staffId),
+  ],
+);
+
+/** Per-user bookmarks; ownership is enforced by the composite unique key. */
+export const documentBookmarks = pgTable(
+  "document_bookmarks",
+  {
+    id: text("id").primaryKey(),
+    staffId: text("staff_id").notNull(),
+    documentId: text("document_id").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("document_bookmarks_staff_doc_key").on(t.staffId, t.documentId),
+    index("document_bookmarks_staff_idx").on(t.staffId),
+  ],
+);
+
+/**
+ * Typed links between documents. `canonical_source` is what prevents two
+ * independently editable copies of the same policy from both looking official.
+ */
+export const documentRelations = pgTable(
+  "document_relations",
+  {
+    id: text("id").primaryKey(),
+    documentId: text("document_id").notNull(),
+    relatedDocumentId: text("related_document_id").notNull(),
+    /** canonical_source | related | supersedes | superseded_by */
+    kind: text("kind").notNull().default("related"),
+    note: text("note"),
+    createdBy: text("created_by"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("document_relations_key").on(t.documentId, t.relatedDocumentId, t.kind),
+    index("document_relations_doc_idx").on(t.documentId),
+  ],
+);
+
+/** Slug history so existing deep links keep resolving after a rename. */
+export const documentSlugAliases = pgTable(
+  "document_slug_aliases",
+  {
+    id: text("id").primaryKey(),
+    documentId: text("document_id").notNull(),
+    type: text("type").notNull(),
+    slug: text("slug").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("document_slug_aliases_type_slug_key").on(t.type, t.slug)],
+);
+
+/**
+ * Calendar events. Categories are NOT redefined here: `type` stores the key
+ * from the existing EVENT_TYPE_META map so the calendar, its filters, icons and
+ * this table all share one category source.
+ */
+export const calendarEvents = pgTable(
+  "calendar_events",
+  {
+    id: text("id").primaryKey(),
+    title: text("title").notNull(),
+    /** CalendarEventType key — validated against EVENT_TYPE_META server-side. */
+    type: text("type").notNull(),
+    description: text("description").notNull().default(""),
+    /** Absolute instants; the UI renders them in the viewer's timezone. */
+    startAt: timestamp("start_at", { withTimezone: true }).notNull(),
+    endAt: timestamp("end_at", { withTimezone: true }),
+    allDay: boolean("all_day").notNull().default(false),
+    location: text("location"),
+    relatedStaffId: text("related_staff_id"),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    createdBy: text("created_by"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("calendar_events_start_idx").on(t.startAt), index("calendar_events_type_idx").on(t.type)],
+);

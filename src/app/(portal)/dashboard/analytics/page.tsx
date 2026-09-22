@@ -19,7 +19,7 @@ import Link from "next/link";
 import { Avatar } from "@/components/ui/avatar";
 import { LinkButton } from "@/components/ui/button";
 import { RoleBadge, StandingBadge } from "@/components/domain/badges";
-import { RequirePermission } from "@/components/domain/require-permission";
+import { Can, RequirePermission } from "@/components/domain/require-permission";
 
 type Section = "overview" | "team" | "moderation" | "performance" | "engagement" | "security" | "portal";
 
@@ -89,7 +89,7 @@ function Analytics() {
         eyebrow="Management"
         title="Analytics & Overview"
         description={`Team health plus deep, comprehensive metrics across the staff team, moderation workload, training, evaluations, engagement, security and portal usage. Generated ${formatDate(m.generatedAt, "datetime")}.`}
-        actions={<><Button variant="secondary" leftIcon={<Download className="h-4 w-4" />} onClick={exportCsv}>CSV</Button><Button variant="secondary" leftIcon={<Download className="h-4 w-4" />} onClick={exportJson}>JSON</Button><Button variant="ghost" leftIcon={<RefreshCw className="h-4 w-4" />} onClick={reload}>Refresh</Button></>}
+        actions={<><Can permission="export:data"><Button variant="secondary" leftIcon={<Download className="h-4 w-4" />} onClick={exportCsv}>CSV</Button></Can><Can permission="export:data"><Button variant="secondary" leftIcon={<Download className="h-4 w-4" />} onClick={exportJson}>JSON</Button></Can><Button variant="ghost" leftIcon={<RefreshCw className="h-4 w-4" />} onClick={reload}>Refresh</Button></>}
       />
 
       <Tabs<Section> variant="pills" ariaLabel="Analytics section" value={section} onChange={(v) => setSection(v)} items={sections} className="mb-6" />

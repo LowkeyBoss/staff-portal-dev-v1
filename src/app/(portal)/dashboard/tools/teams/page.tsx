@@ -24,6 +24,7 @@ import { TEAM_FOCUS_META, TEAM_FOCUS_ORDER } from "@/config/team-focus";
 import { BannerEditor } from "@/components/domain/banner-editor";
 import { RequirePermission } from "@/components/domain/require-permission";
 import { ToolPage } from "@/components/domain/tool-page";
+import { CoverImage } from "@/components/ui/media";
 
 const COLORS = ["#a78bfa", "#60a5fa", "#34d399", "#f472b6", "#fbbf24", "#22d3ee", "#fb7185", "#818cf8"];
 
@@ -66,13 +67,13 @@ function TeamManager() {
           {teams.map((t) => (
             <Card key={t.id} className={cn("card-hover", t.archived && "opacity-70")} padding="none">
               <div className="relative h-20 overflow-hidden" style={{ background: `linear-gradient(135deg, ${t.color}, color-mix(in oklab, ${t.color} 35%, #0b0a12))` }}>
-                {t.banner && <img src={t.banner} alt="" className="absolute inset-0 h-full w-full object-cover" style={{ objectPosition: `50% ${t.bannerPosition ?? 50}%` }} />}
+                {t.banner && <CoverImage src={t.banner} position={`50% ${t.bannerPosition ?? 50}%`} className="absolute inset-0" />}
                 <div className="absolute inset-0 bg-gradient-to-t from-surface via-surface/25 to-transparent" />
               </div>
               <div className="relative z-10 px-5 pb-5">
                 <div className="relative z-10 -mt-7 flex items-end justify-between gap-3">
                   <span className="relative z-10 grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-2xl text-xl font-bold text-white ring-[3px] ring-surface" style={{ background: t.color }}>
-                    {t.avatar ? <img src={t.avatar} alt="" className="h-full w-full object-cover" /> : t.name.slice(0, 1)}
+                    {t.avatar ? <CoverImage src={t.avatar} /> : t.name.slice(0, 1)}
                   </span>
                   <span className="flex flex-wrap items-center justify-end gap-1.5 pb-1">
                     {t.archived && <Badge tone="neutral" size="sm">Archived</Badge>}

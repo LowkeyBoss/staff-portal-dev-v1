@@ -124,6 +124,8 @@ export type Permission =
   | "manage:changelog"
   | "manage:animated_backgrounds"
   | "view:ip_details"
+  | "view:sessions"
+  | "view:login_history"
   | "manage:sessions"
   | "manage:account_status"
   | "view:dashboard"
@@ -135,12 +137,28 @@ export type Permission =
   | "view:handbook"
   | "view:resources"
   | "view:moderation"
+  | "view:handbook_manager"
+  | "manage:handbook"
+  | "publish:handbook"
+  | "restore:handbook_versions"
+  | "view:resource_manager"
+  | "create:resources"
+  | "publish:own_resources"
+  | "manage:resources"
+  | "restore:resource_versions"
+  | "view:article_manager"
+  | "manage:other_authors_articles"
+  | "view:calendar_manager"
+  | "manage:calendar_events"
   | "view:training"
   | "view:standing"
   | "view:evaluations"
   | "view:activity"
   | "view:suggestions"
+  | "create:suggestions"
   | "view:requests"
+  | "create:requests"
+  | "export:data"
   | "view:notifications"
   | "view:settings"
   | "view:staff_history"
@@ -179,16 +197,25 @@ const BASE: Permission[] = [
   "view:teams",
   "view:dashboard", "view:profile", "view:directory", "view:birthdays", "view:calendar", "view:announcements",
   "view:handbook", "view:resources", "view:moderation", "view:training", "view:standing", "view:evaluations",
-  "view:activity", "view:suggestions", "view:requests", "view:notifications", "view:settings",
+  "view:activity", "view:suggestions", "create:suggestions", "view:requests", "create:requests",
+  "view:notifications", "view:settings",
 ];
-const SENIOR: Permission[] = [...BASE, "view:staff_history", "view:team_standings", "view:mentorship", "manage:requests", "manage:warnings", "team:post_bulletin", "team:commend"];
+const SENIOR: Permission[] = [
+  ...BASE, "view:staff_history", "view:team_standings", "view:mentorship", "manage:requests", "manage:warnings", "team:post_bulletin", "team:commend",
+  // Resource authoring: Senior Moderator and above may create and publish their own resources.
+  "view:resource_manager", "create:resources", "publish:own_resources", "restore:resource_versions",
+];
 const ADMIN: Permission[] = [
-  ...SENIOR, "manage:sessions", "manage:account_status", "view:staff_records", "manage:standing", "manage:mentorship", "view:team_evaluations", "view:analytics", "view:management", "view:sensitive_info", "view:audit",
+  ...SENIOR, "view:sessions", "manage:sessions", "export:data", "manage:account_status", "view:staff_records", "manage:standing", "manage:mentorship", "view:team_evaluations", "view:analytics", "view:management", "view:sensitive_info", "view:audit",
   "view:impersonation", "manage:staff", "manage:evaluations", "manage:training", "manage:announcements", "manage:suggestions",
   "view:tools", "team:edit_profile", "team:assign_training", "team:issue_warning", "team:change_rank",
   "team:schedule_evaluation", "team:publish_evaluation",
+  // Handbook is maintained by the Admin team; Resources/Articles oversight is administrative.
+  "view:handbook_manager", "manage:handbook", "publish:handbook", "restore:handbook_versions",
+  "manage:resources", "view:article_manager", "manage:other_authors_articles",
+  "view:calendar_manager", "manage:calendar_events",
 ];
-const OWNER: Permission[] = [...ADMIN, "view:ip_details", "manage:staff_records", "manage:changelog", "manage:animated_backgrounds", "manage:admins", "manage:permissions", "manage:portal", "manage:teams", "manage:applications"];
+const OWNER: Permission[] = [...ADMIN, "view:ip_details", "view:login_history", "manage:staff_records", "manage:changelog", "manage:animated_backgrounds", "manage:admins", "manage:permissions", "manage:portal", "manage:teams", "manage:applications"];
 
 export const ROLE_PERMISSIONS: Record<Role, ReadonlySet<Permission>> = {
   junior_mod: new Set(BASE),
@@ -211,6 +238,14 @@ export function getPermissionOverrides(): PermissionOverride[] {
 
 /** Registered keys only; unknown/removed keys fail closed. */
 export const PERMISSION_KEYS: readonly Permission[] = [...new Set(OWNER)];
+/**
+ * Permissions that must not even be *listed* to someone who doesn't hold them.
+ * The read-only Permissions page and the effective-permissions API both filter
+ * these out, so the existing IP privacy behaviour (and now login-history
+ * access) isn't advertised to unauthorized viewers.
+ */
+export const SENSITIVE_PERMISSIONS: readonly Permission[] = ["view:ip_details", "view:login_history"];
+
 export const OWNER_ONLY: readonly Permission[] = ["manage:permissions", "manage:admins", "manage:portal", "manage:teams", "manage:applications"];
 export function isPermission(value: unknown): value is Permission {
   return typeof value === "string" && PERMISSION_KEYS.includes(value as Permission);

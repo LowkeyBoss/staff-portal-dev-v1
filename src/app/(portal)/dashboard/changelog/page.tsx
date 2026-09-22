@@ -15,6 +15,7 @@ import { Modal, ConfirmDialog } from "@/components/ui/modal";
 import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { EmptyState, ErrorState, Skeleton } from "@/components/ui/feedback";
 import { cn } from "@/lib/utils";
+import { RequirePermission } from "@/components/domain/require-permission";
 
 /**
  * The one historical fact set that is actually known. Recorded verbatim here
@@ -42,6 +43,45 @@ const V2_INITIAL: ChangelogEntry = {
   updatedAt: "",
 };
 
+/**
+ * Improvement pass shipped on top of the V2 launch. Only user-facing changes
+ * that are actually complete are listed; implementation and security internals
+ * deliberately stay out of the public changelog.
+ */
+const V2_1: ChangelogEntry = {
+  id: "builtin-v2-1-0",
+  version: "2.1.0",
+  title: "Profile Media, Time Zones & Session Administration",
+  summary: "An improvement pass across account media, the time zone picker, image rendering, the sidebar and the Tools area.",
+  sections: [
+    { category: "added", items: [
+      "Profile picture and banner can now be edited by clicking the image itself — hover or focus either one to open a single editor that handles uploads, image URLs, live preview and removal.",
+      "Images can be dragged straight onto your profile picture or banner to start editing.",
+      "Tools › Sessions & Tokens is now an administrative session manager: review the active sessions of every account you're permitted to administer, see device, sign-in time, last activity, expiry and token status, revoke an individual session or every session on an account, and rotate an account's token version.",
+    ] },
+    { category: "changed", items: [
+      "The time zone selector now lists friendly place names with the current local time in each zone, following your 12 or 24-hour preference, and disambiguates places that share a name.",
+      "The time zone list's Filter box is now a Search box that actually searches place names, regions and countries.",
+      "Images across the portal — avatars, banners, team art, content images and dashboard backgrounds — now render through a shared system that keeps each image's proportions correct for the shape it's displayed in, with no stretching or unexpected cropping.",
+      "The sidebar header and every sidebar icon now share one alignment grid, so the logo, navigation, collapse control and footer controls line up in both the expanded and collapsed states.",
+    ] },
+    { category: "removed", items: [
+      "The separate Change, Use URL and Remove buttons under Account › Profile — every one of those actions now lives in the image editor you get by clicking the picture or banner.",
+    ] },
+    { category: "fixed", items: [
+      "Actions that were visible without the matching permission — creating suggestions and requests, and data exports — are now shown only to members who hold the relevant permission.",
+    ] },
+  ],
+  status: "published",
+  releasedAt: null,
+  createdBy: null,
+  createdAt: "",
+  updatedAt: "",
+};
+
+/** Built-in entries, newest first. The first is the current release. */
+const BUILT_IN: ChangelogEntry[] = [V2_1, V2_INITIAL];
+
 const CATEGORY_META: Record<ChangelogCategory, { label: string; tone: BadgeTone; icon: typeof PlusCircle }> = {
   added: { label: "Added", tone: "success", icon: PlusCircle },
   changed: { label: "Changed", tone: "info", icon: RefreshCw },
@@ -66,11 +106,21 @@ function changeCount(entry: ChangelogEntry): number {
  * the record are visible as gaps; nothing is back-filled or invented.
  */
 export default function ChangelogPage() {
+  // Matches the permission the navigation entry is registered under, so a
+  // direct URL cannot reach a page the sidebar would hide.
+  return (
+    <RequirePermission permission="view:dashboard">
+      <ChangelogView />
+    </RequirePermission>
+  );
+}
+
+function ChangelogView() {
   const { can } = useAuth();
   const manage = can("manage:changelog");
   const [entries, setEntries] = useState<ChangelogEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [open, setOpen] = useState<Set<string>>(new Set([V2_INITIAL.id]));
+  const [open, setOpen] = useState<Set<string>>(new Set([BUILT_IN[0]!.id]));
   const [editor, setEditor] = useState<ChangelogEntry | "new" | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<ChangelogEntry | null>(null);
   const toast = useToast();
@@ -82,7 +132,7 @@ export default function ChangelogPage() {
         setError(null);
         setOpen((prev) => {
           const next = new Set(prev);
-          next.add(V2_INITIAL.id);
+          next.add(BUILT_IN[0]!.id);
           return next;
         });
       })
@@ -158,18 +208,20 @@ export default function ChangelogPage() {
 
           {/* Version timeline */}
           <ol className="relative space-y-5 before:absolute before:bottom-6 before:left-[15px] before:top-6 before:w-px before:bg-border" aria-label="Release timeline">
-            <TimelineNode current>
-              <EntryCard
-                entry={V2_INITIAL}
-                expanded={open.has(V2_INITIAL.id)}
-                onToggle={() => toggle(open, setOpen, V2_INITIAL.id)}
-                manage={false}
-                builtIn
-                onEdit={() => undefined}
-                onDelete={() => undefined}
-                onChanged={reload}
-              />
-            </TimelineNode>
+            {BUILT_IN.map((entry, i) => (
+              <TimelineNode key={entry.id} current={i === 0}>
+                <EntryCard
+                  entry={entry}
+                  expanded={open.has(entry.id)}
+                  onToggle={() => toggle(open, setOpen, entry.id)}
+                  manage={false}
+                  builtIn
+                  onEdit={() => undefined}
+                  onDelete={() => undefined}
+                  onChanged={reload}
+                />
+              </TimelineNode>
+            ))}
             {published.map((entry) => (
               <TimelineNode key={entry.id}>
                 <EntryCard
@@ -277,7 +329,7 @@ function EntryCard({ entry, expanded, onToggle, manage, onEdit, onDelete, onChan
   };
 
   return (
-    <Card className={cn("overflow-hidden", entry.id === V2_INITIAL.id && "border-accent/30")}>
+    <Card className={cn("overflow-hidden", entry.id === BUILT_IN[0]!.id && "border-accent/30")}>
       <button
         type="button"
         onClick={onToggle}
@@ -287,20 +339,20 @@ function EntryCard({ entry, expanded, onToggle, manage, onEdit, onDelete, onChan
       >
         <span className={cn(
           "shrink-0 rounded-lg border px-2 py-1 font-mono text-xs font-bold",
-          entry.id === V2_INITIAL.id ? "border-accent/30 bg-accent/10 text-accent" : "border-border bg-surface-2 text-fg",
+          entry.id === BUILT_IN[0]!.id ? "border-accent/30 bg-accent/10 text-accent" : "border-border bg-surface-2 text-fg",
         )}>
           v{entry.version}
         </span>
         <span className="min-w-0 flex-1">
           <span className="flex flex-wrap items-center gap-2">
             <span className="text-[15px] font-semibold text-fg">{entry.title}</span>
-            {entry.id === V2_INITIAL.id && <Badge tone="accent" size="sm" dot="bg-accent">Current</Badge>}
+            {entry.id === BUILT_IN[0]!.id && <Badge tone="accent" size="sm" dot="bg-accent">Current</Badge>}
             {builtIn && <Badge tone="neutral" size="sm">Built-in</Badge>}
             {entry.status === "draft" && <Badge tone="warning" size="sm">Draft</Badge>}
             {entry.status === "archived" && <Badge tone="neutral" size="sm">Archived</Badge>}
           </span>
           <span className="mt-0.5 block text-xs text-subtle">
-            {entry.releasedAt ? `Released ${formatChangelogDate(entry.releasedAt)}` : entry.id === V2_INITIAL.id ? "Current release" : "Unreleased"}
+            {entry.releasedAt ? `Released ${formatChangelogDate(entry.releasedAt)}` : entry.id === BUILT_IN[0]!.id ? "Current release" : "Unreleased"}
             {changes > 0 && <> · {changes} change{changes === 1 ? "" : "s"}</>}
           </span>
           {entry.summary && !expanded && <span className="mt-1.5 block truncate text-[13px] text-muted">{entry.summary}</span>}

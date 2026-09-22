@@ -5,6 +5,7 @@ import type { Role, StaffStatus } from "@/lib/types";
 import { ROLE_META, STATUS_META } from "@/lib/permissions";
 import { cn, gradientFor, initials } from "@/lib/utils";
 import { useAvatarShape } from "@/providers/theme-provider";
+import { CoverImage } from "./media";
 
 type Size = "xs" | "sm" | "md" | "lg" | "xl" | "2xl";
 export type AvatarShape = "circle" | "rounded" | "squircle" | "square" | "hex";
@@ -50,8 +51,7 @@ export function Avatar({ name, src, size = "md", status, rank, className, ring, 
         aria-hidden={showImage ? undefined : true}
       >
         {showImage ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={src} alt={name} className="h-full w-full object-cover" loading="lazy" onError={() => setFailed(true)} />
+          <CoverImage src={src} alt={name} onError={() => setFailed(true)} />
         ) : (
           initials(name)
         )}

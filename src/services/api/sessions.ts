@@ -1,7 +1,7 @@
 import { APP_CONFIG } from "@/config/app.config";
 import type { AccountStatus, SessionInfo } from "@/lib/types";
 import { AuthError } from "@/lib/auth-error";
-import type { SessionService } from "../types";
+import type { AdminSessionsSnapshot, LoginHistoryPage, LoginHistoryQuery, LoginHistoryService, SessionService } from "../types";
 import { identityFromUser, type ApiUser } from "./auth";
 
 const base = APP_CONFIG.api.baseUrl;
@@ -49,5 +49,39 @@ export const apiSessionService: SessionService = {
   async setAccountStatus(staffId, status: AccountStatus, reason) {
     const data = await call<{ ok: boolean; user: ApiUser }>("/auth/sessions", { method: "PATCH", body: JSON.stringify({ staffId, status, reason }) });
     return identityFromUser(data.user);
+  },
+
+  /* ---- Administrative surface (all accounts the caller may see) ---- */
+  async listAll() {
+    return call<AdminSessionsSnapshot>("/admin/sessions");
+  },
+
+  async revokeForAccount(sessionId) {
+    await call<{ ok: boolean }>("/admin/sessions", { method: "POST", body: JSON.stringify({ action: "revoke", sessionId }) });
+  },
+
+  async revokeAccountSessions(staffId) {
+    const data = await call<{ ok: boolean; revoked: number }>("/admin/sessions", { method: "POST", body: JSON.stringify({ action: "revoke_account", staffId }) });
+    return data.revoked;
+  },
+};
+
+/**
+ * Login History. Server-enforced: the endpoint requires `view:login_history`,
+ * applies the rank ceiling per account and only includes IP data for holders of
+ * `view:ip_details`.
+ */
+export const apiLoginHistoryService: LoginHistoryService = {
+  async listAccounts() {
+    return call("/admin/login-history");
+  },
+  async history(query: LoginHistoryQuery) {
+    const params = new URLSearchParams({ staffId: query.staffId });
+    if (query.limit !== undefined) params.set("limit", String(query.limit));
+    if (query.offset !== undefined) params.set("offset", String(query.offset));
+    if (query.outcome && query.outcome !== "all") params.set("outcome", query.outcome);
+    if (query.q) params.set("q", query.q);
+    if (query.order) params.set("order", query.order);
+    return call<LoginHistoryPage>(`/admin/login-history?${params.toString()}`);
   },
 };
