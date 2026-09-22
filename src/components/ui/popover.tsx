@@ -19,8 +19,12 @@ const MARGIN = 10;
 /**
  * Positions a fixed panel relative to an anchor: flips above when there isn't room below,
  * clamps to the viewport on every edge and caps its height so it can never overflow the page.
+ *
+ * `followScroll=false` computes the position once on open (the panel is fixed, so it simply
+ * stays put while the page scrolls under it — used by the management Actions overlay).
+ * `capHeight=false` removes the max-height cap entirely: the panel is sized by its content.
  */
-export function useAnchoredPosition(anchor: RefObject<HTMLElement | null>, open: boolean, desiredWidth?: number, matchAnchorWidth = false) {
+export function useAnchoredPosition(anchor: RefObject<HTMLElement | null>, open: boolean, desiredWidth?: number, matchAnchorWidth = false, followScroll = true, capHeight = true) {
   const [pos, setPos] = useState<AnchoredPos | null>(null);
 
   const compute = useCallback(() => {
@@ -34,13 +38,13 @@ export function useAnchoredPosition(anchor: RefObject<HTMLElement | null>, open:
     const below = vh - r.bottom - GAP - MARGIN;
     const above = r.top - GAP - MARGIN;
     const placeTop = below < 220 && above > below;
-    const maxHeight = Math.max(160, placeTop ? above : below);
+    const maxHeight = capHeight ? Math.max(160, placeTop ? above : below) : Number.MAX_SAFE_INTEGER;
 
     let left = matchAnchorWidth ? r.left : r.right - width;
     left = Math.min(Math.max(MARGIN, left), Math.max(MARGIN, vw - width - MARGIN));
 
     setPos({ top: placeTop ? r.top - GAP : r.bottom + GAP, left, width, maxHeight, placement: placeTop ? "top" : "bottom" });
-  }, [anchor, desiredWidth, matchAnchorWidth]);
+  }, [anchor, desiredWidth, matchAnchorWidth, capHeight]);
 
   useLayoutEffect(() => {
     if (!open) {
@@ -53,13 +57,13 @@ export function useAnchoredPosition(anchor: RefObject<HTMLElement | null>, open:
   useEffect(() => {
     if (!open) return;
     const onChange = () => compute();
-    window.addEventListener("scroll", onChange, true);
+    if (followScroll) window.addEventListener("scroll", onChange, true);
     window.addEventListener("resize", onChange);
     return () => {
-      window.removeEventListener("scroll", onChange, true);
+      if (followScroll) window.removeEventListener("scroll", onChange, true);
       window.removeEventListener("resize", onChange);
     };
-  }, [open, compute]);
+  }, [open, compute, followScroll]);
 
   return pos;
 }
@@ -149,6 +153,8 @@ export function FloatingPanel({
   draggable,
   onClose,
   title,
+  fit = false,
+  static: isStatic = false,
 }: {
   open: boolean;
   anchor: RefObject<HTMLElement | null>;
@@ -161,26 +167,43 @@ export function FloatingPanel({
   draggable?: boolean;
   onClose?(): void;
   title?: string;
+  /** Size the panel by its content (no max-height cap, no internal scrollbar). */
+  fit?: boolean;
+  /** Position once on open and don't re-track page scroll (fixed panel stays put). */
+  static?: boolean;
 }) {
-  const pos = useAnchoredPosition(anchor, open, width, matchAnchorWidth);
+  const pos = useAnchoredPosition(anchor, open, width, matchAnchorWidth, !isStatic, !fit);
   const { offset, handleProps, reset, dragging } = useDraggable(!!draggable);
   const internal = useRef<HTMLDivElement>(null);
   const ref = panelRef ?? internal;
+  const [fitNudge, setFitNudge] = useState(0);
 
   useEffect(() => {
     if (open) reset();
   }, [open, reset]);
 
+  // `fit` panels are content-sized: after paint, nudge so a tall menu can never
+  // sit partly off-screen (top-clamped in both placements).
+  useEffect(() => {
+    if (!open || !fit || !pos) return;
+    const el = ref.current;
+    if (!el) return;
+    const vh = window.innerHeight;
+    const h = el.offsetHeight;
+    setFitNudge(pos.placement === "top" ? Math.max(0, MARGIN - (pos.top - h)) : Math.min(0, vh - MARGIN - h - pos.top));
+  }, [open, fit, pos, ref]);
+
   if (!open || !pos || typeof document === "undefined") return null;
 
   const moved = offset.x !== 0 || offset.y !== 0;
+  const headerH = draggable ? 34 : 0;
 
   return createPortal(
     <div
       ref={ref}
       className={cn("fixed z-[80] overflow-hidden rounded-2xl border border-border-strong bg-surface shadow-pop", !moved && "animate-scale-in", className)}
       style={{
-        top: pos.top + offset.y,
+        top: Math.max(MARGIN, pos.top + fitNudge) + offset.y,
         left: pos.left + offset.x,
         width: pos.width,
         transform: pos.placement === "top" && !moved ? "translateY(-100%)" : undefined,
@@ -202,9 +225,13 @@ export function FloatingPanel({
           )}
         </div>
       )}
-      <div style={{ maxHeight: pos.maxHeight - (draggable ? 34 : 0) }} className="overflow-y-auto no-scrollbar">
-        {children}
-      </div>
+      {fit ? (
+        <div>{children}</div>
+      ) : (
+        <div style={{ maxHeight: pos.maxHeight - headerH }} className="overflow-y-auto no-scrollbar">
+          {children}
+        </div>
+      )}
     </div>,
     document.body,
   );

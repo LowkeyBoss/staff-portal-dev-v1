@@ -13,7 +13,7 @@ import { formatDate } from "@/lib/utils";
 import { ALL_MODULES, TRAINING_TRACKS } from "@/data/training";
 import { sessionService, staffService, trainingService } from "@/services";
 import { useAsync } from "@/hooks/use-async";
-import { useDebouncedValue } from "@/hooks/use-misc";
+import { useDebouncedValue, useMediaQuery } from "@/hooks/use-misc";
 import { useAuth, useCurrentUser } from "@/providers/auth-provider";
 import { useToast } from "@/components/ui/toast";
 import { PageHeader, StatCard } from "@/components/ui/card";
@@ -55,6 +55,11 @@ function Management() {
   const [sort, setSort] = useState<"rank" | "name">("rank");
   const [action, setAction] = useState<Action | null>(null);
   const [addOpen, setAddOpen] = useState(false);
+  // The Actions overlay opens at full size with no internal scroll. On narrow or
+  // short viewports the items reflow into two columns instead of scrolling.
+  const narrow = useMediaQuery("(max-width: 430px)");
+  const short = useMediaQuery("(max-height: 720px)");
+  const compactMenu = narrow || short;
   const debounced = useDebouncedValue(query, 200);
   const { data, loading, error, reload, setData } = useAsync(() => staffService.list({ includeTerminated: can("view:sensitive_info") }), [can], { key: "management:staff" });
 
@@ -143,18 +148,26 @@ function Management() {
                   <Td className="whitespace-nowrap text-xs">{formatDate(s.staffSince, "medium")}</Td>
                   <Td className="text-right">
                     {manageable && !readOnly ? (
-                      <Dropdown draggable title={s.displayName} width={252} trigger={() => <Button size="icon-sm" variant="ghost" aria-label={`Actions for ${s.displayName}`}><MoreHorizontal className="h-4 w-4" /></Button>}>
-                        <DropdownLabel>{s.displayName}</DropdownLabel>
+                      <Dropdown
+                        draggable
+                        fit
+                        static
+                        title={s.displayName}
+                        width={252}
+                        menuClassName={compactMenu ? "grid grid-cols-2 gap-0.5" : undefined}
+                        trigger={() => <Button size="icon-sm" variant="ghost" aria-label={`Actions for ${s.displayName}`}><MoreHorizontal className="h-4 w-4" /></Button>}
+                      >
+                        <DropdownLabel className="col-span-full">{s.displayName}</DropdownLabel>
                         <DropdownItem icon={UserCircle} href={`/dashboard/directory/${s.id}`}>View profile</DropdownItem>
                         <DropdownItem icon={History} href={`/dashboard/audit?target=${s.id}`}>View audit trail</DropdownItem>
                         <DropdownItem icon={Users} href={`/dashboard/teams`}>View team</DropdownItem>
                         <DropdownItem icon={Eye} onSelect={() => (can("view:impersonation") ? setAction({ kind: "impersonate", staff: s }) : undefined)} disabled={!can("view:impersonation")}>Impersonate (read-only)</DropdownItem>
-                        <DropdownSeparator />
+                        <DropdownSeparator className="col-span-full" />
                         <DropdownItem icon={ArrowUpDown} onSelect={() => setAction({ kind: "role", staff: s })}>Change rank</DropdownItem>
                         <DropdownItem icon={Crown} onSelect={() => setAction({ kind: "standing", staff: s })}>Change standing</DropdownItem>
                         <DropdownItem icon={ClipboardList} onSelect={() => setAction({ kind: "evaluation", staff: s })}>Assign evaluation</DropdownItem>
                         <DropdownItem icon={GraduationCap} onSelect={() => setAction({ kind: "training", staff: s })}>Assign training</DropdownItem>
-                        <DropdownSeparator />
+                        <DropdownSeparator className="col-span-full" />
                         {s.status === "on_leave" ? <DropdownItem icon={Play} onSelect={() => setAction({ kind: "return", staff: s })}>Return from leave</DropdownItem> : <DropdownItem icon={Pause} onSelect={() => setAction({ kind: "leave", staff: s })}>Place on leave</DropdownItem>}
                         <DropdownItem icon={ShieldAlert} onSelect={() => setAction({ kind: s.account.status === "disabled" ? "enable" : "disable", staff: s })}>{s.account.status === "disabled" ? "Re-enable account" : "Disable account"}</DropdownItem>
                         <DropdownItem icon={KeyRound} onSelect={() => setAction({ kind: "rotate", staff: s })}>Rotate token version</DropdownItem>

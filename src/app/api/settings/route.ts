@@ -11,7 +11,7 @@ import { writeAudit } from "@/server/auth";
 
 export const dynamic = "force-dynamic";
 
-const APPEARANCE_KEYS = new Set(["backgroundId", "backgroundImage", "blur", "opacity", "saturation", "speed", "scrim", "effectsIntensity", "vignette", "parallax", "sidebarOrientation", "effects", "scrollbars", "density", "urlBar", "reduceMotion", "confirmDestructive", "compactTables", "timeFormat", "weekStartsOn", "autoMarkAnnouncementsRead", "avatarShape", "backToTop"]);
+const APPEARANCE_KEYS = new Set(["backgroundId", "backgroundImage", "blur", "opacity", "saturation", "speed", "scrim", "effectsIntensity", "vignette", "parallax", "sidebarOrientation", "linkPreview", "animatedBackground", "effects", "scrollbars", "density", "urlBar", "reduceMotion", "confirmDestructive", "compactTables", "timeFormat", "weekStartsOn", "autoMarkAnnouncementsRead", "avatarShape", "backToTop"]);
 
 function sanitizeAppearance(value: unknown): typeof DEFAULT_APPEARANCE | null {
   if (value === undefined) return null;
@@ -22,7 +22,11 @@ function sanitizeAppearance(value: unknown): typeof DEFAULT_APPEARANCE | null {
   for (const key of Object.keys(input)) {
     if (!APPEARANCE_KEYS.has(key)) throw new AccessError(400, "invalid_input", `Unknown appearance setting: ${key}`);
   }
-  const clean = { ...DEFAULT_APPEARANCE };
+  const clean = {
+    ...DEFAULT_APPEARANCE,
+    animatedBackground: { ...DEFAULT_APPEARANCE.animatedBackground },
+    backToTop: { ...DEFAULT_APPEARANCE.backToTop },
+  };
   const pickEnum = <T extends string>(key: string, allowed: readonly T[]): T | undefined => {
     if (!(key in input)) return undefined;
     const v = input[key];
@@ -42,8 +46,35 @@ function sanitizeAppearance(value: unknown): typeof DEFAULT_APPEARANCE | null {
   };
   const effects = pickEnum("effects", ["enabled", "reduced", "disabled"] as const);
   if (effects) clean.effects = effects;
-  const sidebar = pickEnum("sidebarOrientation", ["left", "right", "top", "bottom"] as const);
-  if (sidebar) clean.sidebarOrientation = sidebar;
+  // Top/bottom orientations were removed; migrate any legacy value to "left".
+  const sidebarRaw = pickEnum("sidebarOrientation", ["left", "right", "top", "bottom"] as const);
+  if (sidebarRaw) clean.sidebarOrientation = sidebarRaw === "top" || sidebarRaw === "bottom" ? "left" : sidebarRaw;
+  const linkPreview = pickBool("linkPreview");
+  if (linkPreview !== undefined) clean.linkPreview = linkPreview;
+  if ("animatedBackground" in input) {
+    const ab = input.animatedBackground;
+    if (!ab || typeof ab !== "object") throw new AccessError(400, "invalid_input", "Invalid animated background settings.");
+    const a = ab as Record<string, unknown>;
+    for (const key of Object.keys(a)) {
+      if (!["enabled", "source", "mediaUrl"].includes(key)) throw new AccessError(400, "invalid_input", `Unknown animated background setting: ${key}`);
+    }
+    if ("enabled" in a) {
+      if (typeof a.enabled !== "boolean") throw new AccessError(400, "invalid_input", "Invalid animated background enabled.");
+      clean.animatedBackground.enabled = a.enabled;
+    }
+    if ("source" in a) {
+      if (a.source !== "gif" && a.source !== "video") throw new AccessError(400, "invalid_input", "Invalid animated background source.");
+      clean.animatedBackground.source = a.source;
+    }
+    if ("mediaUrl" in a) {
+      if (a.mediaUrl === null) clean.animatedBackground.mediaUrl = null;
+      else if (typeof a.mediaUrl === "string") {
+        const media = safeImage(a.mediaUrl);
+        if (media === undefined) throw new AccessError(400, "invalid_input", "Animated background must be an https URL or a small data image.");
+        clean.animatedBackground.mediaUrl = media;
+      } else throw new AccessError(400, "invalid_input", "Invalid animated background media.");
+    }
+  }
   const density = pickEnum("density", ["comfortable", "compact"] as const);
   if (density) clean.density = density;
   const scrollbars = pickEnum("scrollbars", ["hidden", "default", "accent"] as const);

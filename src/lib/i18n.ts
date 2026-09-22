@@ -51,6 +51,12 @@ const EN: Record<string, string> = {
   "nav.requests": "Requests",
   "nav.suggestions": "Suggestions",
   "nav.announcements": "Announcements",
+  "nav.birthdays": "Birthdays",
+  "nav.calendar": "Calendar",
+  "nav.moderation": "Moderation guide",
+  "nav.activity": "Activity",
+  "nav.analytics": "Analytics",
+  "nav.tools": "Tools",
   "nav.logout": "Sign out",
   "nav.home": "Home",
   "top.openMenu": "Open navigation menu",
@@ -89,8 +95,6 @@ const EN: Record<string, string> = {
   "settings.sidebarHint": "Where the persistent navigation is docked on desktop.",
   "sidebar.left": "Left",
   "sidebar.right": "Right",
-  "sidebar.top": "Top",
-  "sidebar.bottom": "Bottom",
 };
 
 type Dictionary = Record<string, string>;
@@ -114,6 +118,12 @@ const ES: Dictionary = {
   "nav.requests": "Solicitudes",
   "nav.suggestions": "Sugerencias",
   "nav.announcements": "Anuncios",
+  "nav.birthdays": "Cumpleaños",
+  "nav.calendar": "Calendario",
+  "nav.moderation": "Guía de moderación",
+  "nav.activity": "Actividad",
+  "nav.analytics": "Analítica",
+  "nav.tools": "Herramientas",
   "nav.logout": "Cerrar sesión",
   "nav.home": "Inicio",
   "top.openMenu": "Abrir menú de navegación",
@@ -152,8 +162,6 @@ const ES: Dictionary = {
   "settings.sidebarHint": "Dónde se acopla la navegación persistente en escritorio.",
   "sidebar.left": "Izquierda",
   "sidebar.right": "Derecha",
-  "sidebar.top": "Arriba",
-  "sidebar.bottom": "Abajo",
 };
 
 const TL: Dictionary = {
@@ -175,6 +183,12 @@ const TL: Dictionary = {
   "nav.requests": "Mga Kahilingan",
   "nav.suggestions": "Mga Mungkahi",
   "nav.announcements": "Mga Anunsyo",
+  "nav.birthdays": "Mga Piyesta",
+  "nav.calendar": "Kalendaryo",
+  "nav.moderation": "Gabay sa Moderasyon",
+  "nav.activity": "Aktibidad",
+  "nav.analytics": "Analytics",
+  "nav.tools": "Mga Kagamitan",
   "nav.logout": "Sign out",
   "nav.home": "Tahanan",
   "top.openMenu": "Buksan ang menu ng navigation",
@@ -213,8 +227,6 @@ const TL: Dictionary = {
   "settings.sidebarHint": "Saan nakadikit ang persistent navigation sa desktop.",
   "sidebar.left": "Kaliwa",
   "sidebar.right": "Kanan",
-  "sidebar.top": "Itaas",
-  "sidebar.bottom": "Ibaba",
 };
 
 const FR: Dictionary = {
@@ -236,6 +248,12 @@ const FR: Dictionary = {
   "nav.requests": "Demandes",
   "nav.suggestions": "Suggestions",
   "nav.announcements": "Annonces",
+  "nav.birthdays": "Anniversaires",
+  "nav.calendar": "Calendrier",
+  "nav.moderation": "Guide de modération",
+  "nav.activity": "Activité",
+  "nav.analytics": "Statistiques",
+  "nav.tools": "Outils",
   "nav.logout": "Se déconnecter",
   "nav.home": "Accueil",
   "top.openMenu": "Ouvrir le menu de navigation",
@@ -274,8 +292,6 @@ const FR: Dictionary = {
   "settings.sidebarHint": "Où la navigation persistante est ancrée sur ordinateur.",
   "sidebar.left": "Gauche",
   "sidebar.right": "Droite",
-  "sidebar.top": "Haut",
-  "sidebar.bottom": "Bas",
 };
 
 const DE: Dictionary = {
@@ -297,6 +313,12 @@ const DE: Dictionary = {
   "nav.requests": "Anfragen",
   "nav.suggestions": "Vorschläge",
   "nav.announcements": "Ankündigungen",
+  "nav.birthdays": "Geburtstage",
+  "nav.calendar": "Kalender",
+  "nav.moderation": "Moderationsleitfaden",
+  "nav.activity": "Aktivität",
+  "nav.analytics": "Analysen",
+  "nav.tools": "Werkzeuge",
   "nav.logout": "Abmelden",
   "nav.home": "Startseite",
   "top.openMenu": "Navigationsmenü öffnen",
@@ -335,8 +357,6 @@ const DE: Dictionary = {
   "settings.sidebarHint": "Wo die dauerhafte Navigation am Desktop angedockt ist.",
   "sidebar.left": "Links",
   "sidebar.right": "Rechts",
-  "sidebar.top": "Oben",
-  "sidebar.bottom": "Unten",
 };
 
 const JA: Dictionary = {
@@ -358,6 +378,12 @@ const JA: Dictionary = {
   "nav.requests": "リクエスト",
   "nav.suggestions": "提案",
   "nav.announcements": "お知らせ",
+  "nav.birthdays": "誕生日",
+  "nav.calendar": "カレンダー",
+  "nav.moderation": "モデレーションガイド",
+  "nav.activity": "アクティビティ",
+  "nav.analytics": "分析",
+  "nav.tools": "ツール",
   "nav.logout": "サインアウト",
   "nav.home": "ホーム",
   "top.openMenu": "ナビゲーションメニューを開く",
@@ -396,8 +422,6 @@ const JA: Dictionary = {
   "settings.sidebarHint": "デスクトップで永続ナビゲーションを固定する場所。",
   "sidebar.left": "左",
   "sidebar.right": "右",
-  "sidebar.top": "上",
-  "sidebar.bottom": "下",
 };
 
 const DICTIONARIES: Record<string, Dictionary> = { en: EN, es: ES, tl: TL, fr: FR, de: DE, ja: JA };
@@ -406,10 +430,15 @@ export function isSupportedLanguage(code: unknown): code is string {
   return typeof code === "string" && SUPPORTED_LANGUAGES.some((l) => l.code === code);
 }
 
-/** Translate `key` for `language`, falling back to English for anything missing. */
+/** Translate `key` for `language`, falling back to English for anything missing.
+ * A raw dictionary key is never returned: if a key is missing everywhere, a
+ * human-readable label is derived from it (e.g. `nav.birthdays` → "Birthdays"). */
 export function translate(key: string, language: string | null | undefined): string {
   const dict = language && DICTIONARIES[language];
-  return (dict && dict[key]) || EN[key] || key;
+  const value = (dict && dict[key]) || EN[key];
+  if (value) return value;
+  const last = key.split(".").pop() ?? key;
+  return last.replace(/[_-]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
 /** Integral date/time formatting per language (uses the browser Intl tables). */

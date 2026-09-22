@@ -69,9 +69,9 @@ function TeamManager() {
                 {t.banner && <img src={t.banner} alt="" className="absolute inset-0 h-full w-full object-cover" style={{ objectPosition: `50% ${t.bannerPosition ?? 50}%` }} />}
                 <div className="absolute inset-0 bg-gradient-to-t from-surface via-surface/25 to-transparent" />
               </div>
-              <div className="px-5 pb-5">
-                <div className="-mt-7 flex items-end justify-between gap-3">
-                  <span className="grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-2xl text-xl font-bold text-white ring-[3px] ring-surface" style={{ background: t.color }}>
+              <div className="relative z-10 px-5 pb-5">
+                <div className="relative z-10 -mt-7 flex items-end justify-between gap-3">
+                  <span className="relative z-10 grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-2xl text-xl font-bold text-white ring-[3px] ring-surface" style={{ background: t.color }}>
                     {t.avatar ? <img src={t.avatar} alt="" className="h-full w-full object-cover" /> : t.name.slice(0, 1)}
                   </span>
                   <span className="flex flex-wrap items-center justify-end gap-1.5 pb-1">

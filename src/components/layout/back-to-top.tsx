@@ -10,9 +10,37 @@ const ICONS = { arrow: ArrowUp, chevron: ChevronUp, rocket: Rocket, caret: Trian
 const SHAPES = { circle: "rounded-full", rounded: "rounded-2xl", square: "rounded-md", pill: "rounded-full px-5" } as const;
 
 /**
+ * Layout-aware position for the floating control. The docked sidebar width is
+ * exposed as `--sidebar-w` on <html> by the AppShell (76px collapsed / 272px
+ * expanded), so no offset here is hardcoded to a single layout state:
+ *
+ * - bottom corners on the *sidebar side* clear the dock at every width;
+ * - bottom-center is centred on the content area, not the full viewport;
+ * - below the lg breakpoint the sidebar is off-canvas and plain corner insets
+ *   apply (mobile bottom navigation is avoided by the `bottom-24` base).
+ */
+function positionClasses(position: "bottom-left" | "bottom-center" | "bottom-right", orientation: "left" | "right"): string {
+  switch (position) {
+    case "bottom-left":
+      return orientation === "left"
+        ? "left-4 sm:left-6 lg:left-[calc(var(--sidebar-w,272px)+1.5rem)]"
+        : "left-4 sm:left-6";
+    case "bottom-center":
+      return orientation === "left"
+        ? "left-1/2 -translate-x-1/2 lg:left-[calc(50%+var(--sidebar-w,272px)/2)]"
+        : "left-1/2 -translate-x-1/2 lg:left-[calc(50%-var(--sidebar-w,272px)/2)]";
+    case "bottom-right":
+    default:
+      return orientation === "right"
+        ? "right-4 sm:right-6 lg:right-[calc(var(--sidebar-w,272px)+1.5rem)]"
+        : "right-4 sm:right-6";
+  }
+}
+
+/**
  * Optional floating scroll-to-top control.
- * Appears after a meaningful scroll, follows the accent theme, and is positioned so it never
- * overlaps the sidebar, the mobile bottom navigation or page headers.
+ * Appears after a meaningful scroll, follows the accent theme, and is positioned
+ * from live layout state so it never overlaps the sidebar or mobile navigation.
  */
 export function BackToTop() {
   const { appearance } = useTheme();
@@ -34,12 +62,6 @@ export function BackToTop() {
   if (!cfg.enabled) return null;
 
   const Icon = ICONS[cfg.icon] ?? ArrowUp;
-  const position =
-    cfg.position === "bottom-left"
-      ? "left-4 sm:left-6 lg:left-[calc(var(--sidebar-w,272px)+1.5rem)]"
-      : cfg.position === "bottom-center"
-        ? "left-1/2 -translate-x-1/2"
-        : "right-4 sm:right-6";
 
   return (
     <button
@@ -51,7 +73,7 @@ export function BackToTop() {
         "fixed bottom-24 z-40 grid h-12 place-items-center border border-border-strong bg-surface/90 text-accent shadow-pop backdrop-blur-xl transition-all duration-300 hover:-translate-y-1 hover:border-accent/50 hover:text-accent-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 lg:bottom-8",
         cfg.shape === "pill" ? "gap-2" : "w-12",
         SHAPES[cfg.shape] ?? "rounded-full",
-        position,
+        positionClasses(cfg.position, appearance.sidebarOrientation),
         visible ? "pointer-events-auto translate-y-0 opacity-100" : "pointer-events-none translate-y-4 opacity-0",
       )}
     >

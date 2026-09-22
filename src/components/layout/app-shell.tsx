@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronRight, Eye, Lock } from "lucide-react";
@@ -15,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Avatar } from "@/components/ui/avatar";
 import { AmbientBackground, Logo } from "@/components/domain/logo";
 import { BackToTop } from "./back-to-top";
+import { ShellLink } from "./shell-link";
 import { Sidebar } from "./sidebar";
 import { TopBar } from "./topbar";
 import { MobileNav } from "./mobile-nav";
@@ -36,7 +36,11 @@ function UrlBar({ pathname }: { pathname: string }) {
           return (
             <span key={href} className="flex items-center gap-1">
               {i > 0 && <ChevronRight className="h-3 w-3 text-subtle" aria-hidden />}
-              {last ? <span className="font-medium text-fg">{decodeURIComponent(part)}</span> : <Link href={href} className="transition hover:text-accent">{decodeURIComponent(part)}</Link>}
+              {last ? (
+                <span className="font-medium text-fg">{decodeURIComponent(part)}</span>
+              ) : (
+                <ShellLink href={href} className="transition hover:text-accent">{decodeURIComponent(part)}</ShellLink>
+              )}
             </span>
           );
         })}
@@ -148,6 +152,13 @@ export function AppShell({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  // Expose the live docked-sidebar width to the whole document so fixed,
+  // layout-aware controls (back-to-top, toasts, floating menus) can position
+  // themselves from layout state instead of a hardcoded offset.
+  useEffect(() => {
+    document.documentElement.style.setProperty("--sidebar-w", `${collapsed ? 76 : 272}px`);
+  }, [collapsed]);
+
   const handleLogout = useCallback(async () => {
     await logout();
     toast.info("Signed out", "See you next shift.");
@@ -187,13 +198,10 @@ export function AppShell({ children }: { children: ReactNode }) {
       <div
         className={cn(
           "flex h-full min-w-0 flex-col transition-[padding] duration-200",
-          appearance.sidebarOrientation === "right" && (collapsed ? "lg:pr-[76px]" : "lg:pr-[272px]"),
-          (appearance.sidebarOrientation === "left" || !appearance.sidebarOrientation) && (collapsed ? "lg:pl-[76px]" : "lg:pl-[272px]"),
+          appearance.sidebarOrientation === "right" ? (collapsed ? "lg:pr-[76px]" : "lg:pr-[272px]") : (collapsed ? "lg:pl-[76px]" : "lg:pl-[272px]"),
         )}
-        style={{ ["--sidebar-w" as string]: collapsed ? "76px" : "272px" }}
       >
         <TopBar onOpenMenu={() => setMobileOpen(true)} onOpenSearch={() => setSearchOpen(true)} onLogout={() => void handleLogout()} />
-        {appearance.sidebarOrientation === "top" && <Sidebar collapsed={collapsed} onToggleCollapsed={toggleCollapsed} mobileOpen={mobileOpen} onCloseMobile={() => setMobileOpen(false)} onLogout={() => void handleLogout()} orientation="top" />}
         <main id="main" tabIndex={-1} className="scroll-smooth min-h-0 flex-1 overflow-y-auto overscroll-behavior-y-contain px-4 pb-28 pt-5 outline-none sm:px-6 sm:pt-6 lg:px-8 lg:pb-12">
           <div className="mx-auto w-full max-w-[1600px]">
             {appearance.urlBar && <UrlBar pathname={pathname} />}
@@ -203,12 +211,11 @@ export function AppShell({ children }: { children: ReactNode }) {
                 <h1 className="text-xl font-semibold">Phase 4 integration in progress</h1>
                 <p className="mt-3 text-muted">This workflow is awaiting its persistent backend. Production does not use browser-local sample staff records.</p>
                 <p className="mt-3 text-muted">Authentication, account security, authorized audit access and the Owner’s Global Permissions Manager are available. Account preferences are not yet synchronized across devices.</p>
-                <Link className="mt-4 inline-block underline" href="/dashboard/settings">Account settings</Link>
+                <ShellLink className="mt-4 inline-block underline" href="/dashboard/settings">Account settings</ShellLink>
               </section>
             ) : children}</RouteTransition>
           </div>
         </main>
-        {appearance.sidebarOrientation === "bottom" && <Sidebar collapsed={collapsed} onToggleCollapsed={toggleCollapsed} mobileOpen={mobileOpen} onCloseMobile={() => setMobileOpen(false)} onLogout={() => void handleLogout()} orientation="bottom" />}
         <MobileNav />
       </div>
       <GlobalSearch open={searchOpen} onClose={() => setSearchOpen(false)} />

@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Bell, ChevronDown, LogOut, Menu, Monitor, Moon, Search, Settings, Sun, UserCircle } from "lucide-react";
 import { findNavItem } from "@/config/navigation";
@@ -17,6 +16,7 @@ import { Kbd } from "@/components/ui/controls";
 import { Logo } from "@/components/domain/logo";
 import { NotificationPanel } from "./notification-panel";
 import { RoleIcon } from "@/components/domain/badges";
+import { ShellLink } from "./shell-link";
 
 const THEME_ICONS: Record<ThemeMode, typeof Sun> = { dark: Moon, light: Sun, system: Monitor };
 const THEME_NEXT: Record<ThemeMode, ThemeMode> = { dark: "light", light: "system", system: "dark" };
@@ -40,9 +40,9 @@ export function TopBar({ onOpenMenu, onOpenSearch, onLogout }: { onOpenMenu(): v
         <button type="button" onClick={onOpenMenu} className="-ml-2 rounded-xl p-2 text-muted transition hover:bg-surface-2 hover:text-fg lg:hidden" aria-label={t("top.openMenu")}>
           <Menu className="h-5 w-5" />
         </button>
-        <Link href="/dashboard" className="mr-1 lg:hidden" aria-label={t("nav.home")}>
+        <ShellLink href="/dashboard" className="mr-1 lg:hidden" aria-label={t("nav.home")}>
           <Logo size={32} />
-        </Link>
+        </ShellLink>
 
         <div className="hidden min-w-0 items-center gap-2 lg:flex">
           <h1 className="truncate font-display text-[15px] font-semibold text-fg">{current?.label ?? "Pride Haven"}</h1>

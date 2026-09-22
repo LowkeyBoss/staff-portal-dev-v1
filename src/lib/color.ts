@@ -44,21 +44,28 @@ export function readableAccent(hex: string, dark: boolean): string {
   return lum > 0.55 ? darken(hex, 0.45) : darken(hex, 0.18);
 }
 
+/** Hue (0–360) of a hex colour; 0 for greys (no hue). */
+export function hueOf(hex: string): number {
+  const [r, g, b] = hexToRgb(hex).map((v) => v / 255);
+  const max = Math.max(r!, g!, b!);
+  const min = Math.min(r!, g!, b!);
+  const d = max - min;
+  if (d === 0) return 0;
+  let h = 0;
+  if (max === r) h = ((g! - b!) / d) % 6;
+  else if (max === g) h = (b! - r!) / d + 2;
+  else h = (r! - g!) / d + 4;
+  return (h * 60 + 360) % 360;
+}
+
 /** Rotate a hue by shifting channels — used to derive secondary chart colours. */
 export function shiftHue(hex: string, degrees: number): string {
   const [r, g, b] = hexToRgb(hex).map((v) => v / 255);
   const max = Math.max(r!, g!, b!);
   const min = Math.min(r!, g!, b!);
   const l = (max + min) / 2;
-  let h = 0;
-  const d = max - min;
-  const s = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
-  if (d !== 0) {
-    if (max === r) h = ((g! - b!) / d) % 6;
-    else if (max === g) h = (b! - r!) / d + 2;
-    else h = (r! - g!) / d + 4;
-  }
-  h = (h * 60 + degrees + 360) % 360;
+  const h = (hueOf(hex) + degrees + 360) % 360;
+  const s = max - min === 0 ? 0 : (max - min) / (1 - Math.abs(2 * l - 1));
   const c = (1 - Math.abs(2 * l - 1)) * s;
   const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
   const m = l - c / 2;

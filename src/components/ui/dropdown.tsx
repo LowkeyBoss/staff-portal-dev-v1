@@ -1,9 +1,9 @@
 "use client";
 
-import Link from "next/link";
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { ShellLink } from "@/components/layout/shell-link";
 import { FloatingPanel, useDismiss } from "./popover";
 
 const Ctx = createContext<{ close(): void } | null>(null);
@@ -20,15 +20,22 @@ export function Dropdown({
   menuClassName,
   draggable,
   title,
+  fit = false,
+  static: isStatic = false,
 }: {
   trigger: (props: { open: boolean }) => ReactNode;
   children: ReactNode;
   align?: "left" | "right";
   width?: number;
   className?: string;
+  /** Classes for the menu content wrapper (e.g. responsive grid layouts). */
   menuClassName?: string;
   draggable?: boolean;
   title?: string;
+  /** Open at full content size: no max-height cap, no internal scrollbar. */
+  fit?: boolean;
+  /** Don't re-track the panel while the page scrolls (it stays where it opened). */
+  static?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLDivElement>(null);
@@ -41,9 +48,9 @@ export function Dropdown({
       <div onClick={() => setOpen((o) => !o)} className="inline-flex">
         {trigger({ open })}
       </div>
-      <FloatingPanel open={open} anchor={anchor} panelRef={panel} width={width} draggable={draggable} onClose={close} title={title} className={menuClassName}>
+      <FloatingPanel open={open} anchor={anchor} panelRef={panel} width={width} draggable={draggable} onClose={close} title={title} fit={fit} static={isStatic}>
         <Ctx.Provider value={{ close }}>
-          <div role="menu" className="max-h-[min(60vh,420px)] overflow-y-auto overscroll-contain p-1.5">
+          <div role="menu" className={cn("overscroll-contain p-1.5", !fit && "max-h-[min(60vh,420px)] overflow-y-auto", menuClassName)}>
             {children}
           </div>
         </Ctx.Provider>
@@ -68,9 +75,9 @@ export function DropdownItem({ icon: Icon, children, onSelect, href, danger, dis
   );
   if (href && !disabled) {
     return (
-      <Link role="menuitem" href={href} className={cls} onClick={() => ctx?.close()}>
+      <ShellLink role="menuitem" href={href} className={cls} onClick={() => ctx?.close()}>
         {content}
-      </Link>
+      </ShellLink>
     );
   }
   return (
@@ -90,11 +97,11 @@ export function DropdownItem({ icon: Icon, children, onSelect, href, danger, dis
   );
 }
 
-export function DropdownLabel({ children }: { children: ReactNode }) {
-  return <p className="px-3 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wider text-subtle">{children}</p>;
+export function DropdownLabel({ children, className }: { children: ReactNode; className?: string }) {
+  return <p className={cn("px-3 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wider text-subtle", className)}>{children}</p>;
 }
-export function DropdownSeparator() {
-  return <div className="my-1.5 h-px bg-border" role="separator" />;
+export function DropdownSeparator({ className }: { className?: string }) {
+  return <div className={cn("my-1.5 h-px bg-border", className)} role="separator" />;
 }
 export function DropdownHeader({ children, className }: { children: ReactNode; className?: string }) {
   return <div className={cn("px-3 pb-1.5 pt-2", className)}>{children}</div>;

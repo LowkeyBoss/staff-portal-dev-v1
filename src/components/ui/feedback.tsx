@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
-import { Loader2, RefreshCw, SearchX } from "lucide-react";
+import { AlertTriangle, Loader2, RefreshCw, SearchX } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "./button";
 import { Card } from "./card";
@@ -92,16 +92,20 @@ export function EmptyState({ icon: Icon = SearchX, emoji, title, description, ac
   );
 }
 
-export function ErrorState({ title = "Something went wrong.", description = "We couldn't load this information right now.", onRetry, className }: { title?: ReactNode; description?: ReactNode; onRetry?(): void; className?: string }) {
+export function ErrorState({ title = "Something went wrong.", description = "We couldn't load this information right now.", onRetry, compact = false, className }: { title?: ReactNode; description?: ReactNode; onRetry?(): void; compact?: boolean; className?: string }) {
   return (
-    <div role="alert" className={cn("flex flex-col items-center justify-center rounded-2xl border border-danger/25 bg-danger/5 px-6 py-12 text-center", className)}>
-      <span className="grid h-14 w-14 place-items-center rounded-2xl bg-danger/12 text-danger">
-        <span className="text-2xl" aria-hidden></span>
+    <div role="alert" className={cn(
+      "flex flex-col items-center justify-center rounded-2xl border border-danger/25 bg-danger/5 text-center",
+      compact ? "px-4 py-5 sm:px-6" : "px-6 py-12",
+      className,
+    )}>
+      <span className={cn("grid place-items-center rounded-2xl bg-danger/12 text-danger", compact ? "h-9 w-9" : "h-14 w-14")}>
+        <AlertTriangle className={compact ? "h-5 w-5" : "h-6 w-6"} aria-hidden />
       </span>
-      <h3 className="mt-4 text-base font-semibold text-fg">{title}</h3>
-      <p className="mt-1.5 max-w-sm text-sm text-muted">{description}</p>
+      <h3 className={cn("font-semibold text-fg", compact ? "mt-2.5 text-sm" : "mt-4 text-base")}>{title}</h3>
+      <p className={cn("max-w-sm text-muted", compact ? "mt-1 text-[13px]" : "mt-1.5 text-sm")}>{description}</p>
       {onRetry && (
-        <Button variant="secondary" className="mt-5" leftIcon={<RefreshCw className="h-4 w-4" />} onClick={onRetry}>
+        <Button variant="secondary" size={compact ? "sm" : "md"} className={compact ? "mt-3" : "mt-5"} leftIcon={<RefreshCw className="h-4 w-4" />} onClick={onRetry}>
           Try again
         </Button>
       )}

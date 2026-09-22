@@ -187,6 +187,36 @@ export const mockUploadService: UploadService = {
     });
   },
 
+  /**
+   * Animated background media (GIF / MP4). Profile images are small enough to
+   * fall back to data URLs in a demo, but background video is not — without
+   * Cloudinary we refuse to store it, so the UI previews it session-only
+   * instead of pretending it persisted.
+   */
+  async uploadMedia(file, folder = "backgrounds") {
+    const cloud = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME;
+    const preset = process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET;
+    const isGif = file.type === "image/gif";
+    const isMp4 = file.type === "video/mp4";
+    if (!isGif && !isMp4) throw new Error("Animated backgrounds accept GIF or MP4 files only.");
+    const maxBytes = isGif ? 25_000_000 : 100_000_000;
+    if (file.size > maxBytes) throw new Error(`${isGif ? "GIF" : "Video"} must be under ${Math.round(maxBytes / 1_000_000)} MB.`);
+
+    if (cloud && preset) {
+      const body = new FormData();
+      body.append("file", file);
+      body.append("upload_preset", preset);
+      body.append("folder", `pridehaven/${folder}`);
+      const endpoint = isGif ? "image/upload" : "video/upload";
+      const res = await fetch(`https://api.cloudinary.com/v1_1/${cloud}/${endpoint}`, { method: "POST", body });
+      if (!res.ok) throw new Error("Cloudinary rejected the upload.");
+      const data = (await res.json()) as { secure_url: string };
+      return data.secure_url;
+    }
+
+    throw new Error("Media storage (Cloudinary) is not configured, so this file can't be saved. You can still preview it for this session, or paste a direct .gif / .mp4 URL.");
+  },
+
   /** Pasted URLs bypass Cloudinary entirely and are stored as-is. */
   async useUrl(url) {
     if (!/^https?:\/\//i.test(url.trim())) throw new Error("Enter a full http(s) image URL.");

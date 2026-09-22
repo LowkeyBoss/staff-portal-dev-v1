@@ -372,6 +372,11 @@ export function useAuth(): AuthContextValue {
   return ctx;
 }
 
+/** Optional auth access for shared shell artwork rendered on public routes. */
+export function useOptionalAuth(): AuthContextValue | null {
+  return useContext(AuthContext);
+}
+
 /** Convenience for pages that only render when authenticated. */
 export function useCurrentUser(): StaffMember {
   const { user } = useAuth();
