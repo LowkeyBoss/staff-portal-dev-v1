@@ -11,7 +11,8 @@
     "lint": "eslint .",
     "typecheck": "next typegen && tsc --noEmit",
     "test": "node --test \"tests/*.test.mjs\"",
-    "test:build": "node --test tests/build-initialization.test.mjs"
+    "test:build": "node --test tests/build-initialization.test.mjs",
+    "seed:documents": "node scripts/seed-documents.mjs"
   },
   "dependencies": {
     "dotenv": "17.3.1",
