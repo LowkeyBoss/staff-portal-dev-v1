@@ -117,6 +117,8 @@ export interface AuthTokenClaims {
 
 export interface SessionInfo {
   id: string;
+  /** Account the session belongs to. Present in the administrative surfaces. */
+  userId?: string;
   device: string;
   location: string;
   issuedAt: string;

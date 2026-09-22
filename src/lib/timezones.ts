@@ -127,10 +127,65 @@ export interface TimezoneOption {
   /** Human-friendly name, e.g. "New York" or "Buenos Aires, Argentina". */
   label: string;
   region: string;
+  /**
+   * Extra text the search box matches against but never displays: the raw IANA
+   * identifier and its region. It keeps the visible title clean ("Accra") while
+   * still letting someone search "Africa/Accra", "Africa" or "Accra".
+   */
+  keywords: string;
 }
 
+/**
+ * Place names that are genuinely ambiguous to a reader without extra context.
+ * Only the minimum context needed to tell them apart is appended, so the
+ * primary title stays short and human ("Phoenix, Arizona", not
+ * "America/Phoenix"). Everything else keeps its bare city name.
+ */
+const DISAMBIGUATION: Record<string, string> = {
+  "America/Phoenix": "Phoenix, Arizona",
+  "America/Santiago": "Santiago, Chile",
+  "America/Cordoba": "Córdoba, Argentina",
+  "America/Jamaica": "Kingston, Jamaica",
+  "Asia/Georgetown": "Georgetown, Malaysia",
+  "America/Georgetown": "Georgetown, Guyana",
+  "Atlantic/Canary": "Canary Islands",
+  "Atlantic/Azores": "Azores",
+  "Atlantic/Faroe": "Faroe Islands",
+  "Atlantic/Stanley": "Stanley, Falkland Islands",
+  "Atlantic/South_Georgia": "South Georgia",
+  "Atlantic/St_Helena": "St Helena",
+  "Indian/Chagos": "Chagos Archipelago",
+  "Indian/Christmas": "Christmas Island",
+  "Indian/Cocos": "Cocos Islands",
+  "Indian/Comoro": "Comoros",
+  "Indian/Kerguelen": "Kerguelen Islands",
+  "Indian/Mahe": "Mahé, Seychelles",
+  "Indian/Reunion": "Réunion",
+  "Pacific/Chatham": "Chatham Islands",
+  "Pacific/Gambier": "Gambier Islands",
+  "Pacific/Marquesas": "Marquesas Islands",
+  "Pacific/Midway": "Midway Atoll",
+  "Pacific/Norfolk": "Norfolk Island",
+  "Pacific/Pitcairn": "Pitcairn Islands",
+  "Pacific/Wallis": "Wallis & Futuna",
+  "Australia/Lord_Howe": "Lord Howe Island",
+  "Australia/Broken_Hill": "Broken Hill, New South Wales",
+  "Australia/Eucla": "Eucla, Western Australia",
+  "America/Lower_Princes": "Lower Prince's Quarter, Sint Maarten",
+  "America/Port_of_Spain": "Port of Spain, Trinidad",
+  "Europe/Isle_of_Man": "Isle of Man",
+  "Europe/Vatican": "Vatican City",
+  "Etc/GMT": "GMT (no offset)",
+};
+
+/**
+ * The clean, human-friendly place name shown as an option's title. Never the
+ * raw IANA identifier — that lives in `keywords` for searching only.
+ */
 function friendlyName(id: string): string {
   if (id === "UTC") return "UTC";
+  const explicit = DISAMBIGUATION[id];
+  if (explicit) return explicit;
   const parts = id.split("/");
   if (parts.length === 2) {
     const city = parts[1] ?? "";
@@ -143,7 +198,7 @@ function friendlyName(id: string): string {
     }
     return city.replace(/_/g, " ");
   }
-  // Region/Country/City
+  // Region/Country/City — the middle segment is the regional context.
   const city = (parts[2] ?? "").replace(/_/g, " ");
   const country = (parts[1] ?? "").replace(/_/g, " ");
   return `${city}, ${country}`;
@@ -168,7 +223,7 @@ export const TIMEZONE_OPTIONS: TimezoneOption[] = REGIONS.flatMap(({ region, zon
   zones
     .filter((z) => z === "UTC" || !SUPPORTED || SUPPORTED.has(z))
     .sort((a, b) => a.localeCompare(b))
-    .map((id) => ({ id, label: friendlyName(id), region })),
+    .map((id) => ({ id, label: friendlyName(id), region, keywords: `${id.replace(/[/_]/g, " ")} ${id} ${region}` })),
 );
 
 /** Lookup a known IANA id; false for unknown or non-IANA input. */
@@ -195,11 +250,20 @@ export function timezoneOffsetLabel(id: string, at: Date = new Date()): string {
   }
 }
 
-/** Current wall-clock time in a zone ("3:04 PM"), or null when the zone is invalid. */
-export function currentTimeInZone(id: string, at: Date = new Date()): string | null {
+/**
+ * Current wall-clock time in a zone, rendered in the viewer's selected time
+ * format ("9:44 AM" for 12-hour, "21:44" for 24-hour). Returns null when the
+ * zone is invalid so callers can fall back instead of showing a fake time.
+ */
+export function currentTimeInZone(id: string, at: Date = new Date(), format: "12h" | "24h" = "12h"): string | null {
   if (!id) return null;
   try {
-    return new Intl.DateTimeFormat("en-US", { timeZone: id, hour: "numeric", minute: "2-digit" }).format(at);
+    return new Intl.DateTimeFormat(
+      "en-US",
+      format === "24h"
+        ? { timeZone: id, hour: "2-digit", minute: "2-digit", hour12: false }
+        : { timeZone: id, hour: "numeric", minute: "2-digit", hour12: true },
+    ).format(at);
   } catch {
     return null;
   }

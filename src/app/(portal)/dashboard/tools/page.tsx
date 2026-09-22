@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import type { LucideIcon } from "lucide-react";
 import {
-  ArrowRight, ClipboardList, Database, Download, FileSearch, KeyRound, Lock, Palette, RefreshCw, ScrollText, ShieldCheck,
+  ArrowRight, ClipboardList, Download, FileSearch, Fingerprint, KeyRound, Lock, Palette, RefreshCw, ScrollText, ShieldCheck,
   Network, Sparkles, Timer, UserRoundCog, Users, Wrench,
 } from "lucide-react";
 import { APP_CONFIG, IS_PRODUCTION } from "@/config/app.config";
@@ -21,7 +21,6 @@ import { ConfirmDialog, Modal } from "@/components/ui/modal";
 import { SearchInput } from "@/components/ui/controls";
 import { EmptyState } from "@/components/ui/feedback";
 import { RequirePermission } from "@/components/domain/require-permission";
-import { SessionsTokensModal } from "@/components/domain/sessions-tokens-modal";
 
 interface Tool {
   id: string;
@@ -30,8 +29,8 @@ interface Tool {
   icon: LucideIcon;
   /** Navigates to a dedicated tool page… */
   href?: string;
-  /** …or opens an inline tool card. */
-  action?: "reset" | "sweep" | "export" | "sessions";
+  /** …or runs an inline action. */
+  action?: "reset" | "sweep" | "export";
   permission: Permission;
   group: "Governance" | "Team operations" | "Portal" | "Data";
   accent: string;
@@ -45,10 +44,11 @@ const TOOLS: Tool[] = [
   { id: "sweep", title: "Evaluation Sweep", description: "Check every quarter that has closed and flag mentors who missed a scheduled evaluation.", icon: Timer, action: "sweep", permission: "manage:evaluations", group: "Team operations", accent: "#fbbf24" },
   { id: "mentorship", title: "Mentorship Console", description: "Jump to your mentor team: assign training, record warnings, commend members and publish evaluations.", icon: UserRoundCog, href: "/dashboard/mentorship", permission: "view:mentorship", group: "Team operations", accent: "#f472b6" },
   { id: "audit", title: "Audit Log", description: "Every recorded action in the portal, filterable by actor, severity and type, with CSV export.", icon: ScrollText, href: "/dashboard/audit", permission: "view:audit", group: "Governance", accent: "#22d3ee" },
-  { id: "sessions", title: "Sessions & Tokens", description: "Review your active sessions, revoke devices, and rotate your token version to force re-authentication everywhere.", icon: KeyRound, action: "sessions", permission: "view:settings", group: "Governance", accent: "#f87171" },
+  { id: "sessions", title: "Sessions & Tokens", description: "Active sessions across every account you administer: review devices, revoke sessions and rotate token versions.", icon: KeyRound, href: "/dashboard/tools/sessions", permission: "view:sessions", group: "Governance", accent: "#f87171" },
+  { id: "login-history", title: "Login History", description: "Investigate recorded sign-in activity for a staff account: attempts, outcomes, method and related security events.", icon: Fingerprint, href: "/dashboard/tools/login-history", permission: "view:login_history", group: "Governance", accent: "#fbbf24" },
   { id: "analytics", title: "Analytics", description: "Team health, moderation workload, training funnels, engagement and portal usage with CSV/JSON export.", icon: FileSearch, href: "/dashboard/analytics", permission: "view:analytics", group: "Portal", accent: "#818cf8" },
   { id: "appearance", title: "Appearance Studio", description: "Themes, palettes, accents, backgrounds and effects. Everything that controls how the portal looks.", icon: Palette, href: "/dashboard/settings", permission: "view:settings", group: "Portal", accent: "#e879f9" },
-  { id: "export", title: "Data Export", description: "Download a JSON snapshot of the portal's current staff, teams and audit data.", icon: Download, action: "export", permission: "view:analytics", group: "Data", accent: "#94a3b8" },
+  { id: "export", title: "Data Export", description: "Download a JSON snapshot of the portal's current staff, teams and audit data.", icon: Download, action: "export", permission: "export:data", group: "Data", accent: "#94a3b8" },
   { id: "reset", title: "Reset Demo Data", description: "Restore the original sample dataset. Everything created in this session is discarded.", icon: RefreshCw, action: "reset", permission: "manage:portal", group: "Data", accent: "#fb7185", badge: "Demo" },
 ];
 
@@ -70,7 +70,6 @@ function ToolsHub() {
   const [confirmReset, setConfirmReset] = useState(false);
   const [sweeping, setSweeping] = useState(false);
   const [sweepResult, setSweepResult] = useState<number | null>(null);
-  const [sessionsOpen, setSessionsOpen] = useState(false);
 
   const { data } = useAsync(async () => {
     const [apps, teams, stats] = await Promise.all([applicationsService.get(), teamService.list(true), auditService.stats()]);
@@ -109,7 +108,6 @@ function ToolsHub() {
     if (tool.action === "reset") setConfirmReset(true);
     if (tool.action === "sweep") void runSweep();
     if (tool.action === "export") void exportData();
-    if (tool.action === "sessions") setSessionsOpen(true);
   };
 
   return (
@@ -176,8 +174,6 @@ function ToolsHub() {
           </p>
         </div>
       </Modal>
-
-      <SessionsTokensModal open={sessionsOpen} onClose={() => setSessionsOpen(false)} />
 
       <ConfirmDialog open={confirmReset} onClose={() => setConfirmReset(false)} tone="danger" confirmLabel="Reset data" title="Reset all demo data?" description="Teams, requests, suggestions, evaluations and audit entries return to the original sample dataset." onConfirm={() => { resetDemoData(); setConfirmReset(false); toast.success("Demo data reset"); setTimeout(() => window.location.reload(), 400); }} />
     </div>

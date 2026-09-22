@@ -19,6 +19,8 @@ export interface SelectOption<T extends string = string> {
   description?: string;
   group?: string;
   disabled?: boolean;
+  /** Extra text the search box matches but never renders (e.g. an IANA id). */
+  keywords?: string;
 }
 
 interface SelectMenuProps<T extends string> {
@@ -32,12 +34,14 @@ interface SelectMenuProps<T extends string> {
   size?: "sm" | "md";
   disabled?: boolean;
   id?: string;
-  /** Show a filter box when there are many options (defaults to 8+). */
+  /** Show a search box when there are many options (defaults to 8+). */
   searchable?: boolean;
+  /** Placeholder for the in-menu search box. Defaults to "Search…". */
+  searchPlaceholder?: string;
 }
 
 /** Accessible listbox rendered in a portal — never clipped, never extends the page. */
-export function SelectMenu<T extends string>({ value, onChange, options, placeholder = "Select…", ariaLabel, className, buttonClassName, size = "md", disabled, id, searchable }: SelectMenuProps<T>) {
+export function SelectMenu<T extends string>({ value, onChange, options, placeholder = "Select…", ariaLabel, className, buttonClassName, size = "md", disabled, id, searchable, searchPlaceholder = "Search…" }: SelectMenuProps<T>) {
   const [open, setOpen] = useState(false);
   const [highlight, setHighlight] = useState(0);
   const [filter, setFilter] = useState("");
@@ -55,7 +59,7 @@ export function SelectMenu<T extends string>({ value, onChange, options, placeho
   const selected = options.find((o) => o.value === value);
   const showSearch = searchable ?? options.length >= 8;
   const q = filter.trim().toLowerCase();
-  const visible = options.filter((o) => !o.disabled && (!q || `${o.label} ${o.description ?? ""} ${o.group ?? ""}`.toLowerCase().includes(q)));
+  const visible = options.filter((o) => !o.disabled && (!q || `${o.label} ${o.description ?? ""} ${o.group ?? ""} ${o.keywords ?? ""}`.toLowerCase().includes(q)));
 
   useEffect(() => {
     if (!open) return;
@@ -142,8 +146,9 @@ export function SelectMenu<T extends string>({ value, onChange, options, placeho
                   setHighlight(0);
                 }}
                 onKeyDown={onNavKey}
-                placeholder="Filter…"
-                aria-label={`Filter ${ariaLabel}`}
+                placeholder={searchPlaceholder}
+                aria-label={`Search ${ariaLabel}`}
+                type="search"
                 className="h-8 w-full rounded-lg border border-border bg-surface-2 pl-8 pr-2 text-[13px] text-fg placeholder:text-subtle focus:border-accent/60 focus:outline-none"
               />
             </div>
