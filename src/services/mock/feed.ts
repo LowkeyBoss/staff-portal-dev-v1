@@ -1,7 +1,9 @@
-import type { Announcement, CalendarEvent } from "@/lib/types";
+import type { Announcement, CalendarEvent, CalendarEventType } from "@/lib/types";
 import { daysUntilBirthday, nextBirthday, uid } from "@/lib/utils";
-import type { AnnouncementService, CalendarService, DashboardService, NotificationService } from "../types";
-import { clone, commit, delay, findStaff, getState, nowIso, pushActivity, pushNotification } from "./store";
+import { EVENT_TYPE_META } from "@/config/event-meta";
+import type { AnnouncementService, CalendarEventInput, CalendarService, DashboardService, NotificationService } from "../types";
+import { clone, commit, delay, findStaff, getState, nowIso, pushActivity, pushAudit, pushNotification } from "./store";
+import { demoActor, requireDemoPermission } from "./security";
 
 export const mockAnnouncementService: AnnouncementService = {
   async list() {
@@ -71,12 +73,56 @@ function birthdayEvents(): CalendarEvent[] {
 }
 
 function allEvents(): CalendarEvent[] {
-  return [...clone(getState().calendar), ...birthdayEvents()].sort((a, b) => a.start.localeCompare(b.start));
+  // Reader scope never includes archived events; birthdays are synthesized.
+  return [...clone(getState().calendar).filter((e) => !e.archivedAt), ...birthdayEvents()].sort((a, b) => a.start.localeCompare(b.start));
+}
+
+/** Categories are validated against the same EVENT_TYPE_META the calendar renders. */
+const EVENT_TYPES = Object.keys(EVENT_TYPE_META) as CalendarEventType[];
+
+/** Validates a management payload the same way the production API does. */
+function readEventInput(input: Partial<CalendarEventInput>, partial: boolean): Partial<CalendarEvent> {
+  const patch: Partial<CalendarEvent> = {};
+  if (input.title !== undefined || !partial) {
+    const title = (input.title ?? "").trim().slice(0, 160);
+    if (!title) throw new Error("Provide an event title.");
+    patch.title = title;
+  }
+  if (input.type !== undefined || !partial) {
+    if (!input.type || !EVENT_TYPES.includes(input.type)) throw new Error("Choose a valid category.");
+    patch.type = input.type;
+  }
+  if (input.description !== undefined) patch.description = (input.description ?? "").slice(0, 4000);
+  if (input.location !== undefined) patch.location = input.location?.trim() ? input.location.trim().slice(0, 160) : null;
+  if (input.allDay !== undefined) patch.allDay = Boolean(input.allDay);
+  if (input.start !== undefined || !partial) {
+    const start = new Date(input.start ?? "");
+    if (Number.isNaN(start.getTime())) throw new Error("Start date is not valid.");
+    patch.start = start.toISOString();
+  }
+  if (input.end !== undefined) {
+    if (input.end === null || input.end === "") patch.end = null;
+    else {
+      const end = new Date(input.end);
+      if (Number.isNaN(end.getTime())) throw new Error("End time is not valid.");
+      patch.end = end.toISOString();
+    }
+  }
+  if (input.relatedStaffId !== undefined) patch.relatedStaffId = input.relatedStaffId?.trim() ? input.relatedStaffId.trim() : null;
+  if (patch.start && patch.end && new Date(patch.end).getTime() < new Date(patch.start).getTime()) {
+    throw new Error("The end time cannot be before the start time.");
+  }
+  return patch;
 }
 
 export const mockCalendarService: CalendarService = {
-  async listEvents() {
+  async listEvents(scope = "reader") {
     await delay();
+    if (scope === "manage") {
+      requireDemoPermission("manage:calendar_events");
+      // Management reads include archived events but still exclude synthesized birthdays.
+      return clone(getState().calendar).sort((a, b) => a.start.localeCompare(b.start));
+    }
     return allEvents();
   },
   async getUpcoming(limit) {
@@ -84,6 +130,57 @@ export const mockCalendarService: CalendarService = {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     return allEvents().filter((e) => new Date(e.start) >= today).slice(0, limit);
+  },
+  async createEvent(input) {
+    requireDemoPermission("manage:calendar_events");
+    await delay(0.8);
+    const values = readEventInput(input, false);
+    const event: CalendarEvent = {
+      id: uid("EV"),
+      title: values.title!,
+      type: values.type!,
+      description: values.description ?? "",
+      start: values.start!,
+      end: values.end ?? null,
+      allDay: values.allDay ?? false,
+      location: values.location ?? null,
+      relatedStaffId: values.relatedStaffId ?? null,
+      archivedAt: null,
+    };
+    getState().calendar.push(event);
+    pushAudit({ actorId: demoActor().id, action: "calendar.event_created", targetType: "calendar", targetId: event.id, severity: "info", summary: `Created calendar event “${event.title}”`, detail: EVENT_TYPE_META[event.type].label });
+    commit();
+    return clone(event);
+  },
+  async updateEvent(id, patch) {
+    requireDemoPermission("manage:calendar_events");
+    await delay(0.6);
+    const event = getState().calendar.find((e) => e.id === id);
+    if (!event) throw new Error("Event not found.");
+    Object.assign(event, readEventInput(patch, true));
+    pushAudit({ actorId: demoActor().id, action: "calendar.event_updated", targetType: "calendar", targetId: id, severity: "info", summary: `Updated calendar event “${event.title}”` });
+    commit();
+    return clone(event);
+  },
+  async setEventArchived(id, archived) {
+    requireDemoPermission("manage:calendar_events");
+    await delay(0.4);
+    const event = getState().calendar.find((e) => e.id === id);
+    if (!event) throw new Error("Event not found.");
+    event.archivedAt = archived ? nowIso() : null;
+    pushAudit({ actorId: demoActor().id, action: "calendar.event_updated", targetType: "calendar", targetId: id, severity: "warning", summary: `${archived ? "Archived" : "Restored"} calendar event “${event.title}”` });
+    commit();
+    return clone(event);
+  },
+  async deleteEvent(id) {
+    requireDemoPermission("manage:calendar_events");
+    await delay(0.4);
+    const state = getState();
+    const event = state.calendar.find((e) => e.id === id);
+    if (!event) throw new Error("Event not found.");
+    state.calendar = state.calendar.filter((e) => e.id !== id);
+    pushAudit({ actorId: demoActor().id, action: "calendar.event_deleted", targetType: "calendar", targetId: id, severity: "warning", summary: `Deleted calendar event “${event.title}”` });
+    commit();
   },
 };
 

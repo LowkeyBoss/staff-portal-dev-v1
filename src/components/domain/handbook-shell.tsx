@@ -136,13 +136,20 @@ export function HandbookShell({ children }: { children: ReactNode }) {
 
         {/* Right rail: stable container; contents are supplied by the chapter. */}
         <aside className="hidden xl:block">
-          <div className="sticky top-24">
+          <div className="sticky top-24 space-y-3">
             <div className="min-h-[7rem] rounded-xl border border-border bg-surface-1/40 p-4">
               <p className="mb-2.5 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wide text-subtle">
                 <BookOpen className="h-3.5 w-3.5" aria-hidden="true" />
                 On this page
               </p>
               {toc ?? <p className="text-xs text-muted">Select a chapter to see its sections.</p>}
+            </div>
+            <div className="rounded-xl border border-border bg-surface-1/40 p-4">
+              <p className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-subtle">Looking for templates?</p>
+              <p className="mb-2.5 text-xs leading-5 text-muted">Copy-ready messages and practical guides live in the resource library.</p>
+              <Link href="/dashboard/resources" className="text-xs font-medium text-accent underline decoration-accent/40 underline-offset-4 hover:decoration-accent">
+                Browse resources
+              </Link>
             </div>
           </div>
         </aside>

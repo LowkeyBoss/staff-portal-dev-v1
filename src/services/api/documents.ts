@@ -10,7 +10,7 @@ import { APP_CONFIG } from "@/config/app.config";
 import type { HandbookArticle, Resource, ResourceCategory } from "@/lib/types";
 import type { PortalDocument, DocumentRevision, DocumentType } from "@/lib/documents";
 import { readingMinutes } from "@/lib/documents";
-import type { HandbookService, ResourceService } from "../types";
+import type { DocumentCompareResult, DocumentsAdminService, HandbookService, ResourceService } from "../types";
 import { ApiError } from "./permissions";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -91,14 +91,14 @@ export const apiResourceService: ResourceService = {
    * session, so the `userId` argument is intentionally not sent.
    */
   async getFavorites() {
-    return (await request<{ documentIds: string[] }>("/documents/bookmarks")).documentIds;
+    return (await request<{ bookmarks: string[] }>("/documents/bookmarks")).bookmarks;
   },
   async toggleFavorite(_userId, resourceId) {
-    const data = await request<{ documentIds: string[] }>("/documents/bookmarks", {
+    const data = await request<{ bookmarks: string[] }>("/documents/bookmarks", {
       method: "POST",
       body: JSON.stringify({ documentId: resourceId }),
     });
-    return data.documentIds;
+    return data.bookmarks;
   },
 };
 
@@ -107,7 +107,7 @@ export const apiResourceService: ResourceService = {
  * Every call is permission checked server-side; these helpers only shape the
  * request.
  */
-export const documentsAdminService = {
+export const apiDocumentsAdminService: DocumentsAdminService = {
   list: (type: DocumentType) => listDocuments(type, "manage"),
   get: (type: DocumentType, slug: string) => getDocument(type, slug),
 
@@ -155,14 +155,14 @@ export const documentsAdminService = {
       .then((d) => d.revisions),
 
   compare: (documentId: string, from: string, to = "current") =>
-    request<{ diff: { kind: "add" | "remove" | "same"; text: string }[]; stats: { added: number; removed: number } }>(
+    request<DocumentCompareResult>(
       `/documents/revisions?documentId=${encodeURIComponent(documentId)}&compare=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
     ),
 
   /** Restoring republishes the old content as a brand new version. */
-  restoreRevision: (documentId: string, version: string) =>
+  restoreRevision: (documentId: string, revisionId: string) =>
     request<{ document: PortalDocument }>("/documents/revisions", {
-      method: "POST", body: JSON.stringify({ documentId, version }),
+      method: "POST", body: JSON.stringify({ documentId, revisionId }),
     }).then((d) => d.document),
 
   /**
@@ -178,7 +178,4 @@ export const documentsAdminService = {
     request<{ document: PortalDocument }>("/documents/collaborators", {
       method: "DELETE", body: JSON.stringify({ documentId, staffId }),
     }).then((d) => d.document),
-
 };
-
-export type DocumentsAdminService = typeof documentsAdminService;

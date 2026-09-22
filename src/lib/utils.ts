@@ -177,6 +177,75 @@ export function localTime(timezone: string, date = new Date()): string {
   }
 }
 
+/** True when the engine can resolve the IANA identifier. */
+export function isValidTimeZone(timezone: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: timezone });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Converts a wall-clock time in an IANA zone ("2026-09-30", "18:30") to the
+ * corresponding absolute instant. Iterates the zone's UTC offset to a fixed
+ * point, which converges for all real zones. Falls back to the browser zone
+ * when the identifier is missing or invalid.
+ */
+export function zonedTimeToUtc(date: string, time: string, timeZone?: string): Date | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date.trim());
+  if (!m) return null;
+  const t = /^(\d{1,2}):(\d{2})/.exec(time.trim() || "00:00");
+  const zone = timeZone && isValidTimeZone(timeZone) ? timeZone : undefined;
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  const hh = Math.min(23, Number(t?.[1] ?? 0));
+  const mm = Math.min(59, Number(t?.[2] ?? 0));
+  const wanted = Date.UTC(y, mo - 1, d, hh, mm);
+  let utc = wanted;
+  const fmt = new Intl.DateTimeFormat("en-US", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  for (let i = 0; i < 4; i++) {
+    const parts = fmt.formatToParts(new Date(utc));
+    const get = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0);
+    const wall = Date.UTC(get("year"), get("month") - 1, get("day"), get("hour") % 24, get("minute"));
+    const diff = wall - wanted;
+    if (diff === 0) return new Date(utc);
+    utc -= diff;
+  }
+  return new Date(utc);
+}
+
+/** Formats an instant as wall-clock fields in an IANA zone (default: browser zone). */
+export function formatInTimeZone(input: string | Date, timeZone: string | undefined, opts: Intl.DateTimeFormatOptions): string {
+  const d = typeof input === "string" ? new Date(input) : input;
+  if (Number.isNaN(d.getTime())) return "—";
+  try {
+    return new Intl.DateTimeFormat("en-US", { timeZone: timeZone && isValidTimeZone(timeZone) ? timeZone : undefined, ...opts }).format(d);
+  } catch {
+    return "—";
+  }
+}
+
+/** Local YYYY-MM-DD for an instant in the given zone, for <input type="date">. */
+export function dateInputValue(input: string | Date, timeZone?: string): string {
+  const d = typeof input === "string" ? new Date(input) : input;
+  if (Number.isNaN(d.getTime())) return "";
+  const zone = timeZone && isValidTimeZone(timeZone) ? timeZone : undefined;
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(d);
+  const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
+  return `${get("year")}-${get("month")}-${get("day")}`;
+}
+
+/** Local HH:MM for an instant in the given zone, for <input type="time">. */
+export function timeInputValue(input: string | Date, timeZone?: string): string {
+  const d = typeof input === "string" ? new Date(input) : input;
+  if (Number.isNaN(d.getTime())) return "";
+  const zone = timeZone && isValidTimeZone(timeZone) ? timeZone : undefined;
+  return new Intl.DateTimeFormat("en-GB", { timeZone: zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d);
+}
+
 export function groupBy<T, K extends string>(items: T[], key: (item: T) => K): Record<K, T[]> {
   return items.reduce((acc, item) => {
     const k = key(item);

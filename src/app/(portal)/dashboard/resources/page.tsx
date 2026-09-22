@@ -1,17 +1,17 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Bookmark, Library } from "lucide-react";
+import { Bookmark, Library, Plus } from "lucide-react";
 import type { ResourceCategory } from "@/lib/types";
 import { RESOURCE_CATEGORY_META } from "@/data/knowledge";
 import { resourceService } from "@/services";
 import { useAsync } from "@/hooks/use-async";
 import { useDebouncedValue } from "@/hooks/use-misc";
 import { useStaffDirectory } from "@/hooks/use-staff";
-import { useCurrentUser } from "@/providers/auth-provider";
+import { useAuth, useCurrentUser } from "@/providers/auth-provider";
 import { useToast } from "@/components/ui/toast";
 import { PageHeader } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
+import { Button, LinkButton } from "@/components/ui/button";
 import { SearchInput } from "@/components/ui/controls";
 import { SelectMenu } from "@/components/ui/select-menu";
 import { EmptyState, ErrorState, SkeletonGrid } from "@/components/ui/feedback";
@@ -34,6 +34,7 @@ export default function ResourcesPage() {
 
 function Resources() {
   const user = useCurrentUser();
+  const { can } = useAuth();
   const toast = useToast();
   const { get } = useStaffDirectory();
   const [query, setQuery] = useState("");
@@ -50,8 +51,9 @@ function Resources() {
   const list = useMemo(() => {
     if (!data) return [];
     const q = debounced.trim().toLowerCase();
+    // Library search covers the body text too, not only titles and tags.
     return data.resources
-      .filter((r) => (cat === "all" || r.category === cat) && (!favoritesOnly || data.favorites.includes(r.id)) && (!q || `${r.title} ${r.description} ${r.tags.join(" ")}`.toLowerCase().includes(q)))
+      .filter((r) => (cat === "all" || r.category === cat) && (!favoritesOnly || data.favorites.includes(r.id)) && (!q || `${r.title} ${r.description} ${r.tags.join(" ")} ${r.content}`.toLowerCase().includes(q)))
       .sort((a, b) => (sort === "title" ? a.title.localeCompare(b.title) : sort === "readTime" ? a.readTime - b.readTime : b.updatedAt.localeCompare(a.updatedAt)));
   }, [data, debounced, cat, sort, favoritesOnly]);
 
@@ -65,7 +67,18 @@ function Resources() {
 
   return (
     <div>
-      <PageHeader eyebrow="Knowledge" title="Staff Resources" description="Templates, guides and policies. Searchable, versioned and always current." />
+      <PageHeader
+        eyebrow="Knowledge"
+        title="Staff Resources"
+        description="Templates, guides and policies. Searchable, versioned and always current."
+        actions={
+          can("create:resources") ? (
+            <LinkButton href="/dashboard/tools/resources?create=1" variant="primary" size="sm" leftIcon={<Plus className="h-4 w-4" />}>
+              Create resource
+            </LinkButton>
+          ) : undefined
+        }
+      />
 
       <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {CATS.map((c) => {

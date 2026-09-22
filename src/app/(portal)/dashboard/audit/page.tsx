@@ -42,6 +42,8 @@ const ACTION_GROUPS: Array<{ value: string; label: string }> = [
   { value: "announcement", label: "Announcements" },
   { value: "warning", label: "Warnings" },
   { value: "permission", label: "Permissions" },
+  { value: "document", label: "Documentation" },
+  { value: "calendar", label: "Calendar" },
   { value: "settings", label: "Settings & other" },
 ];
 

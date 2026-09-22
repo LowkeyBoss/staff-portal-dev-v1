@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import type { LucideIcon } from "lucide-react";
 import {
-  ArrowRight, ClipboardList, Download, FileSearch, Fingerprint, KeyRound, Lock, Palette, RefreshCw, ScrollText, ShieldCheck,
+  ArrowRight, BookMarked, CalendarCog, ClipboardList, Download, FileSearch, FileStack, Fingerprint, KeyRound, Library, Lock, Palette, RefreshCw, ScrollText, ShieldCheck,
   Network, Sparkles, Timer, UserRoundCog, Users, Wrench,
 } from "lucide-react";
 import { APP_CONFIG, IS_PRODUCTION } from "@/config/app.config";
@@ -32,13 +32,17 @@ interface Tool {
   /** …or runs an inline action. */
   action?: "reset" | "sweep" | "export";
   permission: Permission;
-  group: "Governance" | "Team operations" | "Portal" | "Data";
+  group: "Governance" | "Team operations" | "Documentation" | "Portal" | "Data";
   accent: string;
   badge?: string;
 }
 
 const TOOLS: Tool[] = [
   { id: "permissions", title: "Global Permissions Manager", description: "Authoritative control over every view and action, by rank or by individual person. The whole dashboard obeys these rules.", icon: ShieldCheck, href: "/dashboard/tools/permissions", permission: "manage:permissions", group: "Governance", accent: "#a78bfa", badge: "Owner" },
+  { id: "handbook-manager", title: "Handbook Manager", description: "Create, edit, reorder, hide and publish handbook chapters, with full version history and restores.", icon: BookMarked, href: "/dashboard/tools/handbook", permission: "view:handbook_manager", group: "Documentation", accent: "#a78bfa" },
+  { id: "resource-manager", title: "Resource Manager", description: "Write and maintain the resource library. Publish what you author; invite collaborators to help.", icon: Library, href: "/dashboard/tools/resources", permission: "view:resource_manager", group: "Documentation", accent: "#34d399" },
+  { id: "article-manager", title: "Article Manager", description: "Cross-library oversight: search every document, review flagged conflicts and administer lifecycle.", icon: FileStack, href: "/dashboard/tools/articles", permission: "view:article_manager", group: "Documentation", accent: "#60a5fa" },
+  { id: "calendar-manager", title: "Calendar Manager", description: "Create and maintain the events on the Staff Calendar — meetings, evaluations, server events and more.", icon: CalendarCog, href: "/dashboard/tools/calendar", permission: "view:calendar_manager", group: "Documentation", accent: "#22d3ee" },
   { id: "teams", title: "Team Manager", description: "Create, rename, archive or delete teams. Assign mentors, add members and transfer people between teams.", icon: Network, href: "/dashboard/tools/teams", permission: "manage:teams", group: "Team operations", accent: "#60a5fa", badge: "Owner" },
   { id: "applications", title: "Staff Applications", description: "Open or close public staff applications and set the message members see while they're closed.", icon: ClipboardList, href: "/dashboard/tools/applications", permission: "manage:applications", group: "Team operations", accent: "#34d399" },
   { id: "sweep", title: "Evaluation Sweep", description: "Check every quarter that has closed and flag mentors who missed a scheduled evaluation.", icon: Timer, action: "sweep", permission: "manage:evaluations", group: "Team operations", accent: "#fbbf24" },
@@ -52,7 +56,7 @@ const TOOLS: Tool[] = [
   { id: "reset", title: "Reset Demo Data", description: "Restore the original sample dataset. Everything created in this session is discarded.", icon: RefreshCw, action: "reset", permission: "manage:portal", group: "Data", accent: "#fb7185", badge: "Demo" },
 ];
 
-const GROUPS: Array<Tool["group"]> = ["Governance", "Team operations", "Portal", "Data"];
+const GROUPS: Array<Tool["group"]> = ["Governance", "Team operations", "Documentation", "Portal", "Data"];
 
 export default function ToolsPage() {
   return (
