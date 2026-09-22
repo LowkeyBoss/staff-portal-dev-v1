@@ -1,14 +1,14 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Bookmark, Library } from "lucide-react";
+import { Bookmark, Library, Plus } from "lucide-react";
 import type { ResourceCategory } from "@/lib/types";
 import { RESOURCE_CATEGORY_META } from "@/data/knowledge";
 import { resourceService } from "@/services";
 import { useAsync } from "@/hooks/use-async";
 import { useDebouncedValue } from "@/hooks/use-misc";
 import { useStaffDirectory } from "@/hooks/use-staff";
-import { useCurrentUser } from "@/providers/auth-provider";
+import { useAuth, useCurrentUser } from "@/providers/auth-provider";
 import { useToast } from "@/components/ui/toast";
 import { PageHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -16,6 +16,8 @@ import { SearchInput } from "@/components/ui/controls";
 import { SelectMenu } from "@/components/ui/select-menu";
 import { EmptyState, ErrorState, SkeletonGrid } from "@/components/ui/feedback";
 import { cn } from "@/lib/utils";
+import Link from "next/link";
+import { buttonClasses } from "@/components/ui/button";
 import { ResourceCard } from "@/components/domain/cards";
 import { RequirePermission } from "@/components/domain/require-permission";
 import { MetaIcon } from "@/components/ui/icon";
@@ -34,6 +36,10 @@ export default function ResourcesPage() {
 
 function Resources() {
   const user = useCurrentUser();
+  const { can } = useAuth();
+  // Creation lives in the Resource Manager. This only offers the shortcut to
+  // people who can actually create, and the server enforces it regardless.
+  const canCreate = can("create:resources");
   const toast = useToast();
   const { get } = useStaffDirectory();
   const [query, setQuery] = useState("");
@@ -65,7 +71,17 @@ function Resources() {
 
   return (
     <div>
-      <PageHeader eyebrow="Knowledge" title="Staff Resources" description="Templates, guides and policies. Searchable, versioned and always current." />
+      <PageHeader
+        eyebrow="Knowledge"
+        title="Staff Resources"
+        description="Templates, guides and policies. Searchable, versioned and always current."
+        actions={canCreate ? (
+          <Link href="/dashboard/tools/resources" className={buttonClasses("primary", "sm")}>
+            <Plus className="h-4 w-4" />
+            <span className="ml-1.5">Create resource</span>
+          </Link>
+        ) : undefined}
+      />
 
       <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {CATS.map((c) => {

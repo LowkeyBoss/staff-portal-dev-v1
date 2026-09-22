@@ -5,7 +5,7 @@ import { useState } from "react";
 import type { LucideIcon } from "lucide-react";
 import {
   ArrowRight, ClipboardList, Download, FileSearch, Fingerprint, KeyRound, Lock, Palette, RefreshCw, ScrollText, ShieldCheck,
-  Network, Sparkles, Timer, UserRoundCog, Users, Wrench,
+  Network, Sparkles, Timer, UserRoundCog, Users, Wrench, BookOpen, CalendarDays, Library, LibraryBig,
 } from "lucide-react";
 import { APP_CONFIG, IS_PRODUCTION } from "@/config/app.config";
 import type { Permission } from "@/lib/permissions";
@@ -32,7 +32,7 @@ interface Tool {
   /** …or runs an inline action. */
   action?: "reset" | "sweep" | "export";
   permission: Permission;
-  group: "Governance" | "Team operations" | "Portal" | "Data";
+  group: "Governance" | "Team operations" | "Knowledge" | "Portal" | "Data";
   accent: string;
   badge?: string;
 }
@@ -46,13 +46,17 @@ const TOOLS: Tool[] = [
   { id: "audit", title: "Audit Log", description: "Every recorded action in the portal, filterable by actor, severity and type, with CSV export.", icon: ScrollText, href: "/dashboard/audit", permission: "view:audit", group: "Governance", accent: "#22d3ee" },
   { id: "sessions", title: "Sessions & Tokens", description: "Active sessions across every account you administer: review devices, revoke sessions and rotate token versions.", icon: KeyRound, href: "/dashboard/tools/sessions", permission: "view:sessions", group: "Governance", accent: "#f87171" },
   { id: "login-history", title: "Login History", description: "Investigate recorded sign-in activity for a staff account: attempts, outcomes, method and related security events.", icon: Fingerprint, href: "/dashboard/tools/login-history", permission: "view:login_history", group: "Governance", accent: "#fbbf24" },
+  { id: "handbook-manager", title: "Handbook Manager", description: "Write, reorder and publish the official staff handbook. Every publish records a new version you can compare and roll back.", icon: BookOpen, href: "/dashboard/tools/handbook", permission: "view:handbook_manager", group: "Knowledge", accent: "#38bdf8", badge: "Admin" },
+  { id: "resource-manager", title: "Resource Manager", description: "Create and maintain the resources you own, invite collaborators and publish new versions of your own articles.", icon: Library, href: "/dashboard/tools/resources", permission: "view:resource_manager", group: "Knowledge", accent: "#34d399" },
+  { id: "article-manager", title: "Article Manager", description: "Oversight across every handbook chapter and resource: search by author, status or version, inspect history and restore.", icon: LibraryBig, href: "/dashboard/tools/articles", permission: "view:article_manager", group: "Knowledge", accent: "#c084fc" },
+  { id: "calendar-manager", title: "Calendar Manager", description: "Add and edit the events staff see on the shared calendar, using the categories and icons the calendar already uses.", icon: CalendarDays, href: "/dashboard/tools/calendar", permission: "view:calendar_manager", group: "Knowledge", accent: "#fb923c" },
   { id: "analytics", title: "Analytics", description: "Team health, moderation workload, training funnels, engagement and portal usage with CSV/JSON export.", icon: FileSearch, href: "/dashboard/analytics", permission: "view:analytics", group: "Portal", accent: "#818cf8" },
   { id: "appearance", title: "Appearance Studio", description: "Themes, palettes, accents, backgrounds and effects. Everything that controls how the portal looks.", icon: Palette, href: "/dashboard/settings", permission: "view:settings", group: "Portal", accent: "#e879f9" },
   { id: "export", title: "Data Export", description: "Download a JSON snapshot of the portal's current staff, teams and audit data.", icon: Download, action: "export", permission: "export:data", group: "Data", accent: "#94a3b8" },
   { id: "reset", title: "Reset Demo Data", description: "Restore the original sample dataset. Everything created in this session is discarded.", icon: RefreshCw, action: "reset", permission: "manage:portal", group: "Data", accent: "#fb7185", badge: "Demo" },
 ];
 
-const GROUPS: Array<Tool["group"]> = ["Governance", "Team operations", "Portal", "Data"];
+const GROUPS: Array<Tool["group"]> = ["Governance", "Team operations", "Knowledge", "Portal", "Data"];
 
 export default function ToolsPage() {
   return (

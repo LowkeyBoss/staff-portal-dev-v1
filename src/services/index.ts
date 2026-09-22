@@ -22,6 +22,7 @@ import { apiAuthService } from "./api/auth";
 import { apiChangelogService, apiEvaluationService, apiMentorshipService, apiRecordsService, apiStaffService, apiTrainingService } from "./api/staff";
 import { apiSettingsService } from "./api/settings";
 import { apiHandbookService, apiResourceService } from "./api/documents";
+import { apiCalendarService } from "./api/calendar";
 import { apiLoginHistoryService, apiSessionService } from "./api/sessions";
 import { mockAuthService } from "./mock/auth";
 import { mockStaffService } from "./mock/staff";
@@ -47,7 +48,7 @@ export const searchService: SearchService = IS_PRODUCTION ? unavailableService<S
 export const trainingService: TrainingService = IS_PRODUCTION ? apiTrainingService : mockTrainingService;
 export const announcementService: AnnouncementService = IS_PRODUCTION ? unavailableService<AnnouncementService>("announcementService") : mockAnnouncementService;
 export const notificationService: NotificationService = IS_PRODUCTION ? unavailableService<NotificationService>("notificationService") : mockNotificationService;
-export const calendarService: CalendarService = IS_PRODUCTION ? unavailableService<CalendarService>("calendarService") : mockCalendarService;
+export const calendarService: CalendarService = IS_PRODUCTION ? apiCalendarService : mockCalendarService;
 export const dashboardService: DashboardService = IS_PRODUCTION ? unavailableService<DashboardService>("dashboardService") : mockDashboardService;
 export const requestService: RequestService = IS_PRODUCTION ? unavailableService<RequestService>("requestService") : mockRequestService;
 export const suggestionService: SuggestionService = IS_PRODUCTION ? unavailableService<SuggestionService>("suggestionService") : mockSuggestionService;
