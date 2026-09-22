@@ -57,7 +57,7 @@ function Resources() {
     if (!data) return [];
     const q = debounced.trim().toLowerCase();
     return data.resources
-      .filter((r) => (cat === "all" || r.category === cat) && (!favoritesOnly || data.favorites.includes(r.id)) && (!q || `${r.title} ${r.description} ${r.tags.join(" ")}`.toLowerCase().includes(q)))
+      .filter((r) => (cat === "all" || r.category === cat) && (!favoritesOnly || data.favorites.includes(r.id)) && (!q || `${r.title} ${r.description} ${r.tags.join(" ")} ${r.content}`.toLowerCase().includes(q)))
       .sort((a, b) => (sort === "title" ? a.title.localeCompare(b.title) : sort === "readTime" ? a.readTime - b.readTime : b.updatedAt.localeCompare(a.updatedAt)));
   }, [data, debounced, cat, sort, favoritesOnly]);
 
