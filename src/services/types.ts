@@ -218,6 +218,105 @@ export interface SessionService {
   revokeOthers(userId: string, actorId: string): Promise<void>;
   rotateTokenVersion(staffId: string, actorId: string): Promise<number>;
   setAccountStatus(staffId: string, status: AccountStatus, reason: string, actorId: string): Promise<StaffMember>;
+  /** Administrative view over every account the caller is permitted to see. */
+  listAll(): Promise<AdminSessionsSnapshot>;
+  /** Revoke a single session belonging to any permitted account. */
+  revokeForAccount(sessionId: string): Promise<void>;
+  /** Revoke every session for an account (the caller's current session survives). */
+  revokeAccountSessions(staffId: string): Promise<number>;
+}
+
+/** One account in the administrative Sessions & Tokens tool. */
+export interface AdminSessionAccount {
+  id: string;
+  modId: string;
+  username: string;
+  displayName: string;
+  avatar: string | null;
+  rank: Role;
+  status: AccountStatus;
+  tokenVersion: number;
+  /** True for the signed-in account itself. */
+  self: boolean;
+  /** False when the rank ceiling blocks management of this account. */
+  manageable: boolean;
+}
+
+/** A session row as returned by the administrative endpoint. */
+export interface AdminSessionRow {
+  id: string;
+  userId: string;
+  device: string;
+  location: string;
+  issuedAt: string;
+  lastActive: string;
+  expiresAt: string;
+  current: boolean;
+  tokenVersion: number;
+  /** The session's token version is older than the account's — already rejected. */
+  stale: boolean;
+  /** Present only for holders of view:ip_details. */
+  ip?: string | null;
+}
+
+export interface AdminSessionsSnapshot {
+  accounts: AdminSessionAccount[];
+  sessions: AdminSessionRow[];
+  canManage: boolean;
+  canViewIp: boolean;
+}
+
+/** One recorded authentication event in the Login History tool. */
+export interface LoginHistoryRecord {
+  id: string;
+  at: string;
+  action: string;
+  severity: string;
+  summary: string;
+  detail: string | null;
+  success: boolean;
+  /** Sign-in route recorded with the event, or null when not recorded. */
+  method: string | null;
+  sessionId: string | null;
+  /** Present only for holders of view:ip_details. */
+  ip?: string | null;
+}
+
+export interface LoginHistoryAccount {
+  id: string;
+  modId: string;
+  username: string;
+  displayName: string;
+  avatar: string | null;
+  rank: Role;
+  status: AccountStatus;
+  /** Total recorded authentication events for this account. */
+  records: number;
+  lastAt: string | null;
+}
+
+export interface LoginHistoryPage {
+  account: Omit<LoginHistoryAccount, "records" | "lastAt">;
+  records: LoginHistoryRecord[];
+  total: number;
+  limit: number;
+  offset: number;
+  canViewIp: boolean;
+}
+
+export interface LoginHistoryQuery {
+  staffId: string;
+  limit?: number;
+  offset?: number;
+  outcome?: "all" | "success" | "failure";
+  q?: string;
+  order?: "asc" | "desc";
+}
+
+/** Dedicated login-history security tool (separate from the audit log). */
+export interface LoginHistoryService {
+  listAccounts(): Promise<{ accounts: LoginHistoryAccount[]; canViewIp: boolean }>;
+  history(query: LoginHistoryQuery): Promise<LoginHistoryPage>;
 }
 
 export interface MentorshipService {

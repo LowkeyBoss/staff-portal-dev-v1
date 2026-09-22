@@ -30,6 +30,7 @@ import { EmptyState, ErrorState, SkeletonCard, SkeletonList } from "@/components
 import { MetaIcon } from "@/components/ui/icon";
 import { RoleBadge, StandingBadge, StatusBadge, ToneChip } from "@/components/domain/badges";
 import { RequirePermission } from "@/components/domain/require-permission";
+import { BannerImage, CoverImage } from "@/components/ui/media";
 
 const SEVERITY_META: Record<WarningSeverity, { label: string; hex: string; description: string }> = {
   verbal: { label: "Verbal", hex: "#fbbf24", description: "A quiet word, recorded for context, not disciplinary." },
@@ -163,15 +164,19 @@ function Mentorship() {
           picture, name and description overlapping it from below. */}
       {team && (
         <Card padding="none" className="mb-6 overflow-hidden">
-          <div className="relative aspect-[1100/280] w-full overflow-hidden" style={{ background: `linear-gradient(135deg, ${team.color}, color-mix(in oklab, ${team.color} 35%, #0b0a12))` }}>
-            {team.banner && <img src={team.banner} alt={`${team.name} banner`} className="absolute inset-0 h-full w-full object-cover" style={{ objectPosition: `50% ${team.bannerPosition ?? 50}%` }} />}
+          <BannerImage
+            src={team.banner}
+            alt={team.banner ? `${team.name} banner` : ""}
+            position={team.bannerPosition ?? 50}
+            style={{ background: `linear-gradient(135deg, ${team.color}, color-mix(in oklab, ${team.color} 35%, #0b0a12))` }}
+          >
             <div className="absolute inset-0 bg-gradient-to-t from-surface via-surface/35 to-transparent" aria-hidden />
-          </div>
+          </BannerImage>
           <div className="px-5 pb-5 sm:px-7 sm:pb-6">
             <div className="relative -mt-10 flex flex-wrap items-end justify-between gap-4 sm:-mt-12">
               <div className="flex items-end gap-4">
                 <span className="grid h-20 w-20 shrink-0 place-items-center overflow-hidden rounded-3xl text-2xl font-bold text-white ring-[3px] ring-bg" style={{ background: team.color }}>
-                  {team.avatar ? <img src={team.avatar} alt="" className="h-full w-full object-cover" /> : team.name.slice(0, 1)}
+                  {team.avatar ? <CoverImage src={team.avatar} /> : team.name.slice(0, 1)}
                 </span>
                 <div className="pb-1">
                   <h2 className="font-display text-2xl font-semibold tracking-tight text-fg sm:text-3xl">{team.name}</h2>

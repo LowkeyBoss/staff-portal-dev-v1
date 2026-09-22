@@ -111,9 +111,19 @@ export function protectedEndpoint(handler: (request: Request) => Promise<Respons
   };
 }
 
-export async function jsonObject(request: Request): Promise<Record<string, unknown>> {
+/** Default request body ceiling. Enough for every administrative form. */
+export const DEFAULT_MAX_BODY_BYTES = 16_384;
+
+/**
+ * Long-form document bodies legitimately exceed the default ceiling, so the
+ * documentation routes opt into a larger one. It stays well below the per
+ * document limits enforced in the service layer, which remain the real guard.
+ */
+export const DOCUMENT_MAX_BODY_BYTES = 262_144;
+
+export async function jsonObject(request: Request, maxBytes: number = DEFAULT_MAX_BODY_BYTES): Promise<Record<string, unknown>> {
   const raw = await request.text();
-  if (raw.length > 16_384) throw new AccessError(413, "invalid_input", "Request is too large.");
+  if (raw.length > maxBytes) throw new AccessError(413, "invalid_input", "Request is too large.");
   let value: unknown;
   try { value = JSON.parse(raw); } catch { throw new AccessError(400, "invalid_input", "Provide valid JSON."); }
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new AccessError(400, "invalid_input", "Provide a JSON object.");

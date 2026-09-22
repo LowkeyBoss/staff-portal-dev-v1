@@ -5,6 +5,7 @@ import { ALL_MODULES, TRAINING_TRACKS } from "@/data/training";
 import { REQUEST_STATUS_META, SUGGESTION_STATUS_META } from "@/data/community";
 import type { AnalyticsService, AuditService, MentorshipService, PermissionsService, PortalMetrics, SessionService } from "../types";
 import { clone, commit, delay, findStaff, getState, nowIso, pushAudit, pushNotification, staffName } from "./store";
+import { mockAdminSessions } from "./security";
 
 /* ------------------------------------------------------------------ */
 /*  Audit log                                                          */
@@ -147,6 +148,11 @@ export const mockSessionService: SessionService = {
     commit();
     return clone(target);
   },
+
+  /* Administrative surface — re-runs the production authorization rules. */
+  listAll: mockAdminSessions.listAll,
+  revokeForAccount: mockAdminSessions.revokeForAccount,
+  revokeAccountSessions: mockAdminSessions.revokeAccountSessions,
 };
 
 /* ------------------------------------------------------------------ */

@@ -7,6 +7,7 @@ import { uploadService } from "@/services";
 import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/form";
+import { BANNER_ASPECT, CoverImage } from "@/components/ui/media";
 
 /**
  * Discord-style banner picker with a live preview.
@@ -71,9 +72,9 @@ export function BannerEditor({
       <div className="space-y-3">
         {/* Live preview at the true render ratio */}
         <div className="overflow-hidden rounded-2xl border border-border">
-          <div className="relative aspect-[1100/280] w-full overflow-hidden" style={{ background: `linear-gradient(135deg, ${color}, color-mix(in oklab, ${color} 35%, #0b0a12))` }}>
+          <div className="relative w-full overflow-hidden" style={{ aspectRatio: BANNER_ASPECT, background: `linear-gradient(135deg, ${color}, color-mix(in oklab, ${color} 35%, #0b0a12))` }}>
             {value ? (
-              <img src={value} alt="" className="absolute inset-0 h-full w-full object-cover" style={{ objectPosition: `50% ${position}%` }} />
+              <CoverImage src={value} position={`50% ${position}%`} className="absolute inset-0" />
             ) : (
               <span className="absolute inset-0 grid place-items-center text-white/70"><ImageIcon className="h-6 w-6" /></span>
             )}
@@ -81,7 +82,7 @@ export function BannerEditor({
             {(overlayName || overlayAvatar) && (
               <div className="absolute bottom-2 left-3 flex items-end gap-2">
                 <span className="grid h-10 w-10 place-items-center overflow-hidden rounded-xl text-sm font-bold text-white ring-[3px] ring-surface" style={{ background: color }}>
-                  {overlayAvatar ? <img src={overlayAvatar} alt="" className="h-full w-full object-cover" /> : (overlayName ?? "T").slice(0, 1)}
+                  {overlayAvatar ? <CoverImage src={overlayAvatar} /> : (overlayName ?? "T").slice(0, 1)}
                 </span>
                 {overlayName && <span className="pb-0.5 text-sm font-semibold text-fg drop-shadow">{overlayName}</span>}
               </div>

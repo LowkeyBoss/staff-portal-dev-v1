@@ -12,7 +12,7 @@ import { IS_PRODUCTION } from "@/config/app.config";
 import type {
   AnalyticsService, AnnouncementService, ApplicationsService, AuditService, AuthService, CalendarService, DashboardService,
   ChangelogService, EvaluationService, HandbookService, MentorshipService, ModerationService, NotificationService,
-  PermissionsService, RecordsService, RequestService, ResourceService, SearchService, SessionService, SettingsService,
+  LoginHistoryService, PermissionsService, RecordsService, RequestService, ResourceService, SearchService, SessionService, SettingsService,
   StaffService, SuggestionService, TeamService, TrainingService, UploadService,
 } from "./types";
 import { apiPermissionsService } from "./api/permissions";
@@ -21,7 +21,8 @@ import { unavailableService } from "./unavailable";
 import { apiAuthService } from "./api/auth";
 import { apiChangelogService, apiEvaluationService, apiMentorshipService, apiRecordsService, apiStaffService, apiTrainingService } from "./api/staff";
 import { apiSettingsService } from "./api/settings";
-import { apiSessionService } from "./api/sessions";
+import { apiHandbookService, apiResourceService } from "./api/documents";
+import { apiLoginHistoryService, apiSessionService } from "./api/sessions";
 import { mockAuthService } from "./mock/auth";
 import { mockStaffService } from "./mock/staff";
 import { mockEvaluationService } from "./mock/performance";
@@ -30,6 +31,7 @@ import { mockTrainingService } from "./mock/training";
 import { mockAnnouncementService, mockCalendarService, mockDashboardService, mockNotificationService } from "./mock/feed";
 import { mockRequestService, mockSuggestionService } from "./mock/community";
 import { mockAnalyticsService, mockAuditService, mockMentorshipService, mockPermissionsService, mockSessionService } from "./mock/governance";
+import { mockLoginHistoryService } from "./mock/security";
 import { mockChangelogService } from "./mock/changelog";
 import { mockSettingsService, mockUploadService } from "./mock/settings";
 import { mockApplicationsService, mockTeamService } from "./mock/teams";
@@ -38,8 +40,8 @@ import { resetState, subscribe } from "./mock/store";
 export const authService: AuthService = IS_PRODUCTION ? apiAuthService : mockAuthService;
 export const staffService: StaffService = IS_PRODUCTION ? apiStaffService : mockStaffService;
 export const evaluationService: EvaluationService = IS_PRODUCTION ? apiEvaluationService : mockEvaluationService;
-export const resourceService: ResourceService = IS_PRODUCTION ? unavailableService<ResourceService>("resourceService") : mockResourceService;
-export const handbookService: HandbookService = IS_PRODUCTION ? unavailableService<HandbookService>("handbookService") : mockHandbookService;
+export const resourceService: ResourceService = IS_PRODUCTION ? apiResourceService : mockResourceService;
+export const handbookService: HandbookService = IS_PRODUCTION ? apiHandbookService : mockHandbookService;
 export const moderationService: ModerationService = IS_PRODUCTION ? unavailableService<ModerationService>("moderationService") : mockModerationService;
 export const searchService: SearchService = IS_PRODUCTION ? unavailableService<SearchService>("searchService") : mockSearchService;
 export const trainingService: TrainingService = IS_PRODUCTION ? apiTrainingService : mockTrainingService;
@@ -52,6 +54,8 @@ export const suggestionService: SuggestionService = IS_PRODUCTION ? unavailableS
 export const auditService: AuditService = IS_PRODUCTION ? apiAuditService : mockAuditService;
 export const permissionsService: PermissionsService = IS_PRODUCTION ? apiPermissionsService : mockPermissionsService;
 export const sessionService: SessionService = IS_PRODUCTION ? apiSessionService : mockSessionService;
+/** Dedicated login-history security tool (separate from the audit log). */
+export const loginHistoryService: LoginHistoryService = IS_PRODUCTION ? apiLoginHistoryService : mockLoginHistoryService;
 export const mentorshipService: MentorshipService = IS_PRODUCTION ? apiMentorshipService : mockMentorshipService;
 export const analyticsService: AnalyticsService = IS_PRODUCTION ? unavailableService<AnalyticsService>("analyticsService") : mockAnalyticsService;
 export const settingsService: SettingsService = IS_PRODUCTION ? apiSettingsService : mockSettingsService;

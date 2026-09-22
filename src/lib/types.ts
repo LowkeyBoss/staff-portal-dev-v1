@@ -117,6 +117,8 @@ export interface AuthTokenClaims {
 
 export interface SessionInfo {
   id: string;
+  /** Account the session belongs to. Present in the administrative surfaces. */
+  userId?: string;
   device: string;
   location: string;
   issuedAt: string;
@@ -124,6 +126,11 @@ export interface SessionInfo {
   expiresAt: string;
   current: boolean;
   tokenVersion: number;
+  /**
+   * Network address recorded at sign-in. Only ever serialized to holders of
+   * `view:ip_details`; every other caller receives the field stripped.
+   */
+  ip?: string | null;
 }
 
 export type LoginErrorCode =

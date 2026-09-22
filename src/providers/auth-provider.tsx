@@ -6,7 +6,7 @@ import { APP_CONFIG, IS_PRODUCTION } from "@/config/app.config";
 import { PERMISSION_CATALOG, type PermissionGroup } from "@/config/permissions.catalog";
 import { ApiError, loadPermissionSnapshot, type PermissionSnapshot } from "@/services/api/permissions";
 import { invalidateAsyncCache } from "@/hooks/use-async";
-import { evaluatePermission, hasPermission, setPermissionOverrides, type Permission } from "@/lib/permissions";
+import { SENSITIVE_PERMISSIONS, evaluatePermission, hasPermission, setPermissionOverrides, type Permission } from "@/lib/permissions";
 import { AuthError } from "@/lib/auth-error";
 import { auditService, authService, permissionsService, staffService, subscribeToChanges } from "@/services";
 import { clearLegacyClientAuthStorage, identityFromUser, apiStartImpersonation, apiStopImpersonation, type ApiUser } from "@/services/api/auth";
@@ -95,7 +95,7 @@ export function AuthProvider({
     const identity = impersonating ?? realUser;
     return identity && IS_PRODUCTION ? { ...identity, effectivePermissions: permissionSnapshot?.permissions ?? [] } : identity;
   }, [impersonating, realUser, permissionSnapshot]);
-  const permissionCatalog = useMemo(() => IS_PRODUCTION ? permissionSnapshot?.catalog ?? [] : PERMISSION_CATALOG.map((g) => ({ ...g, items: g.items.filter((p) => p.id !== "view:ip_details" || evaluatePermission(user ? { id: user.id, role: user.role, status: user.account.status } : null, p.id, overrides)) })), [permissionSnapshot, user, overrides]);
+  const permissionCatalog = useMemo(() => IS_PRODUCTION ? permissionSnapshot?.catalog ?? [] : PERMISSION_CATALOG.map((g) => ({ ...g, items: g.items.filter((p) => !SENSITIVE_PERMISSIONS.includes(p.id) || evaluatePermission(user ? { id: user.id, role: user.role, status: user.account.status } : null, p.id, overrides)) })).filter((g) => g.items.length > 0), [permissionSnapshot, user, overrides]);
 
   const revalidatePermissions = useCallback(async () => {
     const sequence = ++requestSequence.current;

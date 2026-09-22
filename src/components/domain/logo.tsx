@@ -1,8 +1,5 @@
 "use client";
 
-/* Background media is intentionally rendered as a native element: URLs may be
-   user-provided and are not part of next/image's static remote allowlist. */
-/* eslint-disable @next/next/no-img-element */
 import { useEffect, useState } from "react";
 import { addPageScrollListener, getPageScrollTop } from "@/lib/scroll";
 import { cn } from "@/lib/utils";
@@ -10,6 +7,7 @@ import { getSessionMedia } from "@/lib/media-session";
 import { BACKGROUNDS, findBackground, type BackgroundLayer } from "@/config/backgrounds";
 import { useOptionalAuth } from "@/providers/auth-provider";
 import { useTheme } from "@/providers/theme-provider";
+import { BackgroundMedia } from "@/components/ui/media";
 
 export function Logo({ size = 36, className }: { size?: number; className?: string }) {
   return (
@@ -25,14 +23,23 @@ export function Logo({ size = 36, className }: { size?: number; className?: stri
   );
 }
 
+/**
+ * Brand lockup. The mark is 32px and the gap 10px so that, inside a sidebar
+ * header padded to match the nav list, the "Pride Haven" text starts on exactly
+ * the same x-axis as the navigation labels below it.
+ *
+ * The two text lines are optically centred against the mark rather than
+ * baseline-aligned to the first line only: the block uses a single `leading-4`
+ * rhythm so the pair reads as one unit at the mark's vertical centre.
+ */
 export function Wordmark({ compact, className }: { compact?: boolean; className?: string }) {
   return (
     <span className={cn("flex items-center gap-2.5", className)}>
-      <Logo size={compact ? 32 : 36} />
+      <Logo size={32} />
       {!compact && (
-        <span className="leading-tight">
-          <span className="block font-display text-[15px] font-semibold tracking-tight text-fg">Pride Haven</span>
-          <span className="block text-[11px] font-medium uppercase tracking-[0.16em] text-subtle">Staff Portal</span>
+        <span className="flex flex-col justify-center">
+          <span className="block font-display text-[15px] font-semibold leading-[18px] tracking-tight text-fg">Pride Haven</span>
+          <span className="block text-[10.5px] font-medium uppercase leading-[14px] tracking-[0.16em] text-subtle">Staff Portal</span>
         </span>
       )}
     </span>
@@ -93,37 +100,21 @@ export function AmbientBackground({ intense }: { intense?: boolean }) {
   return (
     <div className="pointer-events-none fixed inset-0 -z-10 overflow-hidden" aria-hidden style={{ transform: appearance.parallax ? `translate3d(0, ${-offset}px, 0)` : undefined }}>
       {showMedia && mediaUrl ? (
-        mediaIsVideo ? (
-          <video
-            className="absolute inset-0 h-full w-full object-cover"
-            src={mediaUrl}
-            autoPlay={!reducedMotion}
-            muted
-            loop
-            playsInline
-            preload="auto"
-            onError={() => setMediaFailed(true)}
-            style={{ opacity: Math.min(1, baseOpacity), filter: mediaFilter }}
-          />
-        ) : (
-          <img
-            className="absolute inset-0 h-full w-full object-cover"
-            src={mediaUrl}
-            alt=""
-            onError={() => setMediaFailed(true)}
-            style={{ opacity: Math.min(1, baseOpacity), filter: mediaFilter }}
-          />
-        )
+        <BackgroundMedia
+          src={mediaUrl}
+          video={mediaIsVideo}
+          autoPlay={!reducedMotion}
+          onError={() => setMediaFailed(true)}
+          style={{ opacity: Math.min(1, baseOpacity), filter: mediaFilter }}
+        />
       ) : def.id === "custom" && appearance.backgroundImage && failedCustomUrl !== appearance.backgroundImage ? (
-        /* Native media + object-cover preserves the source ratio and lets the
-           browser choose the best available resolution. Custom media is kept
-           sharp; the readability scrim/vignette handles contrast instead of
-           applying the ambient-layer blur used by preset blobs. */
-        <img
+        /* Cover preserves the source ratio and lets the browser pick the best
+           available resolution. Custom media is kept sharp; the readability
+           scrim/vignette handles contrast instead of the ambient-layer blur
+           used by preset blobs. */
+        <BackgroundMedia
           src={appearance.backgroundImage}
-          alt=""
-          className="absolute inset-0 h-full w-full object-cover object-center"
-          decoding="async"
+          video={false}
           style={{ opacity: Math.min(1, baseOpacity), filter: `saturate(${appearance.saturation}%)` }}
           onError={() => setFailedCustomUrl(appearance.backgroundImage)}
         />

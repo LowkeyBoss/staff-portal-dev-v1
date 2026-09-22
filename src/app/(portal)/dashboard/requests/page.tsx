@@ -19,7 +19,7 @@ import { Field, Input, Select, Textarea } from "@/components/ui/form";
 import { Avatar } from "@/components/ui/avatar";
 import { EmptyState, ErrorState, SkeletonList } from "@/components/ui/feedback";
 import { RequestStatusBadge, RoleBadge } from "@/components/domain/badges";
-import { RequirePermission } from "@/components/domain/require-permission";
+import { Can, RequirePermission } from "@/components/domain/require-permission";
 import { MetaIcon } from "@/components/ui/icon";
 
 type Tab = "mine" | "queue";
@@ -76,7 +76,7 @@ function Requests() {
 
   return (
     <div>
-      <PageHeader eyebrow="Community" title="Staff Requests" description="Leave, schedule changes, promotion requests, concerns and technical issues, tracked from submission to decision." actions={<Button leftIcon={<Plus className="h-4 w-4" />} onClick={() => setComposeOpen(true)}>New request</Button>} />
+      <PageHeader eyebrow="Community" title="Staff Requests" description="Leave, schedule changes, promotion requests, concerns and technical issues, tracked from submission to decision." actions={<Can permission="create:requests"><Button leftIcon={<Plus className="h-4 w-4" />} onClick={() => setComposeOpen(true)}>New request</Button></Can>} />
 
       <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         {canReview ? (
@@ -90,7 +90,7 @@ function Requests() {
       ) : error ? (
         <ErrorState onRetry={reload} />
       ) : shown.length === 0 ? (
-        <EmptyState icon={Inbox} emoji="" title={tab === "mine" ? "No requests yet" : "Queue is clear"} description={tab === "mine" ? "Need time off or want to raise something? Submit a request and track it here." : "No requests match this filter."} action={tab === "mine" ? <Button onClick={() => setComposeOpen(true)}>New request</Button> : undefined} />
+        <EmptyState icon={Inbox} emoji="" title={tab === "mine" ? "No requests yet" : "Queue is clear"} description={tab === "mine" ? "Need time off or want to raise something? Submit a request and track it here." : "No requests match this filter."} action={tab === "mine" && can("create:requests") ? <Button onClick={() => setComposeOpen(true)}>New request</Button> : undefined} />
       ) : (
         <ul className="stagger mx-auto max-w-4xl space-y-3">
           {shown.map((r) => {

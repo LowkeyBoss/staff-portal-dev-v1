@@ -31,6 +31,7 @@ import { AccountStatusBadge, RoleBadge, ToneChip } from "@/components/domain/bad
 import { ProfileMedia } from "@/components/domain/profile-media";
 import { TimezoneSelect } from "@/components/domain/timezone-select";
 import { RequirePermission } from "@/components/domain/require-permission";
+import { BackgroundMedia, CoverImage } from "@/components/ui/media";
 
 type Section = "account" | "appearance" | "background" | "notifications" | "permissions" | "security" | "demo";
 const DEFAULT_PREFS: UserPreferences = { notifications: { announcements: true, evaluations: true, training: true, birthdays: true, requests: true, security: true } };
@@ -425,11 +426,12 @@ function AnimatedBackgroundCard() {
         {/* Live preview */}
         <div className="relative h-44 overflow-hidden rounded-2xl border border-border bg-surface-2">
           {effectiveUrl ? (
-            isVideo ? (
-              <video className="h-full w-full object-cover" src={effectiveUrl} autoPlay muted loop playsInline style={{ filter: "saturate(90%) brightness(0.85)" }} onError={() => toast.error("Background media failed to load", "Falling back to the static background.")} />
-            ) : (
-              <img className="h-full w-full object-cover" src={effectiveUrl} alt="" style={{ filter: "saturate(90%) brightness(0.85)" }} onError={() => toast.error("Background media failed to load", "Falling back to the static background.")} />
-            )
+            <BackgroundMedia
+              src={effectiveUrl}
+              video={isVideo}
+              style={{ filter: "saturate(90%) brightness(0.85)" }}
+              onError={() => toast.error("Background media failed to load", "Falling back to the static background.")}
+            />
           ) : (
             <div className="grid h-full place-items-center text-subtle"><Film className="h-6 w-6" /><span className="sr-only">No animated background set</span></div>
           )}
@@ -533,7 +535,7 @@ function BackgroundSection() {
                   <button key={b.id} type="button" aria-pressed={active} onClick={() => { setAppearance({ backgroundId: b.id }); toast.success(`${b.label} background applied`); }} className={cn("overflow-hidden rounded-2xl border p-2 text-left transition hover:-translate-y-0.5", active ? "border-accent/60 ring-1 ring-accent/30" : "border-border hover:border-border-strong")}>
                     <span className="relative block h-16 w-full overflow-hidden rounded-xl" style={{ background: "var(--surface-2)" }}>
                       {b.id === "custom" ? (
-                        appearance.backgroundImage ? <img src={appearance.backgroundImage} alt="" className="h-full w-full object-cover" /> : <span className="grid h-full place-items-center text-subtle"><ImageIcon className="h-5 w-5" /></span>
+                        appearance.backgroundImage ? <CoverImage src={appearance.backgroundImage} /> : <span className="grid h-full place-items-center text-subtle"><ImageIcon className="h-5 w-5" /></span>
                       ) : (
                         b.layers.slice(0, 3).map((l, i) => (
                           <span key={i} className="absolute rounded-full" style={{ backgroundImage: l.image, width: `${(l.size ?? 60) * 0.9}%`, height: `${(l.size ?? 60) * 0.9}%`, left: i * 22 - 10 + "%", top: i % 2 === 0 ? "-20%" : "20%", filter: "blur(14px)", opacity: l.opacity ?? 0.85 }} />
