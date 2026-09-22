@@ -126,6 +126,11 @@ export interface SessionInfo {
   expiresAt: string;
   current: boolean;
   tokenVersion: number;
+  /**
+   * Network address recorded at sign-in. Only ever serialized to holders of
+   * `view:ip_details`; every other caller receives the field stripped.
+   */
+  ip?: string | null;
 }
 
 export type LoginErrorCode =

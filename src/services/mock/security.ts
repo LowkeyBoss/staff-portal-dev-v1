@@ -59,16 +59,15 @@ function can(permission: Permission): boolean {
   return evaluatePermission(me, permission, getState().overrides);
 }
 
-function require(permission: Permission): void {
-  if (!can(permission)) throw new DemoAccessError("You do not have access to this operation.");
-}
-
 /**
- * Shared guard for the other demo services, so an unauthorized call fails the
- * same way it would against the API rather than silently succeeding.
+ * Shared guard for the demo services, so an unauthorized call fails the same
+ * way it would against the API rather than silently succeeding.
+ *
+ * Deliberately not named `require`: that identifier is shadowed by the
+ * CommonJS `require` when this module is transpiled, which breaks its imports.
  */
 export function requireDemoPermission(permission: Permission): void {
-  require(permission);
+  if (!can(permission)) throw new DemoAccessError("You do not have access to this operation.");
 }
 
 /** Accounts within the caller's rank ceiling (plus their own account). */
@@ -99,7 +98,7 @@ function stripIp<T extends Record<string, unknown>>(row: T): T {
 export const mockAdminSessions = {
   async listAll(): Promise<AdminSessionsSnapshot> {
     await delay(0.5);
-    require("view:sessions");
+    requireDemoPermission("view:sessions");
     const state = getState();
     const accounts = permittedAccounts();
     const me = actor();
@@ -119,6 +118,7 @@ export const mockAdminSessions = {
           current: s.current,
           tokenVersion: s.tokenVersion,
           stale: s.tokenVersion < (account?.account.tokenVersion ?? s.tokenVersion),
+          ip: s.ip ?? null,
         }) as AdminSessionRow;
       })
       .sort((a, b) => b.lastActive.localeCompare(a.lastActive));
@@ -145,7 +145,7 @@ export const mockAdminSessions = {
 
   async revokeForAccount(sessionId: string): Promise<void> {
     await delay();
-    require("manage:sessions");
+    requireDemoPermission("manage:sessions");
     const state = getState();
     const target = state.sessions.find((s) => s.id === sessionId);
     if (!target) throw new DemoAccessError("Session not found.");
@@ -166,7 +166,7 @@ export const mockAdminSessions = {
 
   async revokeAccountSessions(staffId: string): Promise<number> {
     await delay();
-    require("manage:sessions");
+    requireDemoPermission("manage:sessions");
     assertCeiling(staffId);
     const state = getState();
     const doomed = state.sessions.filter((s) => ownerOf(s) === staffId && !s.current);
@@ -187,7 +187,7 @@ export const mockAdminSessions = {
 export const mockLoginHistoryService: LoginHistoryService = {
   async listAccounts() {
     await delay(0.5);
-    require("view:login_history");
+    requireDemoPermission("view:login_history");
     const audit = getState().audit.filter((a) => LOGIN_ACTIONS.has(a.action));
     const accounts = permittedAccounts().map((a): LoginHistoryAccount => {
       const rows = audit.filter((r) => r.actorId === a.id);
@@ -208,7 +208,7 @@ export const mockLoginHistoryService: LoginHistoryService = {
 
   async history(query: LoginHistoryQuery): Promise<LoginHistoryPage> {
     await delay(0.4);
-    require("view:login_history");
+    requireDemoPermission("view:login_history");
     const account = permittedAccounts().find((a) => a.id === query.staffId);
     // Same response for "unknown" and "not permitted" — no account enumeration.
     if (!account) throw new DemoAccessError("No login history is available for that account.");
