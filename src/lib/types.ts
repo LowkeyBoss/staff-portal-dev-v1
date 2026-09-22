@@ -519,6 +519,13 @@ export interface AppearanceSettings {
   backgroundId: string;
   /** Custom background image (URL or data URL). */
   backgroundImage: string | null;
+  /**
+   * Permission-gated animated background (GIF / MP4 upload / media URL).
+   * `mediaUrl` holds a persistent URL (Cloudinary or pasted). In environments
+   * without media storage the upload is previewed session-only and `mediaUrl`
+   * stays null — the renderer then falls back gracefully.
+   */
+  animatedBackground: { enabled: boolean; source: "gif" | "video"; mediaUrl: string | null };
   blur: number;
   opacity: number;
   saturation: number;
@@ -526,9 +533,16 @@ export interface AppearanceSettings {
   scrim: number;
   vignette: boolean;
   parallax: boolean;
-  /** "hidden" removes scrollbars, "accent" tints them with the accent colour. */
   /** Where the persistent navigation lives. Default "left" (the original layout). */
-  sidebarOrientation: "left" | "right" | "top" | "bottom";
+  sidebarOrientation: "left" | "right";
+  /**
+   * Browser hover-preview behaviour for internal navigation. When enabled, shell
+   * navigation renders real anchors (the browser may show the destination URL).
+   * When disabled (default) it uses button navigation, so the app itself does
+   * not expose route destinations. Browsers still draw their own UI; only what
+   * the app controls is affected.
+   */
+  linkPreview: boolean;
   /** Motion and effects level. "enabled" is the default; "reduced" honors prefers-reduced-motion. */
   effects: "enabled" | "reduced" | "disabled";
   /** Multiplier for decorative effects (ambient background glow and drift). 1 = normal. */
@@ -552,6 +566,7 @@ export interface AppearanceSettings {
 export const DEFAULT_APPEARANCE: AppearanceSettings = {
   backgroundId: "aurora",
   backgroundImage: null,
+  animatedBackground: { enabled: false, source: "video", mediaUrl: null },
   blur: 120,
   opacity: 100,
   saturation: 100,
@@ -560,6 +575,7 @@ export const DEFAULT_APPEARANCE: AppearanceSettings = {
   vignette: false,
   parallax: false,
   sidebarOrientation: "left",
+  linkPreview: false,
   effects: "enabled",
   effectsIntensity: 1,
   scrollbars: "accent",

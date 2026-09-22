@@ -86,6 +86,7 @@ export const PERMISSION_CATALOG: PermissionGroup[] = [
       { id: "manage:mentorship", label: "Manage mentorship", description: "Assign mentors, run the Academy, grant extensions and graduate members.", kind: "do" },
       { id: "manage:staff_records", label: "Write staff records", description: "Create and resolve concerns and administrative notes. Warnings need the warnings permission.", kind: "do" },
       { id: "manage:changelog", label: "Manage changelogs", description: "Create, publish, archive and remove dashboard changelog entries.", kind: "do" },
+      { id: "manage:animated_backgrounds", label: "Animated backgrounds", description: "Use GIF or MP4 animated dashboard backgrounds. Without it, only the static custom image is available.", kind: "do" },
       { id: "view:mentorship", label: "Mentorship", description: "See your mentor team, or all teams as an administrator.", kind: "view" },
       { id: "view:sensitive_info", label: "Sensitive information", description: "Emails, Discord IDs and other private fields.", kind: "view" },
       { id: "manage:staff", label: "Manage staff", description: "Change roles, standing, leave status and remove staff.", kind: "do" },

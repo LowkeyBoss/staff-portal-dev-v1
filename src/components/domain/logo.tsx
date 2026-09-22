@@ -1,9 +1,14 @@
 "use client";
 
+/* Background media is intentionally rendered as a native element: URLs may be
+   user-provided and are not part of next/image's static remote allowlist. */
+/* eslint-disable @next/next/no-img-element */
 import { useEffect, useState } from "react";
 import { addPageScrollListener, getPageScrollTop } from "@/lib/scroll";
 import { cn } from "@/lib/utils";
+import { getSessionMedia } from "@/lib/media-session";
 import { BACKGROUNDS, findBackground, type BackgroundLayer } from "@/config/backgrounds";
+import { useOptionalAuth } from "@/providers/auth-provider";
 import { useTheme } from "@/providers/theme-provider";
 
 export function Logo({ size = 36, className }: { size?: number; className?: string }) {
@@ -48,7 +53,9 @@ const ANIMATION: Record<NonNullable<BackgroundLayer["animate"]>, string> = {
  */
 export function AmbientBackground({ intense }: { intense?: boolean }) {
   const { appearance } = useTheme();
+  const auth = useOptionalAuth();
   const [offset, setOffset] = useState(0);
+  const [mediaFailed, setMediaFailed] = useState(false);
 
   useEffect(() => {
     if (!appearance.parallax) {
@@ -65,9 +72,44 @@ export function AmbientBackground({ intense }: { intense?: boolean }) {
   const speedFactor = Math.max(0.0001, appearance.speed / 100 / intensity);
   const baseOpacity = (intense ? 1.5 : 1) * (appearance.opacity / 100) * intensity;
 
+  // Animated background (GIF / MP4). Only rendered for holders of
+  // manage:animated_backgrounds; when the media can't load (or is a GIF under
+  // reduced motion) we fall back to the library background instead of a hole.
+  const animated = appearance.animatedBackground;
+  const animatedAllowed = auth?.can("manage:animated_backgrounds") ?? false;
+  const sessionMedia = typeof window !== "undefined" ? getSessionMedia() : null;
+  const mediaUrl = animated.enabled && animatedAllowed && !mediaFailed ? (animated.mediaUrl ?? sessionMedia) : null;
+  const mediaIsVideo = animated.source === "video" || (mediaUrl?.toLowerCase().endsWith(".mp4") ?? false);
+  const reducedMotion = appearance.reduceMotion || appearance.effects !== "enabled";
+  // GIFs can't be paused, so under reduced motion we drop to the static library.
+  const showMedia = Boolean(mediaUrl) && !(mediaIsVideo ? false : reducedMotion);
+  const mediaFilter = `saturate(${appearance.saturation}%)`;
+
   return (
     <div className="pointer-events-none fixed inset-0 -z-10 overflow-hidden" aria-hidden style={{ transform: appearance.parallax ? `translate3d(0, ${-offset}px, 0)` : undefined }}>
-      {def.id === "custom" && appearance.backgroundImage ? (
+      {showMedia && mediaUrl ? (
+        mediaIsVideo ? (
+          <video
+            className="absolute inset-0 h-full w-full object-cover"
+            src={mediaUrl}
+            autoPlay={!reducedMotion}
+            muted
+            loop
+            playsInline
+            preload="auto"
+            onError={() => setMediaFailed(true)}
+            style={{ opacity: Math.min(1, baseOpacity), filter: mediaFilter }}
+          />
+        ) : (
+          <img
+            className="absolute inset-0 h-full w-full object-cover"
+            src={mediaUrl}
+            alt=""
+            onError={() => setMediaFailed(true)}
+            style={{ opacity: Math.min(1, baseOpacity), filter: mediaFilter }}
+          />
+        )
+      ) : def.id === "custom" && appearance.backgroundImage ? (
         <div
           className="absolute inset-0 bg-cover bg-center"
           style={{ backgroundImage: `url(${appearance.backgroundImage})`, filter: `blur(${appearance.blur / 6}px) saturate(${appearance.saturation}%)`, opacity: Math.min(1, baseOpacity) }}
@@ -94,7 +136,12 @@ export function AmbientBackground({ intense }: { intense?: boolean }) {
       )}
       {def.overlay === "vignette" && <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_50%,transparent_35%,rgba(0,0,0,0.55))]" />}
       {appearance.vignette && <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_45%,transparent_40%,rgba(0,0,0,0.45))]" />}
-      {appearance.scrim > 0 && <div className="absolute inset-0" style={{ background: `color-mix(in oklab, var(--bg) ${appearance.scrim}%, transparent)` }} />}
+      {/* Animated media is uncontrolled content, so guarantee a readability floor
+          on top of it even when the user's own scrim is lighter. */}
+      {(() => {
+        const scrim = showMedia ? Math.max(appearance.scrim, 45) : appearance.scrim;
+        return scrim > 0 ? <div className="absolute inset-0" style={{ background: `color-mix(in oklab, var(--bg) ${scrim}%, transparent)` }} /> : null;
+      })()}
     </div>
   );
 }

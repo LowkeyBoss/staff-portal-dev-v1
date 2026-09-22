@@ -121,6 +121,7 @@
   --animate-draw: draw 1.1s cubic-bezier(0.22, 1, 0.36, 1) forwards;
   --animate-grow: grow 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
   --animate-shine: shine 3.5s linear infinite;
+  --animate-toast-in: toast-in 0.28s cubic-bezier(0.16, 1, 0.3, 1) both;
 
   @keyframes fade-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
   @keyframes fade-up { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
@@ -146,6 +147,31 @@
 @keyframes shine { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 .animate-grow-x { animation: grow-x 0.7s cubic-bezier(0.22, 1, 0.36, 1) both; transform-origin: left; }
 .chart-line { stroke-dasharray: 1; stroke-dashoffset: 1; animation: draw 1.1s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+
+/* Toast auto-dismiss progress bar. The duration is set inline per toast;
+   hovering the card pauses both the CSS animation and the JS timer. */
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(10px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes toast-progress {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+.toast-progress {
+  transform-origin: left;
+  animation: toast-progress linear forwards;
+  opacity: 0.85;
+}
+.toast-card:hover .toast-progress,
+.toast-card:focus-within .toast-progress { animation-play-state: paused; }
+/* The progress bar is decorative; hide it whenever motion is reduced. */
+html[data-reduce-motion="true"] .toast-progress,
+html[data-effects="reduced"] .toast-progress,
+html[data-effects="disabled"] .toast-progress { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-effects="enabled"]):not([data-reduce-motion="false"]) .toast-progress { display: none; }
+}
 
 /* ================================================================== */
 /*  Base                                                               */
@@ -203,13 +229,33 @@
   -webkit-backdrop-filter: blur(18px) saturate(150%);
 }
 @utility text-gradient {
-  background: linear-gradient(92deg, var(--brand-from), var(--brand-to));
+  background-image: linear-gradient(92deg, var(--brand-from), var(--brand-to), var(--brand-from));
+  background-size: 220% 100%;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
 }
 @utility bg-brand {
-  background-image: linear-gradient(135deg, var(--brand-from), var(--brand-to));
+  /* Three stops so the gradient loops seamlessly when it drifts. */
+  background-image: linear-gradient(120deg, var(--brand-from), var(--brand-to), var(--brand-from));
+  background-size: 220% 220%;
+  background-position: 0% 50%;
+}
+
+/* Gradient accent system: accents that are genuine two-hue gradients (the
+   Pride signature, flag identities, custom accents — detected in JS and
+   exposed as html[data-accent-gradient]) get a slow, subtle colour drift
+   everywhere the brand gradient renders (buttons, active nav, highlights).
+   Solid accents keep the exact static gradient they always had. The global
+   reduced-motion rules (data-effects / data-reduce-motion /
+   prefers-reduced-motion) collapse the loop to a single cycle automatically. */
+@keyframes brand-shift {
+  0%, 100% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+}
+html[data-accent-gradient="true"] .bg-brand,
+html[data-accent-gradient="true"] .text-gradient {
+  animation: brand-shift 14s ease-in-out infinite;
 }
 @utility pride-bar {
   background: linear-gradient(90deg, #ef4444, #f97316, #eab308, #22c55e, #3b82f6, #8b5cf6, #ec4899);

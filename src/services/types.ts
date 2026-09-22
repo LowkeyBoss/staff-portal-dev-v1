@@ -315,6 +315,12 @@ export interface UploadService {
   isConfigured(): boolean;
   /** Uploads to Cloudinary and returns the secure URL stored in the backend. */
   uploadImage(file: File, folder?: string): Promise<string>;
+  /**
+   * Uploads animated-background media (GIF or MP4) to Cloudinary and returns
+   * the secure URL. When media storage is not configured this rejects — callers
+   * must then fall back to a session-only preview, never to localStorage.
+   */
+  uploadMedia(file: File, folder?: string): Promise<string>;
   /** Validates a pasted URL — stored directly, bypassing Cloudinary. */
   useUrl(url: string): Promise<string>;
 }

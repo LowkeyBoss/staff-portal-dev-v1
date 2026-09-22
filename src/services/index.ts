@@ -30,6 +30,7 @@ import { mockTrainingService } from "./mock/training";
 import { mockAnnouncementService, mockCalendarService, mockDashboardService, mockNotificationService } from "./mock/feed";
 import { mockRequestService, mockSuggestionService } from "./mock/community";
 import { mockAnalyticsService, mockAuditService, mockMentorshipService, mockPermissionsService, mockSessionService } from "./mock/governance";
+import { mockChangelogService } from "./mock/changelog";
 import { mockSettingsService, mockUploadService } from "./mock/settings";
 import { mockApplicationsService, mockTeamService } from "./mock/teams";
 import { resetState, subscribe } from "./mock/store";
@@ -58,7 +59,7 @@ export const uploadService: UploadService = IS_PRODUCTION ? unavailableService<U
 export const teamService: TeamService = IS_PRODUCTION ? unavailableService<TeamService>("teamService") : mockTeamService;
 export const applicationsService: ApplicationsService = IS_PRODUCTION ? unavailableService<ApplicationsService>("applicationsService") : mockApplicationsService;
 export const recordsService: RecordsService = IS_PRODUCTION ? apiRecordsService : unavailableService<RecordsService>("recordsService");
-export const changelogService: ChangelogService = IS_PRODUCTION ? apiChangelogService : unavailableService<ChangelogService>("changelogService");
+export const changelogService: ChangelogService = IS_PRODUCTION ? apiChangelogService : mockChangelogService;
 
 /** Notifies listeners whenever data changes (would map to websockets/polling with a real API). */
 export const subscribeToChanges: typeof subscribe = IS_PRODUCTION ? () => () => undefined : subscribe;

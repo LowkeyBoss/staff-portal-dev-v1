@@ -1,17 +1,18 @@
 "use client";
 
-import { useEffect, useMemo, useState, type FormEvent } from "react";
-import { Bell, Check, Clock, Download, Eye, EyeOff, FlaskConical, Gauge, KeyRound, Laptop, LogOut, Monitor, Moon, Palette, RefreshCw, ShieldCheck, Smartphone, Sun, User, Image as ImageIcon } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { Bell, Check, Clock, Download, Eye, EyeOff, Film, FlaskConical, Gauge, KeyRound, Laptop, Link2, LogOut, Monitor, Moon, Palette, RefreshCw, ShieldCheck, Smartphone, Sun, Upload, User, Image as ImageIcon, Trash2 } from "lucide-react";
 import type { AccountStatus, Role, UserPreferences } from "@/lib/types";
 import { APP_CONFIG, IS_DEMO, IS_PRODUCTION, SHOW_DEMO_UI } from "@/config/app.config";
 import { ROLE_META, ROLE_ORDER, effectivePermissions, isOverrideDriven } from "@/lib/permissions";
 import { SUPPORTED_LANGUAGES } from "@/lib/i18n";
-import { ACCENTS, ACCENT_GROUPS, customAccent } from "@/config/accents";
+import { ACCENTS, ACCENT_GROUPS, customAccent, isGradientAccent } from "@/config/accents";
 import { CUSTOM_PALETTE_ID, PALETTES } from "@/config/themes";
 import { BACKGROUNDS, BACKGROUND_GROUPS } from "@/config/backgrounds";
 import { isHex } from "@/lib/color";
-import { cn, formatClock, formatDate, formatRelative, localTime } from "@/lib/utils";
-import { authService, sessionService, settingsService } from "@/services";
+import { cn, formatClock, formatDate, formatRelative } from "@/lib/utils";
+import { setSessionMedia, getSessionMedia } from "@/lib/media-session";
+import { authService, sessionService, settingsService, uploadService } from "@/services";
 import { useAsync } from "@/hooks/use-async";
 import { useLocalStorageState } from "@/hooks/use-misc";
 import { useMinuteClock } from "@/hooks/use-clock";
@@ -23,16 +24,15 @@ import { Button } from "@/components/ui/button";
 import { Field, Input, Switch, Textarea } from "@/components/ui/form";
 import { SelectMenu, type SelectOption } from "@/components/ui/select-menu";
 import { IconText } from "@/components/ui/icon";
-import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { ConfirmDialog } from "@/components/ui/modal";
 import { EmptyState, SkeletonList } from "@/components/ui/feedback";
 import { AccountStatusBadge, RoleBadge, ToneChip } from "@/components/domain/badges";
-import { ImageField } from "@/components/domain/image-field";
+import { ProfileMedia } from "@/components/domain/profile-media";
+import { TimezoneSelect } from "@/components/domain/timezone-select";
 import { RequirePermission } from "@/components/domain/require-permission";
 
 type Section = "account" | "appearance" | "background" | "notifications" | "permissions" | "security" | "demo";
-const TIMEZONES = ["America/Los_Angeles", "America/Denver", "America/Chicago", "America/New_York", "America/Vancouver", "America/Phoenix", "America/Toronto", "Europe/London", "Europe/Dublin", "Europe/Paris", "Europe/Berlin", "Europe/Stockholm", "Asia/Kolkata", "Asia/Tokyo", "Asia/Jerusalem", "Africa/Lagos", "Australia/Sydney", "Pacific/Honolulu", "UTC"];
 const DEFAULT_PREFS: UserPreferences = { notifications: { announcements: true, evaluations: true, training: true, birthdays: true, requests: true, security: true } };
 
 export default function SettingsPage() {
@@ -104,7 +104,8 @@ function AccountSection() {
     e.preventDefault();
     if (displayName.trim().length < 2) return setError("Display name must be at least 2 characters.");
     if (bio.length > 240) return setError("Bio must be 240 characters or fewer.");
-    if (avatar && !/^https?:\/\//.test(avatar)) return setError("Avatar must be a full http(s) URL.");
+    const validMedia = (value: string) => !value || /^https?:\/\//.test(value) || /^data:image\//.test(value);
+    if (!validMedia(avatar) || !validMedia(banner)) return setError("Profile images must be full http(s) URLs or supported image uploads.");
     setError(null);
     setBusy(true);
     try {
@@ -121,29 +122,32 @@ function AccountSection() {
     <form onSubmit={save} noValidate>
       <Card>
         <CardHeader title="Profile" description="How you appear to the rest of the staff team." action={readOnly ? <Badge tone="warning">Read-only while impersonating</Badge> : undefined} />
-        <div className="overflow-hidden rounded-2xl border border-border">
-          <div className="rank-gradient relative h-24" style={{ "--rank": ROLE_META[user.role].hex, "--rank-2": ROLE_META[user.role].hex2 } as React.CSSProperties}>
-            {banner && <img src={banner} alt="" className="absolute inset-0 h-full w-full object-cover opacity-70" />}
+        <div className="space-y-5">
+          <ProfileMedia
+            role={user.role}
+            name={displayName || user.displayName}
+            avatar={avatar || null}
+            banner={banner || null}
+            onAvatar={(v) => setAvatar(v ?? "")}
+            onBanner={(v) => setBanner(v ?? "")}
+            disabled={readOnly}
+          />
+          <div className="flex flex-wrap items-center gap-2 border-t border-border pt-4">
+            <RoleBadge role={user.role} />
+            <AccountStatusBadge status={user.account.status} />
+            <ToneChip color="#a1a1aa" size="sm">Mod ID {user.modId}</ToneChip>
           </div>
-          <div className="flex flex-col gap-4 bg-surface p-4 sm:flex-row sm:items-end">
-            <span className="-mt-12 inline-flex"><Avatar name={displayName || user.displayName} src={avatar || null} size="xl" rank={user.role} ring /></span>
-            <div className="flex flex-wrap items-center gap-2 pb-1">
-              <RoleBadge role={user.role} />
-              <AccountStatusBadge status={user.account.status} />
-              <ToneChip color="#a1a1aa" size="sm">Mod ID {user.modId}</ToneChip>
-            </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Display name" htmlFor="st-name" required><Input id="st-name" value={displayName} onChange={(e) => setDisplayName(e.target.value)} disabled={readOnly} /></Field>
+            <Field label="Pronouns" htmlFor="st-pronouns"><Input id="st-pronouns" value={pronouns} onChange={(e) => setPronouns(e.target.value)} disabled={readOnly} /></Field>
+            <Field label="Bio" htmlFor="st-bio" hint={`${bio.length}/240`}><Textarea id="st-bio" rows={3} value={bio} onChange={(e) => setBio(e.target.value)} disabled={readOnly} /></Field>
+            <Field label="Time zone" hint="Used for dates and times across the portal where a zone applies.">
+              <TimezoneSelect value={timezone} onChange={setTimezone} disabled={readOnly} />
+            </Field>
           </div>
-        </div>
-        <div className="mt-5 grid gap-4 sm:grid-cols-2">
-          <Field label="Display name" htmlFor="st-name" required><Input id="st-name" value={displayName} onChange={(e) => setDisplayName(e.target.value)} disabled={readOnly} /></Field>
-          <Field label="Pronouns" htmlFor="st-pronouns"><Input id="st-pronouns" value={pronouns} onChange={(e) => setPronouns(e.target.value)} disabled={readOnly} /></Field>
-          <ImageField label="Profile picture" value={avatar || null} onChange={(v) => setAvatar(v ?? "")} folder="avatars" hint="Uploads go through Cloudinary; pasted URLs are stored directly." className="sm:col-span-2" rounded="rounded-full" />
-          <ImageField label="Banner image" value={banner || null} onChange={(v) => setBanner(v ?? "")} folder="banners" className="sm:col-span-2" />
-          <Field label="Bio" htmlFor="st-bio" hint={`${bio.length}/240`} className="sm:col-span-2"><Textarea id="st-bio" rows={3} value={bio} onChange={(e) => setBio(e.target.value)} disabled={readOnly} /></Field>
-          <Field label="Time zone" htmlFor="st-tz" hint={`Local time ${localTime(timezone)}`}>
-            <SelectMenu ariaLabel="Time zone" value={timezone} onChange={setTimezone} disabled={readOnly} options={[...new Set([user.timezone, ...TIMEZONES])].map((tz) => ({ value: tz, label: tz.replace(/_/g, " ") }))} />
-          </Field>
-          <div className="rounded-xl border border-border bg-surface-2/60 p-3"><Switch checked={birthdayVisible} onChange={(v) => !readOnly && setBirthdayVisible(v)} label="Birthday visibility" description="Show your birthday on the Birthdays page and calendar." disabled={readOnly} /></div>
+          <div className="rounded-xl border border-border bg-surface-2/60 p-4">
+            <Switch checked={birthdayVisible} onChange={(v) => !readOnly && setBirthdayVisible(v)} label="Show my birthday" description="Visible on the Birthdays page and the calendar to everyone with view:birthdays." disabled={readOnly} />
+          </div>
         </div>
         <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
           <div className="text-xs text-muted">Mod ID <span className="font-mono text-fg">{user.modId}</span> · Website username <span className="font-mono text-fg">@{user.username}</span> · Discord <span className="font-mono text-fg">@{user.discordUsername || "not linked"}</span></div>
@@ -233,17 +237,19 @@ function AppearanceSection() {
       </Card>
 
       <Card>
-        <CardHeader title="Accent" description="Drives buttons, focus rings, charts and highlights. Solid, pastel and pride gradients included." />
+        <CardHeader title="Accent" description="Drives buttons, focus rings, charts and highlights. Accents built from two distinct hues — the Pride signature, flag identities and custom colours — are true gradients, are marked as such, and drift slowly in colour across the portal. Single-hue accents stay solid and are never labelled as gradients." />
         {ACCENT_GROUPS.map((g) => (
           <div key={g.id} className="mb-5 last:mb-0">
             <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-subtle">{g.label}</p>
             <div className="flex flex-wrap gap-2">
               {ACCENTS.filter((a) => a.group === g.id).map((a) => {
                 const active = accentId === a.id;
+                const gradient = isGradientAccent(a);
                 return (
                   <button key={a.id} type="button" title={a.note ?? a.label} aria-pressed={active} onClick={() => { setAccent(a.id); toast.success(`${a.label} accent applied`); }} className={cn("flex items-center gap-2 rounded-full border py-1.5 pl-1.5 pr-3 text-[13px] font-medium transition hover:-translate-y-0.5", active ? "border-accent/60 bg-accent/10 text-fg ring-1 ring-accent/30" : "border-border text-muted hover:text-fg")}>
-                    <span className="h-6 w-6 rounded-full ring-2 ring-surface" style={{ background: `linear-gradient(135deg, ${a.from}, ${a.to})` }} />
+                    <span className={cn("h-6 w-6 rounded-full ring-2 ring-surface", gradient && "outline outline-2 outline-offset-1 outline-accent/40")} style={{ background: gradient ? `linear-gradient(135deg, ${a.from}, ${a.to})` : a.from }} />
                     {a.label}
+                    {gradient && <span aria-label="Gradient accent" className="rounded-full bg-accent/12 px-1.5 py-px text-[9px] font-bold uppercase tracking-wide text-accent">Gradient</span>}
                   </button>
                 );
               })}
@@ -282,9 +288,18 @@ function AppearanceSection() {
           <Field label="Profile picture shape" hint="Applies to every avatar in the portal.">
             <SelectMenu ariaLabel="Avatar shape" value={appearance.avatarShape} onChange={(v) => setAppearance({ avatarShape: v })} options={[{ value: "circle", label: "Circle" }, { value: "rounded", label: "Rounded square" }, { value: "squircle", label: "Squircle" }, { value: "square", label: "Square" }, { value: "hex", label: "Hexagon" }]} />
           </Field>
+          <Field label="Navigation position" hint="Where the persistent sidebar docks on desktop.">
+            <SelectMenu ariaLabel="Navigation position" value={appearance.sidebarOrientation} onChange={(v) => { setAppearance({ sidebarOrientation: v }); toast.success(`Navigation moved to the ${v} side`); }} options={[{ value: "left", label: "Left (default)" }, { value: "right", label: "Right" }]} />
+          </Field>
         </div>
         <div className="mt-4 grid gap-3 border-t border-border pt-4">
           <Switch checked={appearance.urlBar} onChange={(v) => setAppearance({ urlBar: v })} label="Show URL / breadcrumb bar" description="Displays the current route and breadcrumb trail under the top navigation. Off by default." />
+          <Switch
+            checked={appearance.linkPreview}
+            onChange={(v) => { setAppearance({ linkPreview: v }); toast.success(v ? "Link previews enabled" : "Link previews disabled"); }}
+            label="Link destination previews"
+            description="When enabled, navigation items are rendered as real links so the browser can show the destination URL while hovering. When disabled (default), the portal navigates without advertising route destinations. Browsers still control their own status bar and tab previews — this only covers what the portal itself renders."
+          />
           <Switch checked={appearance.compactTables} onChange={(v) => setAppearance({ compactTables: v })} label="Compact tables" description="Reduce row height in data tables." />
           <Switch checked={appearance.confirmDestructive} onChange={(v) => setAppearance({ confirmDestructive: v })} label="Confirm destructive actions" description="Always ask before removing staff, denying requests or clearing data." />
           <Switch checked={appearance.autoMarkAnnouncementsRead} onChange={(v) => setAppearance({ autoMarkAnnouncementsRead: v })} label="Auto-mark announcements read" description="Mark announcements as read when you expand them." />
@@ -311,14 +326,9 @@ function AppearanceSection() {
 
       <Card>
         <CardHeader title="Motion &amp; effects" description="Full effects by default. Reduced softens motion (and follows your system preference); Disabled removes it." />
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Animations and effects" htmlFor="st-effects">
-            <SelectMenu ariaLabel="Animations and effects" id="st-effects" value={appearance.effects} onChange={(v) => { setAppearance({ effects: v }); toast.success(v === "enabled" ? "Full effects enabled" : v === "reduced" ? "Motion reduced" : "Effects disabled"); }} options={[{ value: "enabled", label: "Enabled (default)" }, { value: "reduced", label: "Reduced" }, { value: "disabled", label: "Disabled" }]} />
-          </Field>
-          <Field label="Navigation position" htmlFor="st-navpos" hint="Where the persistent navigation docks on desktop.">
-            <SelectMenu ariaLabel="Navigation position" id="st-navpos" value={appearance.sidebarOrientation} onChange={(v) => { setAppearance({ sidebarOrientation: v }); toast.success(`Navigation moved to the ${v}`); }} options={[{ value: "left", label: "Left (default)" }, { value: "right", label: "Right" }, { value: "top", label: "Top bar" }, { value: "bottom", label: "Bottom bar" }]} />
-          </Field>
-        </div>
+        <Field label="Animations and effects" htmlFor="st-effects">
+          <SelectMenu ariaLabel="Animations and effects" id="st-effects" value={appearance.effects} onChange={(v) => { setAppearance({ effects: v }); toast.success(v === "enabled" ? "Full effects enabled" : v === "reduced" ? "Motion reduced" : "Effects disabled"); }} options={[{ value: "enabled", label: "Enabled (default)" }, { value: "reduced", label: "Reduced" }, { value: "disabled", label: "Disabled" }]} />
+        </Field>
         {appearance.effects !== "disabled" && (
           <div className="mt-4 border-t border-border pt-4">
             <div className="mb-1.5 flex items-center justify-between text-sm"><label htmlFor="st-intensity" className="font-medium text-fg">Effect intensity</label><span className="font-display text-base font-semibold text-accent">{Math.round((appearance.effectsIntensity ?? 1) * 100)}%</span></div>
@@ -331,6 +341,152 @@ function AppearanceSection() {
         </div>
       </Card>
     </>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/*  Animated background (permission-gated)                             */
+/* ------------------------------------------------------------------ */
+function AnimatedBackgroundCard() {
+  const { appearance, setAppearance } = useTheme();
+  const { can } = useAuth();
+  const toast = useToast();
+  const [mode, setMode] = useState<"upload" | "url">("upload");
+  const [url, setUrl] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<{ url: string; source: "gif" | "video" } | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const cfg = appearance.animatedBackground;
+  if (!can("manage:animated_backgrounds")) return null;
+
+  const sessionUrl = typeof window !== "undefined" ? getSessionMedia() : null;
+  const effectiveUrl = cfg.mediaUrl ?? sessionUrl;
+  const sessionOnly = !cfg.mediaUrl && Boolean(sessionUrl);
+  const isVideo = cfg.source === "video" || (effectiveUrl?.toLowerCase().endsWith(".mp4") ?? false);
+
+  const sourceOf = (file: File | string): "gif" | "video" =>
+    typeof file === "string" ? (file.toLowerCase().endsWith(".mp4") ? "video" : "gif") : file.type === "video/mp4" ? "video" : "gif";
+
+  const applySettings = (source: "gif" | "video", mediaUrl: string | null, title: string, description: string, success: boolean) => {
+    setAppearance({ animatedBackground: { ...cfg, source, mediaUrl, enabled: true } });
+    (success ? toast.success : toast.warning)(title, description);
+  };
+
+  const onFile = async (file: File | undefined) => {
+    if (!file) return;
+    setBusy(true);
+    try {
+      const mediaUrl = await uploadService.uploadMedia(file);
+      applySettings(sourceOf(file), mediaUrl, "Animated background applied", "Saved and now playing behind the dashboard.", true);
+    } catch (err) {
+      // No media storage (or rejected file): preview in-memory for this session
+      // only — never written to localStorage, never claimed as persisted.
+      const objectUrl = URL.createObjectURL(file);
+      setPending({ url: objectUrl, source: sourceOf(file) });
+      toast.error("Can't save this file yet", err instanceof Error ? err.message : undefined);
+    } finally {
+      setBusy(false);
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  };
+
+  const applyPending = () => {
+    if (!pending) return;
+    setSessionMedia(pending.url);
+    setPending(null);
+    applySettings(pending.source, null, "Session-only preview", "Media storage isn't configured, so this plays only until you close the tab. The setting itself is saved.", false);
+  };
+
+  const onUrlApply = async () => {
+    setBusy(true);
+    try {
+      const mediaUrl = await uploadService.useUrl(url);
+      applySettings(sourceOf(mediaUrl), mediaUrl, "Animated background applied", "Saved and now playing behind the dashboard.", true);
+      setUrl("");
+    } catch (err) {
+      toast.error("Invalid URL", err instanceof Error ? err.message : undefined);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const clearMedia = () => {
+    setSessionMedia(null);
+    setPending(null);
+    setAppearance({ animatedBackground: { ...cfg, mediaUrl: null, enabled: false } });
+    toast.info("Animated background removed", "The portal is back on its static background.");
+  };
+
+  return (
+    <Card>
+      <CardHeader title="Animated background" description="Play a GIF or MP4 behind the dashboard instead of a static background. Requires the Animated backgrounds permission. A readability scrim is always layered on top, and media that fails to load falls back to the static background." />
+      <div className="space-y-4">
+        {/* Live preview */}
+        <div className="relative h-44 overflow-hidden rounded-2xl border border-border bg-surface-2">
+          {effectiveUrl ? (
+            isVideo ? (
+              <video className="h-full w-full object-cover" src={effectiveUrl} autoPlay muted loop playsInline style={{ filter: "saturate(90%) brightness(0.85)" }} onError={() => toast.error("Background media failed to load", "Falling back to the static background.")} />
+            ) : (
+              <img className="h-full w-full object-cover" src={effectiveUrl} alt="" style={{ filter: "saturate(90%) brightness(0.85)" }} onError={() => toast.error("Background media failed to load", "Falling back to the static background.")} />
+            )
+          ) : (
+            <div className="grid h-full place-items-center text-subtle"><Film className="h-6 w-6" /><span className="sr-only">No animated background set</span></div>
+          )}
+          <div className="absolute inset-0 bg-[color-mix(in_oklab,var(--bg)_45%,transparent)]" aria-hidden />
+          {sessionOnly && <span className="absolute left-3 top-3"><Badge tone="warning" size="sm">Session-only preview — not saved</Badge></span>}
+          {cfg.enabled && effectiveUrl && !sessionOnly && <span className="absolute left-3 top-3"><Badge tone="success" size="sm" dot="bg-success">Playing</Badge></span>}
+        </div>
+
+        {pending && (
+          <div className="flex flex-wrap items-center gap-3 rounded-xl border border-warning/40 bg-warning/10 p-3">
+            <p className="min-w-0 flex-1 text-[13px] leading-5 text-fg">
+              <span className="font-semibold">Saved for this session only.</span> The upload can&apos;t be persisted here, but you can preview it now and it lasts until you close the tab.
+            </p>
+            <Button size="sm" onClick={applyPending}>Preview this session</Button>
+            <Button size="sm" variant="ghost" onClick={() => { URL.revokeObjectURL(pending.url); setPending(null); }}>Cancel</Button>
+          </div>
+        )}
+
+        {/* Source selection */}
+        <div className="inline-flex self-start rounded-xl border border-border bg-surface-2 p-0.5" role="tablist" aria-label="Animated background source">
+          {(["upload", "url"] as const).map((m) => (
+            <button key={m} type="button" role="tab" aria-selected={mode === m} onClick={() => setMode(m)} className={cn("inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition", mode === m ? "bg-surface text-fg shadow-sm" : "text-muted hover:text-fg")}>
+              {m === "upload" ? <Upload className="h-3.5 w-3.5" /> : <Link2 className="h-3.5 w-3.5" />}
+              {m === "upload" ? "Upload" : "Use a URL"}
+            </button>
+          ))}
+        </div>
+
+        {mode === "upload" ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <input ref={fileRef} type="file" accept="image/gif,video/mp4" className="sr-only" aria-label="Choose GIF or MP4 file" disabled={busy} onChange={(e) => void onFile(e.target.files?.[0])} />
+            <Button variant="secondary" loading={busy} leftIcon={busy ? undefined : <Upload className="h-4 w-4" />} onClick={() => fileRef.current?.click()}>Choose GIF or MP4</Button>
+            <p className="text-xs text-subtle">GIF up to 25 MB · MP4 up to 100 MB. With media storage configured the file is saved and persists; otherwise it previews for this session only.</p>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+            <Field label="Media URL" htmlFor="anim-url" className="flex-1" hint="Direct .gif or .mp4 address (https).">
+              <Input id="anim-url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…/loop.mp4" />
+            </Field>
+            <Button variant="secondary" loading={busy} onClick={() => void onUrlApply()} disabled={!url.trim()}>Apply URL</Button>
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
+          <Switch
+            checked={cfg.enabled && Boolean(effectiveUrl)}
+            onChange={(v) => { setAppearance({ animatedBackground: { ...cfg, enabled: v } }); toast.success(v ? "Animated background on" : "Animated background off"); }}
+            disabled={!effectiveUrl}
+            label="Play animated background"
+            description={effectiveUrl ? "Replaces the static dashboard background while enabled." : "Add a GIF, video or URL first."}
+          />
+          {effectiveUrl && (
+            <Button variant="ghost" size="sm" leftIcon={<Trash2 className="h-3.5 w-3.5" />} onClick={clearMedia}>Remove background</Button>
+          )}
+        </div>
+      </div>
+    </Card>
   );
 }
 
@@ -364,6 +520,7 @@ function BackgroundSection() {
 
   return (
     <>
+      <AnimatedBackgroundCard />
       <Card>
         <CardHeader title="Dashboard background" description="Animated, static, pride-themed or your own image. Effects apply instantly." />
         {BACKGROUND_GROUPS.map((g) => (

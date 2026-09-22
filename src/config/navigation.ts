@@ -1,7 +1,7 @@
 import type { LucideIcon } from "lucide-react";
 import {
-  Award, BarChart3, BookOpen, Cake, CalendarDays, ClipboardList, Crown, Gauge, Inbox, LayoutDashboard,
-  History, Library, Lightbulb, Megaphone, Network, ScrollText, Settings, Shield, UserCircle, UserRoundCog, Users, Wrench,
+  Award, BarChart3, BookOpen, Cake, CalendarDays, ClipboardList, Crown, Gauge, History, Inbox, LayoutDashboard,
+  Library, Lightbulb, Megaphone, Network, ScrollText, Settings, Shield, UserCircle, UserRoundCog, Users, Wrench,
 } from "lucide-react";
 import type { Permission } from "@/lib/permissions";
 
@@ -68,6 +68,12 @@ export const NAV_GROUPS: NavGroup[] = [
       { label: "Analytics", i18n: "nav.analytics", href: "/dashboard/analytics", icon: Gauge, permission: "view:analytics", description: "Team health and deep portal metrics" },
       { label: "Audit Log", i18n: "nav.audit", href: "/dashboard/audit", icon: ScrollText, permission: "view:audit", description: "Every action recorded in the portal" },
       { label: "Tools", i18n: "nav.tools", href: "/dashboard/tools", icon: Wrench, permission: "view:tools", description: "Portal tools and owner controls" },
+    ],
+  },
+  {
+    label: "Portal",
+    items: [
+      { label: "Changelog", i18n: "nav.changelog", href: "/dashboard/changelog", icon: History, permission: "view:dashboard", description: "What changed in the portal, release by release" },
     ],
   },
 ];

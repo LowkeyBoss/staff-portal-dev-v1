@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { APP_CONFIG, IS_PRODUCTION } from "@/config/app.config";
-import { ACCENTS, customAccent, findAccent, type AccentDef } from "@/config/accents";
+import { ACCENTS, customAccent, findAccent, isGradientAccent, type AccentDef } from "@/config/accents";
 import { CUSTOM_PALETTE_ID, findPalette } from "@/config/themes";
 import { DEFAULT_EFFECTS, findBackground } from "@/config/backgrounds";
 import { DEFAULT_APPEARANCE, type AppearanceSettings } from "@/lib/types";
@@ -73,6 +73,21 @@ export function accentVars(def: AccentDef, dark: boolean): Record<string, string
   };
 }
 
+/**
+ * One-way migration for persisted appearance settings:
+ * - top/bottom sidebar orientations were removed — stored values collapse to "left".
+ * - New fields (animatedBackground, linkPreview) merge over saved state so
+ *   settings written before they existed don't lose their defaults.
+ */
+export function normalizeAppearance(raw: Partial<AppearanceSettings> | null | undefined): AppearanceSettings {
+  const base: AppearanceSettings = { ...DEFAULT_APPEARANCE, ...(raw ?? {}) };
+  if (base.sidebarOrientation !== "right") base.sidebarOrientation = "left";
+  base.animatedBackground = { ...DEFAULT_APPEARANCE.animatedBackground, ...(base.animatedBackground ?? {}) };
+  if (typeof base.linkPreview !== "boolean") base.linkPreview = DEFAULT_APPEARANCE.linkPreview;
+  base.backToTop = { ...DEFAULT_APPEARANCE.backToTop, ...(base.backToTop ?? {}) };
+  return base;
+}
+
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [theme, setThemeState] = useState<ThemeMode>(() => read<ThemeMode>(APP_CONFIG.storage.theme, "dark"));
   const [resolvedTheme, setResolved] = useState<"dark" | "light">(() => resolveMode(read<ThemeMode>(APP_CONFIG.storage.theme, "dark")));
@@ -80,7 +95,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const [accentCustom, setAccentCustom] = useState<string | null>(() => read<string | null>(APP_CONFIG.storage.accentCustom, null));
   const [paletteId, setPaletteId] = useState<string>(() => read<string>(APP_CONFIG.storage.palette, "midnight"));
   const [paletteCustom, setPaletteCustom] = useState<string | null>(() => read<string | null>(APP_CONFIG.storage.paletteCustom, null));
-  const [appearance, setAppearanceState] = useState<AppearanceSettings>(() => ({ ...DEFAULT_APPEARANCE, ...read<Partial<AppearanceSettings>>(APP_CONFIG.storage.appearance, {}) }));
+  const [appearance, setAppearanceState] = useState<AppearanceSettings>(() => normalizeAppearance(read<Partial<AppearanceSettings> | null>(APP_CONFIG.storage.appearance, null)));
   // Language always starts as English so server rendered markup and the first
   // client render match exactly; the saved preference applies right after mount.
   const [language, setLanguageState] = useState<string>("en");
@@ -101,7 +116,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     let alive = true;
     void settingsService.load().then((remote) => {
       if (!alive || !remote) return;
-      setAppearanceState((prev) => ({ ...prev, ...remote.appearance, backToTop: { ...prev.backToTop, ...(remote.appearance?.backToTop ?? {}) } }));
+      setAppearanceState((prev) => normalizeAppearance({ ...prev, ...remote.appearance }));
       if (remote.theme) setThemeState(remote.theme);
       if (remote.accentId) setAccentId(remote.accentId);
       setAccentCustom(remote.accentCustom ?? null);
@@ -136,6 +151,9 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     const root = document.documentElement;
     Object.entries(vars).forEach(([k, v]) => root.style.setProperty(k, v));
     root.setAttribute("data-accent", accentId);
+    // Gradient identities (Pride / flag / custom) opt into the slow brand-shift
+    // animation via this attribute; solid accents never animate.
+    root.setAttribute("data-accent-gradient", String(isGradientAccent(accent)));
     // Persist the computed vars so the pre-hydration boot script can apply them verbatim.
     write(APP_CONFIG.storage.accentVars, { vars, dark: resolvedTheme === "dark" });
   }, [accent, accentId, resolvedTheme]);

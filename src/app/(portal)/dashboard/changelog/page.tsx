@@ -1,20 +1,20 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { Archive, BookOpen, ChevronDown, History, Pencil, Plus, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Archive, BookOpen, ChevronDown, History, MinusCircle, Pencil, Plus, PlusCircle, RefreshCw, ShieldCheck, Sparkles, Trash2, Wrench } from "lucide-react";
 import type { ChangelogCategory, ChangelogEntry } from "@/lib/types";
-import { formatDate } from "@/lib/utils";
 import { DASHBOARD_VERSION } from "@/config/app.config";
 import { changelogService } from "@/services";
 import { useAuth } from "@/providers/auth-provider";
 import { useToast } from "@/components/ui/toast";
-import { Card, CardHeader, PageHeader } from "@/components/ui/card";
+import { Card, PageHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/form";
 import { SelectMenu } from "@/components/ui/select-menu";
 import { Modal, ConfirmDialog } from "@/components/ui/modal";
-import { Badge } from "@/components/ui/badge";
-import { EmptyState, ErrorState, SkeletonCard } from "@/components/ui/feedback";
+import { Badge, type BadgeTone } from "@/components/ui/badge";
+import { EmptyState, ErrorState, Skeleton } from "@/components/ui/feedback";
+import { cn } from "@/lib/utils";
 
 /**
  * The one historical fact set that is actually known. Recorded verbatim here
@@ -24,15 +24,15 @@ import { EmptyState, ErrorState, SkeletonCard } from "@/components/ui/feedback";
 const V2_INITIAL: ChangelogEntry = {
   id: "builtin-v2-0-0",
   version: "2.0.0",
-  title: "V2 dashboard launches",
-  summary: "The Pride Haven staff portal moves to its new V2 dashboard. Exact V1 release details were not carried over and are left blank rather than reconstructed.",
+  title: "Dashboard Launched",
+  summary: "The Pride Haven staff portal moves to its new V2 dashboard, built around a persistent shell, the centralized permissions manager and a refreshed design system.",
   sections: [
     { category: "added", items: [
-      "New V2 dashboard for the Pride Haven staff team, built on the same design language with a refreshed, persistent shell.",
-      "Built-in versioning guide on this page (see below).",
+      "New V2 dashboard for the Pride Haven staff team, with a refreshed, persistent shell.",
+      "Built-in versioning guide on this page.",
     ] },
     { category: "changed", items: [
-      "V2 context: the original dashboard was created in February 2026 and remained active until June 2026. Precise per-release changes from that period are unknown and are intentionally not listed.",
+      "V2 replaces the original dashboard, which was created in February 2026 and remained active until June 2026. Precise per-release changes from that period are unknown and are intentionally not listed.",
     ] },
   ],
   status: "published",
@@ -42,6 +42,21 @@ const V2_INITIAL: ChangelogEntry = {
   updatedAt: "",
 };
 
+const CATEGORY_META: Record<ChangelogCategory, { label: string; tone: BadgeTone; icon: typeof PlusCircle }> = {
+  added: { label: "Added", tone: "success", icon: PlusCircle },
+  changed: { label: "Changed", tone: "info", icon: RefreshCw },
+  fixed: { label: "Fixed", tone: "accent", icon: Wrench },
+  removed: { label: "Removed", tone: "warning", icon: MinusCircle },
+  security: { label: "Security", tone: "danger", icon: ShieldCheck },
+  deprecated: { label: "Deprecated", tone: "neutral", icon: Archive },
+};
+
+const CATEGORIES = Object.keys(CATEGORY_META) as ChangelogCategory[];
+
+function changeCount(entry: ChangelogEntry): number {
+  return entry.sections.reduce((n, s) => n + s.items.length, 0);
+}
+
 /**
  * Portal changelogs (Phase 4I). Readable by every authenticated member.
  * Versions expand and collapse; management (drafts, publishing, removal) is
@@ -50,94 +65,149 @@ const V2_INITIAL: ChangelogEntry = {
  * History policy: entries exist only when someone actually writes one. Gaps in
  * the record are visible as gaps; nothing is back-filled or invented.
  */
-
-const CATEGORY_META: Record<ChangelogCategory, { label: string; tone: "success" | "info" | "warning" | "danger" | "neutral" | "accent" }> = {
-  added: { label: "Added", tone: "success" },
-  changed: { label: "Changed", tone: "info" },
-  fixed: { label: "Fixed", tone: "accent" },
-  removed: { label: "Removed", tone: "warning" },
-  security: { label: "Security", tone: "danger" },
-  deprecated: { label: "Deprecated", tone: "neutral" },
-};
-
-const CATEGORIES = Object.keys(CATEGORY_META) as ChangelogCategory[];
-
 export default function ChangelogPage() {
-  const { user, can } = useAuth();
+  const { can } = useAuth();
   const manage = can("manage:changelog");
   const [entries, setEntries] = useState<ChangelogEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [open, setOpen] = useState<Set<string>>(new Set());
+  const [open, setOpen] = useState<Set<string>>(new Set([V2_INITIAL.id]));
   const [editor, setEditor] = useState<ChangelogEntry | "new" | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<ChangelogEntry | null>(null);
   const toast = useToast();
 
-  const reload = () => {
+  const reload = useCallback(() => {
     changelogService.list()
-      .then((rows) => { setEntries(rows); setOpen(new Set(rows.slice(0, 1).filter((r) => r.status === "published").map((r) => r.id))); })
-      .catch((err) => { setError(err instanceof Error ? err.message : "Unable to load the changelog."); setEntries([]); });
-  };
+      .then((rows) => {
+        setEntries(rows);
+        setError(null);
+        setOpen((prev) => {
+          const next = new Set(prev);
+          next.add(V2_INITIAL.id);
+          return next;
+        });
+      })
+      .catch((err) => {
+        setError(err instanceof Error ? err.message : "Unable to load the changelog.");
+        setEntries((prev) => prev ?? []);
+      });
+  }, []);
+
   useEffect(() => {
     reload();
-  }, []);
+  }, [reload]);
 
   const published = useMemo(() => (entries ?? []).filter((e) => e.status === "published"), [entries]);
   const drafts = useMemo(() => (entries ?? []).filter((e) => e.status !== "published"), [entries]);
+  const loading = !entries;
 
   return (
     <div>
       <PageHeader
         eyebrow="Portal"
-        title={`Changelog · v${DASHBOARD_VERSION}`}
-        description={`Current version ${DASHBOARD_VERSION}. What changed in the staff portal, release by release. The record starts when tracking started; periods before it have no entries.`}
-        actions={manage ? <Button variant="primary" leftIcon={<Plus className="h-4 w-4" />} onClick={() => setEditor("new")}>New entry</Button> : undefined}
+        title="Changelog"
+        description="What changed in the staff portal, release by release. The record starts when tracking started — periods before it have no entries, and gaps are left rather than filled in."
+        actions={
+          <>
+            <Badge tone="accent" dot="bg-accent" className="px-3 py-1 text-[13px]">Current version {DASHBOARD_VERSION}</Badge>
+            {manage && <Button leftIcon={<Plus className="h-4 w-4" />} onClick={() => setEditor("new")}>New entry</Button>}
+          </>
+        }
       />
 
-      {error && <ErrorState onRetry={reload} />}
-      {!entries && !error && <div className="grid gap-4 md:grid-cols-2">{[0, 1, 2, 3].map((i) => <SkeletonCard key={i} />)}</div>}
-
-      {entries && published.length === 0 && (
-        <div className="mb-4 space-y-4">
-          <V2InitialEntry />
-          <VersioningGuide />
+      {error && (
+        <div className="mb-6">
+          <ErrorState compact title="Couldn't load the changelog" description={error} onRetry={reload} />
         </div>
       )}
 
-      {entries && entries.length === 0 && (
-        <EmptyState
-          icon={History}
-          title="No releases recorded yet"
-          description={manage
-            ? "Create the first entry. Record only what is known; leave gaps out rather than filling them in."
-            : "When a release is published it will appear here for the whole team."}
-        />
-      )}
-
-      {entries && published.length > 0 && <VersioningGuide />}
-
-      {entries && (
+      {loading ? (
         <div className="space-y-4">
-          {manage && drafts.length > 0 && (
-            <section aria-label="Drafts and archived entries" className="space-y-3">
-              <h2 className="text-xs font-semibold uppercase tracking-wider text-subtle">Drafts &amp; archived ({drafts.length})</h2>
-              {drafts.map((entry) => (
-                <EntryCard key={entry.id} entry={entry} expanded={open.has(entry.id)} onToggle={() => toggle(open, setOpen, entry.id)} manage={manage}
-                  onEdit={() => setEditor(entry)} onDelete={() => setConfirmDelete(entry)} onChanged={reload} />
-              ))}
-            </section>
-          )}
-          {published.length === 0 && drafts.length === 0 && (
-            <EmptyState icon={History} title="Nothing published yet" description="Published releases will appear here." />
-          )}
-          <ol className="relative space-y-4 border-l border-border pl-5">
-            <li><EntryCard entry={V2_INITIAL} expanded={open.has(V2_INITIAL.id)} onToggle={() => toggle(open, setOpen, V2_INITIAL.id)} manage={false} onEdit={() => undefined} onDelete={() => undefined} onChanged={reload} /></li>
+          {[0, 1, 2].map((i) => (
+            <Card key={i} className="overflow-hidden" aria-busy>
+              <div className="flex items-center gap-3 p-4 sm:p-5">
+                <Skeleton className="h-10 w-20 rounded-lg" />
+                <div className="flex-1 space-y-2">
+                  <Skeleton className="h-4 w-2/3" />
+                  <Skeleton className="h-3 w-1/3" />
+                </div>
+                <Skeleton className="h-5 w-5 rounded-full" />
+              </div>
+            </Card>
+          ))}
+        </div>
+      ) : (
+        <div className="space-y-6">
+          {/* Known context: what is and isn't recorded before tracking started. */}
+          <Card padding="sm" className="overflow-hidden">
+            <div className="flex items-start gap-3 p-4">
+              <span className="mt-0.5 grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-accent/12 text-accent"><BookOpen className="h-5 w-5" /></span>
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-sm font-semibold text-fg">About this record</span>
+                  <Badge tone="neutral" size="sm">February 2026 – June 2026</Badge>
+                </div>
+                <p className="mt-1 text-[13px] leading-6 text-muted">
+                  The original dashboard was created around February 2026 and remained active until around June 2026, when
+                  V2 launched. Its release-by-release history was not carried over, so there are no entries for that period —
+                  and none are reconstructed. Releases use three-part version numbers (MAJOR.MINOR.PATCH): a major bump
+                  marks a new dashboard generation, minor adds visible features, patch fixes problems.
+                </p>
+              </div>
+            </div>
+          </Card>
+
+          {/* Version timeline */}
+          <ol className="relative space-y-5 before:absolute before:bottom-6 before:left-[15px] before:top-6 before:w-px before:bg-border" aria-label="Release timeline">
+            <TimelineNode current>
+              <EntryCard
+                entry={V2_INITIAL}
+                expanded={open.has(V2_INITIAL.id)}
+                onToggle={() => toggle(open, setOpen, V2_INITIAL.id)}
+                manage={false}
+                builtIn
+                onEdit={() => undefined}
+                onDelete={() => undefined}
+                onChanged={reload}
+              />
+            </TimelineNode>
             {published.map((entry) => (
-              <li key={entry.id}>
-                <EntryCard entry={entry} expanded={open.has(entry.id)} onToggle={() => toggle(open, setOpen, entry.id)} manage={manage}
-                  onEdit={() => setEditor(entry)} onDelete={() => setConfirmDelete(entry)} onChanged={reload} />
-              </li>
+              <TimelineNode key={entry.id}>
+                <EntryCard
+                  entry={entry}
+                  expanded={open.has(entry.id)}
+                  onToggle={() => toggle(open, setOpen, entry.id)}
+                  manage={manage}
+                  onEdit={() => setEditor(entry)}
+                  onDelete={() => setConfirmDelete(entry)}
+                  onChanged={reload}
+                />
+              </TimelineNode>
             ))}
           </ol>
+
+          {published.length === 0 && (
+            <div className="rounded-2xl border border-dashed border-border-strong px-6 py-10 text-center">
+              <p className="text-sm font-medium text-fg">No other releases recorded yet</p>
+              <p className="mx-auto mt-1 max-w-sm text-[13px] text-muted">
+                {manage ? "Create an entry for the next release — record only what actually changed." : "When a release is published it will appear here for the whole team."}
+              </p>
+            </div>
+          )}
+
+          {manage && drafts.length > 0 && (
+            <section aria-label="Drafts and archived entries">
+              <h2 className="mb-3 text-xs font-semibold uppercase tracking-[0.14em] text-subtle">Drafts &amp; archived ({drafts.length})</h2>
+              <div className="space-y-3">
+                {drafts.map((entry) => (
+                  <EntryCard key={entry.id} entry={entry} expanded={open.has(entry.id)} onToggle={() => toggle(open, setOpen, entry.id)} manage={manage} onEdit={() => setEditor(entry)} onDelete={() => setConfirmDelete(entry)} onChanged={reload} />
+                ))}
+              </div>
+            </section>
+          )}
+
+          {entries.length === 0 && !manage && published.length === 0 && (
+            <EmptyState icon={History} title="No releases recorded yet" description="When a release is published it will appear here for the whole team." />
+          )}
         </div>
       )}
 
@@ -152,7 +222,7 @@ export default function ChangelogPage() {
           reload();
           toast.success("Entry removed");
         }}
-        title={`Remove ${confirmDelete?.version ?? ""}?`}
+        title={`Remove v${confirmDelete?.version ?? ""}?`}
         description="This permanently removes the entry. The removal is recorded in the audit log."
         confirmLabel="Remove entry"
         tone="danger"
@@ -167,48 +237,35 @@ function toggle(open: Set<string>, setOpen: (next: Set<string>) => void, id: str
   setOpen(next);
 }
 
-function V2InitialEntry() {
+function TimelineNode({ current, children }: { current?: boolean; children: React.ReactNode }) {
   return (
-    <Card className="overflow-hidden">
-      <div className="flex items-start gap-3 p-4">
-        <span className="mt-0.5 grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-accent/12 text-accent"><History className="h-5 w-5" /></span>
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-mono text-sm font-bold text-fg">v2.0.0</span>
-            <span className="text-sm font-semibold text-fg">V2 dashboard launches</span>
-          </div>
-          <p className="mt-1 text-sm leading-6 text-muted">
-            The Pride Haven staff portal moves to its new V2 dashboard. Known context: the original dashboard was created
-            in February 2026 and remained active until June 2026. Exact per-release details from V1 were not carried over,
-            so they are left out rather than reconstructed. This entry is built in and cannot be edited.
-          </p>
-        </div>
-      </div>
-    </Card>
+    <li className="relative pl-10">
+      <span
+        className={cn(
+          "absolute left-0 top-5 grid h-8 w-8 place-items-center rounded-full border bg-surface",
+          current ? "border-accent/40 text-accent shadow-glow" : "border-border text-subtle",
+        )}
+        aria-hidden
+      >
+        {current ? <Sparkles className="h-4 w-4" /> : <span className="h-2 w-2 rounded-full bg-border-strong" />}
+      </span>
+      {children}
+    </li>
   );
 }
 
-function VersioningGuide() {
-  return (
-    <Card padding="sm" className="p-4">
-      <div className="flex items-start gap-3">
-        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-accent/12 text-accent"><BookOpen className="h-5 w-5" /></span>
-        <div className="min-w-0">
-          <h2 className="text-sm font-semibold text-fg">How versions are numbered</h2>
-          <p className="mt-1 text-xs leading-6 text-muted">
-            Releases use three-part version numbers: <code className="rounded bg-surface-3 px-1 font-mono">MAJOR.MINOR.PATCH</code>.
-            A <strong>major</strong> bump (2.0.0) marks a new dashboard generation or breaking changes.
-            A <strong>minor</strong> bump (2.1.0) adds features you can see and use.
-            A <strong>patch</strong> bump (2.1.1) fixes problems without changing how things work.
-          </p>
-        </div>
-      </div>
-    </Card>
-  );
-}
-
-function EntryCard({ entry, expanded, onToggle, manage, onEdit, onDelete, onChanged }: { entry: ChangelogEntry; expanded: boolean; onToggle(): void; manage: boolean; onEdit(): void; onDelete(): void; onChanged(): void }) {
+function EntryCard({ entry, expanded, onToggle, manage, onEdit, onDelete, onChanged, builtIn }: {
+  entry: ChangelogEntry;
+  expanded: boolean;
+  onToggle(): void;
+  manage: boolean;
+  builtIn?: boolean;
+  onEdit(): void;
+  onDelete(): void;
+  onChanged(): void;
+}) {
   const toast = useToast();
+  const changes = changeCount(entry);
   const publish = async (status: "published" | "archived" | "draft") => {
     try {
       await changelogService.update(entry.id, { status });
@@ -218,51 +275,84 @@ function EntryCard({ entry, expanded, onToggle, manage, onEdit, onDelete, onChan
       toast.error("Update failed", err instanceof Error ? err.message : undefined);
     }
   };
+
   return (
-    <Card className="overflow-hidden">
-      <button type="button" onClick={onToggle} aria-expanded={expanded} className="flex w-full items-start gap-3 p-4 text-left">
-        <span className="mt-0.5 grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-accent/12 text-accent"><History className="h-5 w-5" /></span>
+    <Card className={cn("overflow-hidden", entry.id === V2_INITIAL.id && "border-accent/30")}>
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={expanded}
+        aria-controls={`cl-body-${entry.id}`}
+        className="flex w-full items-start gap-3 p-4 text-left transition hover:bg-surface-2/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/60 sm:p-5"
+      >
+        <span className={cn(
+          "shrink-0 rounded-lg border px-2 py-1 font-mono text-xs font-bold",
+          entry.id === V2_INITIAL.id ? "border-accent/30 bg-accent/10 text-accent" : "border-border bg-surface-2 text-fg",
+        )}>
+          v{entry.version}
+        </span>
         <span className="min-w-0 flex-1">
           <span className="flex flex-wrap items-center gap-2">
-            <span className="font-mono text-sm font-bold text-fg">v{entry.version}</span>
-            <span className="text-sm font-semibold text-fg">{entry.title}</span>
+            <span className="text-[15px] font-semibold text-fg">{entry.title}</span>
+            {entry.id === V2_INITIAL.id && <Badge tone="accent" size="sm" dot="bg-accent">Current</Badge>}
+            {builtIn && <Badge tone="neutral" size="sm">Built-in</Badge>}
             {entry.status === "draft" && <Badge tone="warning" size="sm">Draft</Badge>}
             {entry.status === "archived" && <Badge tone="neutral" size="sm">Archived</Badge>}
           </span>
           <span className="mt-0.5 block text-xs text-subtle">
-            {entry.releasedAt ? formatDate(entry.releasedAt, "medium") : "Unreleased"}
-            {entry.sections.length > 0 && <> · {entry.sections.reduce((n, s) => n + s.items.length, 0)} change{entry.sections.reduce((n, s) => n + s.items.length, 0) === 1 ? "" : "s"}</>}
+            {entry.releasedAt ? `Released ${formatChangelogDate(entry.releasedAt)}` : entry.id === V2_INITIAL.id ? "Current release" : "Unreleased"}
+            {changes > 0 && <> · {changes} change{changes === 1 ? "" : "s"}</>}
           </span>
-          {entry.summary && !expanded && <span className="mt-1 block truncate text-sm text-muted">{entry.summary}</span>}
+          {entry.summary && !expanded && <span className="mt-1.5 block truncate text-[13px] text-muted">{entry.summary}</span>}
         </span>
-        <ChevronDown className={`mt-1 h-4 w-4 shrink-0 text-subtle transition-transform duration-200 ${expanded ? "rotate-180" : ""}`} />
+        <ChevronDown className={cn("mt-1 h-4 w-4 shrink-0 text-subtle transition-transform duration-200 motion-reduce:transition-none", expanded && "rotate-180")} aria-hidden />
       </button>
-      {expanded && (
-        <div className="border-t border-border px-4 pb-4 pt-3">
-          {entry.summary && <p className="mb-3 text-sm leading-6 text-muted">{entry.summary}</p>}
-          <div className="grid gap-3 sm:grid-cols-2">
-            {entry.sections.map((section, i) => (
-              <div key={i} className="rounded-xl border border-border bg-surface-2/50 p-3">
-                <Badge tone={CATEGORY_META[section.category]?.tone ?? "neutral"} size="sm">{CATEGORY_META[section.category]?.label ?? section.category}</Badge>
-                <ul className="mt-2 list-disc space-y-1 pl-4 text-sm leading-6 text-muted">
-                  {section.items.map((item, j) => <li key={j}>{item}</li>)}
-                </ul>
-              </div>
-            ))}
-          </div>
-          {manage && (
-            <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border pt-3">
-              <Button size="xs" variant="ghost" leftIcon={<Pencil className="h-3.5 w-3.5" />} onClick={onEdit}>Edit</Button>
-              {entry.status !== "published" && <Button size="xs" variant="primary" onClick={() => void publish("published")}>Publish</Button>}
-              {entry.status === "published" && <Button size="xs" variant="secondary" onClick={() => void publish("archived")}>Archive</Button>}
-              {entry.status === "archived" && <Button size="xs" variant="secondary" leftIcon={<Archive className="h-3.5 w-3.5" />} onClick={() => void publish("draft")}>Back to draft</Button>}
-              <Button size="xs" variant="danger" leftIcon={<Trash2 className="h-3.5 w-3.5" />} onClick={onDelete}>Remove</Button>
+
+      {/* Smooth expand: animates the row track, not the content height. */}
+      <div id={`cl-body-${entry.id}`} className={cn("grid transition-[grid-template-rows] duration-300 ease-out motion-reduce:transition-none", expanded ? "grid-rows-[1fr]" : "grid-rows-[0fr]")}>
+        <div className="overflow-hidden">
+          <div className="border-t border-border px-4 pb-4 pt-4 sm:px-5 sm:pb-5">
+            {entry.summary && <p className="mb-4 max-w-3xl text-sm leading-6 text-muted">{entry.summary}</p>}
+            <div className="grid gap-3 sm:grid-cols-2">
+              {entry.sections.map((section, i) => {
+                const meta = CATEGORY_META[section.category] ?? CATEGORY_META.changed;
+                const Icon = meta.icon;
+                return (
+                  <section key={i} className="rounded-xl border border-border bg-surface-2/50 p-3" aria-label={meta.label}>
+                    <div className="flex items-center gap-2">
+                      <Badge tone={meta.tone} size="sm">
+                        <Icon className="h-3 w-3" aria-hidden />
+                        {meta.label}
+                      </Badge>
+                      <span className="text-[11px] text-subtle">{section.items.length} item{section.items.length === 1 ? "" : "s"}</span>
+                    </div>
+                    <ul className="mt-2.5 list-disc space-y-1.5 pl-4 text-sm leading-6 text-muted marker:text-subtle">
+                      {section.items.map((item, j) => <li key={j}>{item}</li>)}
+                    </ul>
+                  </section>
+                );
+              })}
             </div>
-          )}
+            {manage && (
+              <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-border pt-3">
+                <Button size="xs" variant="ghost" leftIcon={<Pencil className="h-3.5 w-3.5" />} onClick={onEdit}>Edit</Button>
+                {entry.status !== "published" && <Button size="xs" variant="primary" onClick={() => void publish("published")}>Publish</Button>}
+                {entry.status === "published" && <Button size="xs" variant="secondary" onClick={() => void publish("archived")}>Archive</Button>}
+                {entry.status === "archived" && <Button size="xs" variant="secondary" leftIcon={<Archive className="h-3.5 w-3.5" />} onClick={() => void publish("draft")}>Back to draft</Button>}
+                <Button size="xs" variant="danger" leftIcon={<Trash2 className="h-3.5 w-3.5" />} onClick={onDelete}>Remove</Button>
+              </div>
+            )}
+          </div>
         </div>
-      )}
+      </div>
     </Card>
   );
+}
+
+function formatChangelogDate(value: string): string {
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "—";
+  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }
 
 function EntryEditor({ entry, onClose, onSaved }: { entry: ChangelogEntry | null; onClose(): void; onSaved(): void }) {
@@ -276,7 +366,6 @@ function EntryEditor({ entry, onClose, onSaved }: { entry: ChangelogEntry | null
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const toast = useToast();
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();

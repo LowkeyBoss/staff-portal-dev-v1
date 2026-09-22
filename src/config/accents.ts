@@ -1,3 +1,5 @@
+import { hueOf } from "@/lib/color";
+
 export type AccentGroup = "signature" | "solid" | "pastel" | "pride";
 
 export interface AccentDef {
@@ -73,9 +75,27 @@ export const ACCENT_GROUPS: Array<{ id: AccentGroup; label: string; description:
 ];
 
 export function customAccent(hex: string): AccentDef {
+  // Custom accents get a derived companion hue (in theme-provider), so they
+  // behave like the signature identity: a real two-stop gradient.
   return { id: "custom", label: "Custom", group: "signature", from: hex, to: hex };
 }
 
 export function findAccent(id: string): AccentDef | undefined {
   return ACCENTS.find((a) => a.id === id);
+}
+
+/**
+ * True when an accent is a genuine two-hue gradient (not a subtle light/dark
+ * shade of one colour). The test is a hue wheel: gradient identities (Pride
+ * signature, flag accents, custom accents) span ≥14° of hue, while "solid"
+ * and pastel accents stay within a single-hue neighbourhood. The UI uses this
+ * to (a) mark real gradients in the picker and (b) enable the slow colour
+ * shift on gradient accents — solids are never faked into gradients.
+ */
+export function isGradientAccent(def: AccentDef): boolean {
+  const a = hueOf(def.from);
+  const b = hueOf(def.to);
+  const dist = Math.abs(a - b) % 360;
+  const delta = Math.min(dist, 360 - dist);
+  return delta >= 14;
 }

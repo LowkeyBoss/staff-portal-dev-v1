@@ -122,6 +122,7 @@ export type Permission =
   | "manage:standing"
   | "manage:mentorship"
   | "manage:changelog"
+  | "manage:animated_backgrounds"
   | "view:ip_details"
   | "manage:sessions"
   | "manage:account_status"
@@ -187,7 +188,7 @@ const ADMIN: Permission[] = [
   "view:tools", "team:edit_profile", "team:assign_training", "team:issue_warning", "team:change_rank",
   "team:schedule_evaluation", "team:publish_evaluation",
 ];
-const OWNER: Permission[] = [...ADMIN, "view:ip_details", "manage:staff_records", "manage:changelog", "manage:admins", "manage:permissions", "manage:portal", "manage:teams", "manage:applications"];
+const OWNER: Permission[] = [...ADMIN, "view:ip_details", "manage:staff_records", "manage:changelog", "manage:animated_backgrounds", "manage:admins", "manage:permissions", "manage:portal", "manage:teams", "manage:applications"];
 
 export const ROLE_PERMISSIONS: Record<Role, ReadonlySet<Permission>> = {
   junior_mod: new Set(BASE),

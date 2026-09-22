@@ -1,6 +1,6 @@
 import { APP_CONFIG } from "@/config/app.config";
 import type {
-  ActivityItem, Announcement, AuditAction, AuditEntry, AuditSeverity, CalendarEvent, Commendation, Evaluation,
+  ActivityItem, Announcement, AuditAction, AuditEntry, AuditSeverity, CalendarEvent, ChangelogEntry, Commendation, Evaluation,
   EvaluationSchedule, HistoryEvent, Mentorship, Notification, PermissionOverride, ProfileLink, SessionInfo, StaffApplicationSettings,
   StaffMember, StaffRequest, StaffWarning, Suggestion, Team, TrainingProgressRecord,
 } from "@/lib/types";
@@ -40,6 +40,7 @@ export interface MockState {
   schedules: EvaluationSchedule[];
   profileLinks: Record<string, ProfileLink[]>;
   applications: StaffApplicationSettings;
+  changelog: ChangelogEntry[];
 }
 
 export const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
@@ -142,6 +143,9 @@ function seed(): MockState {
     schedules: seedSchedules(staff),
     profileLinks: {},
     applications: { open: true, closedMessage: "Staff applications are currently closed. Watch #announcements for the next recruitment round.", opensAt: null, updatedBy: "PH-0001", updatedAt: nowIso() },
+    // No historical entries are seeded: the record starts when someone writes
+    // one, exactly like production. The built-in V2 launch note lives in the UI.
+    changelog: [],
   };
 }
 
@@ -225,6 +229,8 @@ export function getState(): MockState {
       if (raw) {
         const parsed = JSON.parse(raw) as MockState;
         if (parsed.version === APP_CONFIG.mock.seedVersion && parsed.seededOn === todayKey() && parsed.audit && parsed.teams) {
+          // Forward-compatible: fields added after this user's state was written.
+          parsed.changelog ??= [];
           state = parsed;
           return state;
         }
