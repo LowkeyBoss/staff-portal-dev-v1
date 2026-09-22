@@ -30,6 +30,7 @@ import { TBody, Td, Th, THead, TableShell, Tr } from "@/components/ui/table";
 import { AccountStatusBadge, RoleBadge, StandingBadge, StatusBadge } from "@/components/domain/badges";
 import { ScheduleEvaluationModal } from "@/components/domain/evaluation-forms";
 import { RequirePermission } from "@/components/domain/require-permission";
+import { CoverImage } from "@/components/ui/media";
 
 type Action =
   | { kind: "role" | "standing" | "leave" | "return" | "remove" | "training" | "evaluation" | "impersonate" | "disable" | "terminate" | "enable" | "rotate"; staff: StaffMember };
@@ -471,7 +472,7 @@ function AddStaffModal({ open, onClose, onAdded, allStaff }: { open: boolean; on
           <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-subtle">Preview</p>
           <div className="overflow-hidden rounded-2xl border border-border bg-surface shadow-card">
             <div className="rank-gradient relative h-20" style={{ "--rank": ROLE_META[form.role].hex, "--rank-2": ROLE_META[form.role].hex2 } as React.CSSProperties}>
-              {form.banner && <img src={form.banner} alt="" className="absolute inset-0 h-full w-full object-cover opacity-70" />}
+              {form.banner && <CoverImage src={form.banner} className="absolute inset-0 opacity-70" />}
             </div>
             <div className="p-4">
               <span className="-mt-10 inline-flex"><Avatar name={form.displayName || "New Staff"} src={form.avatar || null} size="lg" rank={form.role} ring /></span>

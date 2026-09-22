@@ -29,6 +29,7 @@ import { Badge } from "@/components/ui/badge";
 import { RoleBadge, StandingBadge, StatusBadge, ToneChip } from "./badges";
 import { EvaluationCard, EvaluationDetailModal } from "./evaluation-card";
 import { IconText } from "@/components/ui/icon";
+import { CoverImage } from "@/components/ui/media";
 
 type Tab = "overview" | "evaluations" | "training" | "records" | "history";
 
@@ -272,10 +273,7 @@ export function StaffProfileView({ staffId, backHref }: { staffId: string; backH
       {/* Header */}
       <Card padding="none" className="overflow-hidden">
         <div className="rank-gradient relative h-28 overflow-hidden sm:h-36" style={rankVars(staff.role)}>
-          {staff.banner && (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={staff.banner} alt="" className="absolute inset-0 h-full w-full object-cover opacity-60 mix-blend-luminosity" />
-          )}
+          {staff.banner && <CoverImage src={staff.banner} className="absolute inset-0 opacity-60 mix-blend-luminosity" />}
           <div className="absolute inset-0 bg-gradient-to-t from-surface via-surface/25 to-transparent" aria-hidden />
         </div>
         <div className="px-5 pb-5 sm:px-8 sm:pb-7">

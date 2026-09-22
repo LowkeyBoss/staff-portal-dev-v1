@@ -27,6 +27,7 @@ import { MetaIcon } from "@/components/ui/icon";
 import { RoleBadge, StandingBadge, StatusBadge, ToneChip } from "@/components/domain/badges";
 import { StaffCard } from "@/components/domain/staff-card";
 import { RequirePermission } from "@/components/domain/require-permission";
+import { BannerImage, CoverImage } from "@/components/ui/media";
 
 type Tab = "overview" | "training" | "roster" | "directory";
 
@@ -119,13 +120,16 @@ function TeamBanner({ team, isMine, memberCount }: { team: Team; isMine: boolean
   const focus = TEAM_FOCUS_META[team.focus] ?? TEAM_FOCUS_META.training;
   return (
     <Card padding="none" className="overflow-hidden">
-      <div className="relative aspect-[1100/280] w-full overflow-hidden" style={{ background: `linear-gradient(135deg, ${team.color}, color-mix(in oklab, ${team.color} 35%, #0b0a12))` }}>
-        {team.banner && (
-          // Full-width cover with configurable vertical framing so nothing important is cut off.
-          <img src={team.banner} alt={`${team.name} banner`} className="absolute inset-0 h-full w-full object-cover" style={{ objectPosition: `50% ${team.bannerPosition ?? 50}%` }} />
-        )}
+      {/* Full-width cover at the canonical banner ratio, with configurable
+          vertical framing so nothing important is cut off. */}
+      <BannerImage
+        src={team.banner}
+        alt={team.banner ? `${team.name} banner` : ""}
+        position={team.bannerPosition ?? 50}
+        style={{ background: `linear-gradient(135deg, ${team.color}, color-mix(in oklab, ${team.color} 35%, #0b0a12))` }}
+      >
         <div className="absolute inset-0 bg-gradient-to-t from-surface via-surface/35 to-transparent" aria-hidden />
-      </div>
+      </BannerImage>
       <div className="px-5 pb-5 sm:px-7 sm:pb-6">
         {/* `relative` lifts this overlap row above the banner: the banner image
            is absolutely positioned, so without positioning here it would paint
@@ -133,7 +137,7 @@ function TeamBanner({ team, isMine, memberCount }: { team: Team; isMine: boolean
         <div className="relative z-10 -mt-10 flex flex-wrap items-end justify-between gap-4 sm:-mt-12">
           <div className="flex items-end gap-4">
             <span className="relative z-10 grid h-20 w-20 shrink-0 place-items-center overflow-hidden rounded-3xl text-2xl font-bold text-white ring-[3px] ring-bg" style={{ background: team.color }}>
-              {team.avatar ? <img src={team.avatar} alt="" className="h-full w-full object-cover" /> : team.name.slice(0, 1)}
+              {team.avatar ? <CoverImage src={team.avatar} /> : team.name.slice(0, 1)}
             </span>
             <div className="pb-1">
               <h2 className="font-display text-2xl font-semibold tracking-tight text-fg sm:text-3xl">{team.name}</h2>
@@ -438,12 +442,12 @@ function TeamDirectory({ teams, myTeamId, onOpen }: { teams: Team[]; myTeamId: s
         return (
           <button key={t.id} type="button" onClick={() => onOpen(t.id)} className="card-hover overflow-hidden rounded-2xl border border-border bg-surface text-left shadow-card">
             <div className="relative h-24 overflow-hidden" style={{ background: `linear-gradient(135deg, ${t.color}, color-mix(in oklab, ${t.color} 35%, #0b0a12))` }}>
-              {t.banner && <img src={t.banner} alt="" className="absolute inset-0 h-full w-full object-cover" style={{ objectPosition: `50% ${t.bannerPosition ?? 50}%` }} />}
+              {t.banner && <CoverImage src={t.banner} position={`50% ${t.bannerPosition ?? 50}%`} className="absolute inset-0" />}
               <div className="absolute inset-0 bg-gradient-to-t from-surface/90 to-transparent" />
             </div>
             <div className="relative z-10 -mt-6 px-5 pb-5">
               <span className="relative z-10 grid h-12 w-12 place-items-center overflow-hidden rounded-2xl text-lg font-bold text-white ring-[3px] ring-surface" style={{ background: t.color }}>
-                {t.avatar ? <img src={t.avatar} alt="" className="h-full w-full object-cover" /> : t.name.slice(0, 1)}
+                {t.avatar ? <CoverImage src={t.avatar} /> : t.name.slice(0, 1)}
               </span>
               <p className="mt-2.5 flex flex-wrap items-center gap-2 font-display text-base font-semibold text-fg">
                 {t.name}

@@ -7,6 +7,7 @@ import { uploadService } from "@/services";
 import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/form";
+import { MediaThumb } from "@/components/ui/media";
 
 /**
  * Image picker used everywhere images are set (avatars, banners, backgrounds, team art).
@@ -50,9 +51,7 @@ export function ImageField({ label, value, onChange, folder = "staff", hint, rou
   return (
     <Field label={label} hint={hint} className={className}>
       <div className="flex items-start gap-3">
-        <span className={cn("grid h-16 w-16 shrink-0 place-items-center overflow-hidden border border-border bg-surface-2 text-subtle", rounded)}>
-          {value ? <img src={value} alt="" className="h-full w-full object-cover" /> : <ImageIcon className="h-5 w-5" />}
-        </span>
+        <MediaThumb src={value} rounded={rounded} className="h-16 w-16" />
         <div className="min-w-0 flex-1 space-y-2">
           <div className="inline-flex rounded-xl border border-border bg-surface-2 p-0.5" role="tablist" aria-label={`${label} source`}>
             {(["upload", "url"] as const).map((m) => (

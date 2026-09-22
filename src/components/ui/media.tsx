@@ -6,7 +6,7 @@
    primitive below renders a native element with an explicit, intentional
    rendering strategy. */
 /* eslint-disable @next/next/no-img-element */
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { Image as ImageIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -53,9 +53,10 @@ export interface MediaProps {
  * directly only when a container already establishes its own sizing.
  */
 export function Media({ src, alt = "", className, style, fit = "cover", position, loading = "lazy", onError }: MediaProps & { fit?: MediaFit }) {
-  const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(false), [src]);
-  if (!src || failed) return null;
+  // Track the src that failed rather than a boolean, so a new src recovers
+  // automatically without an effect resetting state after render.
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  if (!src || failedSrc === src) return null;
   return (
     <img
       src={src}
@@ -66,7 +67,7 @@ export function Media({ src, alt = "", className, style, fit = "cover", position
       className={cn("block h-full w-full", FIT_CLASS[fit], className)}
       style={{ objectPosition: position, ...style }}
       onError={() => {
-        setFailed(true);
+        setFailedSrc(src);
         onError?.();
       }}
     />
@@ -88,9 +89,8 @@ export function CoverImage({ position = "50% 50%", ...props }: MediaProps) {
  * cropped. `maxHeight` keeps tall sources from dominating a page.
  */
 export function ContentImage({ src, alt = "", className, maxHeight = "28rem", rounded = "rounded-xl" }: { src: string | null | undefined; alt?: string; className?: string; maxHeight?: string; rounded?: string }) {
-  const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(false), [src]);
-  if (!src || failed) return null;
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  if (!src || failedSrc === src) return null;
   return (
     <img
       src={src}
@@ -100,7 +100,7 @@ export function ContentImage({ src, alt = "", className, maxHeight = "28rem", ro
       decoding="async"
       className={cn("block h-auto w-auto max-w-full border border-border object-contain", rounded, className)}
       style={{ maxHeight }}
-      onError={() => setFailed(true)}
+      onError={() => setFailedSrc(src)}
     />
   );
 }
@@ -138,9 +138,8 @@ export function BannerImage({
   ratio?: string | null;
   style?: CSSProperties;
 }) {
-  const [failed, setFailed] = useState(false);
-  useEffect(() => setFailed(false), [src]);
-  const usable = !!src && !failed;
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const usable = !!src && failedSrc !== src;
   return (
     <div className={cn("relative w-full overflow-hidden", className)} style={{ aspectRatio: ratio ?? undefined, ...style }}>
       {usable ? (
@@ -152,7 +151,7 @@ export function BannerImage({
           decoding="async"
           className={cn("absolute inset-0 h-full w-full object-cover", imageClassName)}
           style={{ objectPosition: `50% ${Math.min(100, Math.max(0, position))}%` }}
-          onError={() => setFailed(true)}
+          onError={() => setFailedSrc(src!)}
         />
       ) : (
         (fallback ?? <div className="absolute inset-0 bg-surface-2" />)
@@ -184,7 +183,6 @@ export function BackgroundMedia({ src, video, className, style, autoPlay = true,
     );
   }
   return (
-    // eslint-disable-next-line @next/next/no-img-element
     <img
       className={cn("absolute inset-0 h-full w-full object-cover object-center", className)}
       src={src}

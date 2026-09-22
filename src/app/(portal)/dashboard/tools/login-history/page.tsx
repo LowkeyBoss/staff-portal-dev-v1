@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ArrowDownUp, ChevronLeft, ChevronRight, Clock, Fingerprint, History, KeyRound, LogIn, LogOut, RefreshCw, ShieldAlert, ShieldCheck, Users } from "lucide-react";
-import type { LoginHistoryAccount, LoginHistoryPage, LoginHistoryRecord } from "@/services";
+import type { LoginHistoryAccount, LoginHistoryRecord } from "@/services";
 import { compareStaff } from "@/lib/permissions";
 import { cn, formatDate, formatRelative } from "@/lib/utils";
 import { loginHistoryService } from "@/services";
@@ -154,11 +154,8 @@ function AccountHistoryModal({ account, onClose }: { account: LoginHistoryAccoun
   const [order, setOrder] = useState<"asc" | "desc">("desc");
   const [search, setSearch] = useState("");
   const [debounced, setDebounced] = useState("");
-  const [data, setData] = useState<LoginHistoryPage | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const sequence = useRef(0);
 
+  // Debounce typing so a long history isn't re-queried on every keystroke.
   useEffect(() => {
     const t = setTimeout(() => {
       setDebounced(search);
@@ -167,25 +164,11 @@ function AccountHistoryModal({ account, onClose }: { account: LoginHistoryAccoun
     return () => clearTimeout(t);
   }, [search]);
 
-  const load = useCallback(async () => {
-    const id = ++sequence.current;
-    setLoading(true);
-    try {
-      const result = await loginHistoryService.history({ staffId: account.id, limit: PAGE_SIZE, offset: page * PAGE_SIZE, outcome, q: debounced || undefined, order });
-      if (id !== sequence.current) return;
-      setData(result);
-      setError(null);
-    } catch (e) {
-      if (id !== sequence.current) return;
-      setError(e instanceof Error ? e.message : "Unable to load login history.");
-    } finally {
-      if (id === sequence.current) setLoading(false);
-    }
-  }, [account.id, page, outcome, debounced, order]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
+  const { data, loading, error, reload } = useAsync(
+    () => loginHistoryService.history({ staffId: account.id, limit: PAGE_SIZE, offset: page * PAGE_SIZE, outcome, q: debounced || undefined, order }),
+    [account.id, page, outcome, debounced, order],
+    { key: `login-history:${account.id}:${page}:${outcome}:${order}:${debounced}` },
+  );
 
   const total = data?.total ?? 0;
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
@@ -227,7 +210,7 @@ function AccountHistoryModal({ account, onClose }: { account: LoginHistoryAccoun
 
         <div className="min-h-[18rem]">
           {error ? (
-            <ErrorState compact title="Couldn't load records" description={error} onRetry={() => void load()} />
+            <ErrorState compact title="Couldn't load records" description={error} onRetry={reload} />
           ) : loading && !data ? (
             <div className="space-y-3 py-6">
               <Spinner label="Loading login history" />

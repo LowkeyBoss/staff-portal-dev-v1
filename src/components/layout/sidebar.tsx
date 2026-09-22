@@ -20,6 +20,20 @@ export function isActivePath(pathname: string, href: string) {
 
 export type SidebarOrientation = "left" | "right";
 
+/**
+ * One layout container for every icon slot in the sidebar.
+ *
+ * Collapsed, the rail is a fixed 40px square centred in the 76px column, so the
+ * nav icons, the category separators, the collapse/expand control, the footer
+ * controls and the profile avatar all resolve to the same horizontal centre
+ * line without any per-icon nudges. Expanded, the same square becomes the
+ * leading slot of a row, which keeps every icon on a single left edge that also
+ * lines up with the brand mark in the header.
+ */
+const RAIL = "grid h-10 w-10 shrink-0 place-items-center";
+/** Horizontal padding that keeps the rail centred at both widths. */
+const RAIL_PAD = (compact: boolean) => (compact ? "px-[18px]" : "px-3");
+
 export function Sidebar({ collapsed, onToggleCollapsed, mobileOpen, onCloseMobile, onLogout, orientation = "left" }: { collapsed: boolean; onToggleCollapsed(): void; mobileOpen: boolean; onCloseMobile(): void; onLogout(): void; orientation?: SidebarOrientation }) {
   const pathname = usePathname();
   const { user, can } = useAuth();
@@ -29,11 +43,13 @@ export function Sidebar({ collapsed, onToggleCollapsed, mobileOpen, onCloseMobil
   const groups = NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => can(i.permission)) })).filter((g) => g.items.length > 0);
 
   const nav = (compact: boolean) => (
-    <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-4" aria-label="Primary">
+    <nav className={cn("flex-1 space-y-5 overflow-y-auto py-4", RAIL_PAD(compact))} aria-label="Primary">
       {groups.map((group, gi) => (
         <div key={group.label ?? `g${gi}`}>
           {group.label && !compact && <p className="mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-[0.14em] text-subtle">{group.label}</p>}
-          {group.label && compact && <div className="mx-auto mb-2 h-px w-6 bg-border-strong" />}
+          {/* Collapsed: the separator spans the rail so it is centred on the
+              same axis as the icons it divides. */}
+          {group.label && compact && <div className="mb-2 h-px w-10 bg-border-strong" aria-hidden />}
           <ul className="space-y-0.5">
             {group.items.map((item) => {
               const active = isActivePath(pathname, item.href);
@@ -46,13 +62,15 @@ export function Sidebar({ collapsed, onToggleCollapsed, mobileOpen, onCloseMobil
                     aria-current={active ? "page" : undefined}
                     title={compact ? t(item.i18n ?? item.label) : undefined}
                     className={cn(
-                      "group relative flex items-center gap-3 rounded-xl text-sm font-medium transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60",
-                      compact ? "h-10 justify-center" : "h-10 px-3",
+                      "group relative flex h-10 items-center rounded-xl text-sm font-medium transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60",
+                      compact ? "w-10" : "gap-1 pr-3",
                       active ? "bg-accent/12 text-fg" : "text-muted hover:bg-surface-2 hover:text-fg",
                     )}
                   >
                     {active && <span className="absolute left-0 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-r-full bg-brand" aria-hidden />}
-                    <Icon className={cn("h-[18px] w-[18px] shrink-0 transition-colors", active ? "text-accent" : "text-subtle group-hover:text-fg")} />
+                    <span className={RAIL} aria-hidden>
+                      <Icon className={cn("h-[18px] w-[18px] transition-colors", active ? "text-accent" : "text-subtle group-hover:text-fg")} />
+                    </span>
                     {!compact && <span className="truncate">{t(item.i18n ?? item.label)}</span>}
                   </ShellLink>
                 </li>
@@ -65,32 +83,32 @@ export function Sidebar({ collapsed, onToggleCollapsed, mobileOpen, onCloseMobil
   );
 
   const footer = (compact: boolean) => (
-    <div className="border-t border-border p-3">
-      <div className={cn("flex items-center gap-3 rounded-xl p-2", compact && "justify-center")}>
-        <ShellLink href="/dashboard/profile" onClick={onCloseMobile} className="shrink-0 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60" aria-label="My profile">
+    <div className={cn("border-t border-border py-3", RAIL_PAD(compact))}>
+      <div className={cn("flex items-center rounded-xl", compact ? "w-10" : "gap-1")}>
+        <ShellLink href="/dashboard/profile" onClick={onCloseMobile} className={cn(RAIL, "rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60")} aria-label="My profile">
           <Avatar name={user.displayName} src={user.avatar} size="sm" status={user.status} rank={user.role} />
         </ShellLink>
         {!compact && (
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-1 pl-1">
             <p className="truncate text-sm font-semibold text-fg">{user.displayName}</p>
             <p className="flex items-center gap-1.5 truncate text-xs text-muted"><RoleIcon role={user.role} className="h-3.5 w-3.5 shrink-0" style={{ color: ROLE_META[user.role].hex }} /><span className="truncate">{ROLE_META[user.role].label}</span></p>
           </div>
         )}
         {!compact && (
           <div className="flex shrink-0 items-center">
-            <ShellLink href="/dashboard/settings" onClick={onCloseMobile} className="rounded-lg p-2 text-subtle transition hover:bg-surface-2 hover:text-fg" aria-label="Settings" title="Settings">
+            <ShellLink href="/dashboard/settings" onClick={onCloseMobile} className={cn(RAIL, "rounded-lg text-subtle transition hover:bg-surface-2 hover:text-fg")} aria-label="Settings" title="Settings">
               <Settings className="h-4 w-4" />
             </ShellLink>
-            <button type="button" onClick={onLogout} className="rounded-lg p-2 text-subtle transition hover:bg-danger/10 hover:text-danger" aria-label="Log out" title="Log out">
+            <button type="button" onClick={onLogout} className={cn(RAIL, "rounded-lg text-subtle transition hover:bg-danger/10 hover:text-danger")} aria-label="Log out" title="Log out">
               <LogOut className="h-4 w-4" />
             </button>
           </div>
         )}
       </div>
       {compact && (
-        <div className="mt-1 flex flex-col items-center gap-1">
-          <ShellLink href="/dashboard/settings" className="rounded-lg p-2 text-subtle transition hover:bg-surface-2 hover:text-fg" aria-label="Settings" title="Settings"><Settings className="h-4 w-4" /></ShellLink>
-          <button type="button" onClick={onLogout} className="rounded-lg p-2 text-subtle transition hover:bg-danger/10 hover:text-danger" aria-label="Log out" title="Log out"><LogOut className="h-4 w-4" /></button>
+        <div className="mt-1 flex flex-col gap-1">
+          <ShellLink href="/dashboard/settings" className={cn(RAIL, "rounded-lg text-subtle transition hover:bg-surface-2 hover:text-fg")} aria-label="Settings" title="Settings"><Settings className="h-4 w-4" /></ShellLink>
+          <button type="button" onClick={onLogout} className={cn(RAIL, "rounded-lg text-subtle transition hover:bg-danger/10 hover:text-danger")} aria-label="Log out" title="Log out"><LogOut className="h-4 w-4" /></button>
         </div>
       )}
     </div>
@@ -100,20 +118,24 @@ export function Sidebar({ collapsed, onToggleCollapsed, mobileOpen, onCloseMobil
     <>
       {/* Desktop / tablet sidebar */}
       <aside className={cn("fixed inset-y-0 z-40 hidden flex-col bg-surface/70 backdrop-blur-xl transition-[width] duration-300 lg:flex", orientation === "right" ? "right-0 border-l border-border" : "left-0 border-r border-border", collapsed ? "w-[76px]" : "w-[272px]")}>
-        <div className={cn("flex h-16 items-center border-b border-border", collapsed ? "justify-center px-2" : "justify-between px-4")}>
-          <ShellLink href="/dashboard" className="rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60" aria-label="Pride Haven Staff Portal home">
-            {collapsed ? <Logo size={34} /> : <Wordmark />}
+        {/* Header shares the nav's rail padding, so the brand mark sits on the
+            same left edge (expanded) / centre line (collapsed) as every icon. */}
+        <div className={cn("flex h-16 items-center border-b border-border", collapsed ? "justify-center" : "justify-between", RAIL_PAD(collapsed))}>
+          <ShellLink href="/dashboard" className={cn("rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60", collapsed && RAIL)} aria-label="Pride Haven Staff Portal home">
+            {collapsed ? <Logo size={32} /> : <Wordmark />}
           </ShellLink>
           {!collapsed && (
-            <button type="button" onClick={onToggleCollapsed} className="rounded-lg p-2 text-subtle transition hover:bg-surface-2 hover:text-fg" aria-label="Collapse sidebar">
+            <button type="button" onClick={onToggleCollapsed} className={cn(RAIL, "-mr-1 rounded-lg text-subtle transition hover:bg-surface-2 hover:text-fg")} aria-label="Collapse sidebar">
               <PanelLeftClose className="h-4.5 w-4.5" />
             </button>
           )}
         </div>
         {collapsed && (
-          <button type="button" onClick={onToggleCollapsed} className="mx-auto mt-2 rounded-lg p-2 text-subtle transition hover:bg-surface-2 hover:text-fg" aria-label="Expand sidebar">
-            <PanelLeftOpen className="h-4.5 w-4.5" />
-          </button>
+          <div className={cn("mt-2", RAIL_PAD(true))}>
+            <button type="button" onClick={onToggleCollapsed} className={cn(RAIL, "rounded-lg text-subtle transition hover:bg-surface-2 hover:text-fg")} aria-label="Expand sidebar">
+              <PanelLeftOpen className="h-4.5 w-4.5" />
+            </button>
+          </div>
         )}
         {nav(collapsed)}
         {footer(collapsed)}
@@ -124,11 +146,11 @@ export function Sidebar({ collapsed, onToggleCollapsed, mobileOpen, onCloseMobil
         <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="Navigation menu">
           <div className="absolute inset-0 animate-fade-in bg-black/55 backdrop-blur-sm" onClick={onCloseMobile} aria-hidden />
           <aside className="absolute inset-y-0 left-0 flex w-[min(86vw,320px)] animate-slide-in-left flex-col border-r border-border bg-surface shadow-pop">
-            <div className="flex h-16 items-center justify-between border-b border-border px-4">
+            <div className={cn("flex h-16 items-center justify-between border-b border-border", RAIL_PAD(false))}>
               <ShellLink href="/dashboard" className="rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60" onClick={onCloseMobile} aria-label="Pride Haven Staff Portal home">
                 <Wordmark />
               </ShellLink>
-              <button type="button" onClick={onCloseMobile} className="rounded-lg p-2 text-subtle transition hover:bg-surface-2 hover:text-fg" aria-label="Close menu">
+              <button type="button" onClick={onCloseMobile} className={cn(RAIL, "-mr-1 rounded-lg text-subtle transition hover:bg-surface-2 hover:text-fg")} aria-label="Close menu">
                 <X className="h-5 w-5" />
               </button>
             </div>
