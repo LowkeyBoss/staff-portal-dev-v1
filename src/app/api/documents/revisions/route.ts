@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { AccessError, authorize, jsonObject, protectedEndpoint } from "@/server/authorization";
+import { AccessError, authorize, DOCUMENT_MAX_BODY_BYTES, jsonObject, protectedEndpoint } from "@/server/authorization";
 import { diffLines, diffStats } from "@/lib/documents";
 import { getDocumentById, listRevisions, loadEditable, restoreRevision, canViewManaged } from "@/server/documents-service";
 
@@ -45,7 +45,7 @@ export const GET = protectedEndpoint(async (request) => {
  */
 export const POST = protectedEndpoint(async (request) => {
   const auth = await authorize(request, undefined, { mutation: true });
-  const body = await jsonObject(request);
+  const body = await jsonObject(request, DOCUMENT_MAX_BODY_BYTES);
   const documentId = typeof body.documentId === "string" ? body.documentId : "";
   const revisionId = typeof body.revisionId === "string" ? body.revisionId : "";
   if (!documentId || !revisionId) throw new AccessError(400, "invalid_input", "Provide a document and a version.");

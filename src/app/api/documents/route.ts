@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { AccessError, authorize, jsonObject, protectedEndpoint } from "@/server/authorization";
+import { AccessError, authorize, DOCUMENT_MAX_BODY_BYTES, jsonObject, protectedEndpoint } from "@/server/authorization";
 import { requireAnyPermission, requirePermission } from "@/server/staff-service";
 import { isDocumentType, type DocumentType } from "@/lib/documents";
 import {
@@ -60,7 +60,7 @@ export const GET = protectedEndpoint(async (request) => {
 /** POST /api/documents — create a draft. */
 export const POST = protectedEndpoint(async (request) => {
   const auth = await authorize(request, undefined, { mutation: true });
-  const body = await jsonObject(request);
+  const body = await jsonObject(request, DOCUMENT_MAX_BODY_BYTES);
   if (!isDocumentType(body.type)) throw new AccessError(400, "invalid_input", "Unknown document type.");
   const type = body.type;
   // Handbook chapters need handbook management; resources need authoring rights.
@@ -86,7 +86,7 @@ export const POST = protectedEndpoint(async (request) => {
  */
 export const PATCH = protectedEndpoint(async (request) => {
   const auth = await authorize(request, undefined, { mutation: true });
-  const body = await jsonObject(request);
+  const body = await jsonObject(request, DOCUMENT_MAX_BODY_BYTES);
   const id = typeof body.id === "string" ? body.id : "";
   if (!id) throw new AccessError(400, "invalid_input", "Provide a document id.");
   const action = typeof body.action === "string" ? body.action : "save";
