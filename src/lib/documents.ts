@@ -53,6 +53,15 @@ export interface DocumentRevision {
   createdAt: string;
 }
 
+/** Slug history so existing deep links keep resolving after a rename. */
+export interface DocumentSlugAlias {
+  id: string;
+  documentId: string;
+  type: DocumentType;
+  slug: string;
+  createdAt: string;
+}
+
 export interface PortalDocument {
   id: string;
   type: DocumentType;
@@ -231,8 +240,10 @@ export interface DiffLine {
  * heuristic. Guarded so a pathological input cannot stall the request.
  */
 export function diffLines(before: string, after: string): DiffLine[] {
-  const a = before.split("\n");
-  const b = after.split("\n");
+  // An empty body contributes zero lines; otherwise a first publish would read
+  // as one removed empty line followed by the real additions.
+  const a = before === "" ? [] : before.split("\n");
+  const b = after === "" ? [] : after.split("\n");
   if (a.length * b.length > 4_000_000) {
     return [
       { kind: "removed", text: `${a.length} lines replaced` },

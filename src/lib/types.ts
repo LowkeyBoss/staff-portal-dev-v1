@@ -309,6 +309,8 @@ export interface CalendarEvent {
   description: string;
   location: string | null;
   relatedStaffId: string | null;
+  /** Soft delete; only present on management (Calendar Manager) reads. */
+  archivedAt?: string | null;
 }
 
 export type RequestType = "leave" | "schedule" | "promotion" | "concern" | "suggestion" | "technical" | "other";
@@ -390,6 +392,10 @@ export type AuditAction =
   | "permission.override_changed"
   | "mentorship.assigned"
   | "resource.bookmarked"
+  | "document.created" | "document.draft_saved" | "document.published" | "document.version_restored" | "document.archived" | "document.unarchived"
+  | "document.hidden" | "document.unhidden" | "document.reordered" | "document.collaborator_added" | "document.collaborator_removed"
+  | "document.relation_added" | "document.relation_removed"
+  | "calendar.event_created" | "calendar.event_updated" | "calendar.event_deleted"
   | "settings.updated";
 
 export type AuditSeverity = "info" | "notice" | "warning" | "critical";
@@ -402,7 +408,7 @@ export interface AuditEntry {
   /** Set when the action happened during an impersonation session. */
   impersonating: string | null;
   action: AuditAction;
-  targetType: "staff" | "evaluation" | "training" | "request" | "suggestion" | "announcement" | "warning" | "permission" | "session" | "portal" | "settings" | null;
+  targetType: "staff" | "evaluation" | "training" | "request" | "suggestion" | "announcement" | "warning" | "permission" | "session" | "portal" | "settings" | "document" | "calendar" | null;
   targetId: string | null;
   targetName: string | null;
   severity: AuditSeverity;

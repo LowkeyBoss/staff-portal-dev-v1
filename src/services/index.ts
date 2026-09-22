@@ -11,7 +11,7 @@
 import { IS_PRODUCTION } from "@/config/app.config";
 import type {
   AnalyticsService, AnnouncementService, ApplicationsService, AuditService, AuthService, CalendarService, DashboardService,
-  ChangelogService, EvaluationService, HandbookService, MentorshipService, ModerationService, NotificationService,
+  ChangelogService, DocumentsAdminService, EvaluationService, HandbookService, MentorshipService, ModerationService, NotificationService,
   LoginHistoryService, PermissionsService, RecordsService, RequestService, ResourceService, SearchService, SessionService, SettingsService,
   StaffService, SuggestionService, TeamService, TrainingService, UploadService,
 } from "./types";
@@ -21,7 +21,9 @@ import { unavailableService } from "./unavailable";
 import { apiAuthService } from "./api/auth";
 import { apiChangelogService, apiEvaluationService, apiMentorshipService, apiRecordsService, apiStaffService, apiTrainingService } from "./api/staff";
 import { apiSettingsService } from "./api/settings";
-import { apiHandbookService, apiResourceService } from "./api/documents";
+import { apiDocumentsAdminService, apiHandbookService, apiResourceService } from "./api/documents";
+import { apiCalendarService } from "./api/calendar";
+import { mockDocumentsAdminService } from "./mock/documents";
 import { apiLoginHistoryService, apiSessionService } from "./api/sessions";
 import { mockAuthService } from "./mock/auth";
 import { mockStaffService } from "./mock/staff";
@@ -42,12 +44,18 @@ export const staffService: StaffService = IS_PRODUCTION ? apiStaffService : mock
 export const evaluationService: EvaluationService = IS_PRODUCTION ? apiEvaluationService : mockEvaluationService;
 export const resourceService: ResourceService = IS_PRODUCTION ? apiResourceService : mockResourceService;
 export const handbookService: HandbookService = IS_PRODUCTION ? apiHandbookService : mockHandbookService;
+/**
+ * Management surface behind the Handbook, Resource and Article manager tools.
+ * Production enforces authorization in `/api/documents*`; the demo re-runs the
+ * same rules against the mock store.
+ */
+export const documentsAdminService: DocumentsAdminService = IS_PRODUCTION ? apiDocumentsAdminService : mockDocumentsAdminService;
 export const moderationService: ModerationService = IS_PRODUCTION ? unavailableService<ModerationService>("moderationService") : mockModerationService;
 export const searchService: SearchService = IS_PRODUCTION ? unavailableService<SearchService>("searchService") : mockSearchService;
 export const trainingService: TrainingService = IS_PRODUCTION ? apiTrainingService : mockTrainingService;
 export const announcementService: AnnouncementService = IS_PRODUCTION ? unavailableService<AnnouncementService>("announcementService") : mockAnnouncementService;
 export const notificationService: NotificationService = IS_PRODUCTION ? unavailableService<NotificationService>("notificationService") : mockNotificationService;
-export const calendarService: CalendarService = IS_PRODUCTION ? unavailableService<CalendarService>("calendarService") : mockCalendarService;
+export const calendarService: CalendarService = IS_PRODUCTION ? apiCalendarService : mockCalendarService;
 export const dashboardService: DashboardService = IS_PRODUCTION ? unavailableService<DashboardService>("dashboardService") : mockDashboardService;
 export const requestService: RequestService = IS_PRODUCTION ? unavailableService<RequestService>("requestService") : mockRequestService;
 export const suggestionService: SuggestionService = IS_PRODUCTION ? unavailableService<SuggestionService>("suggestionService") : mockSuggestionService;

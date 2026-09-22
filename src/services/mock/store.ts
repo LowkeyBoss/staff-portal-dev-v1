@@ -5,11 +5,13 @@ import type {
   StaffMember, StaffRequest, StaffWarning, Suggestion, Team, TrainingProgressRecord,
 } from "@/lib/types";
 import { sleep, uid } from "@/lib/utils";
+import type { DocumentRevision, DocumentSlugAlias, PortalDocument } from "@/lib/documents";
 import { STAFF_SEED } from "@/data/staff";
 import { EVALUATIONS_SEED } from "@/data/evaluations";
 import { TRAINING_PROGRESS_SEED } from "@/data/training";
 import { ACTIVITY_SEED, ANNOUNCEMENTS_SEED, CALENDAR_SEED, HISTORY_SEED, NOTIFICATIONS_SEED } from "@/data/feed";
 import { REQUESTS_SEED, SUGGESTIONS_SEED } from "@/data/community";
+import { initialRevision, seedDemoDocuments } from "./documents-seed";
 
 /**
  * In-memory mock database. Mutations persist to localStorage for the current day so demo
@@ -29,6 +31,11 @@ export interface MockState {
   calendar: CalendarEvent[];
   trainingProgress: TrainingProgressRecord[];
   favorites: Record<string, string[]>;
+  /** Documentation library (handbook chapters + resources) in the canonical document shape. */
+  documents: PortalDocument[];
+  documentRevisions: DocumentRevision[];
+  /** Old slugs that still resolve, so renamed documents keep their deep links. */
+  documentSlugAliases: DocumentSlugAlias[];
   audit: AuditEntry[];
   overrides: PermissionOverride[];
   mentorships: Mentorship[];
@@ -140,6 +147,8 @@ function seed(): MockState {
   const staff = clone(STAFF_SEED);
   const history = clone(HISTORY_SEED);
   const activity = clone(ACTIVITY_SEED);
+  // One document set: revisions point at the same timestamps as the documents.
+  const documents = seedDemoDocuments();
   return {
     version: APP_CONFIG.mock.seedVersion,
     seededOn: todayKey(),
@@ -154,6 +163,9 @@ function seed(): MockState {
     calendar: clone(CALENDAR_SEED),
     trainingProgress: clone(TRAINING_PROGRESS_SEED),
     favorites: { "PH-0001": ["RS-raids", "RS-warning-template", "RS-evaluation-template"] },
+    documents,
+    documentRevisions: documents.map((doc) => initialRevision(doc)),
+    documentSlugAliases: [],
     audit: seedAudit(staff, history, activity),
     overrides: [
       { id: "PO-1", scope: "rank", target: "senior_mod", permission: "view:analytics", effect: "allow", note: "Senior moderators get read-only analytics during the Q3 pilot.", updatedBy: "PH-0001", updatedAt: new Date(Date.now() - 86_400_000 * 12).toISOString() },
@@ -271,6 +283,12 @@ export function getState(): MockState {
         if (parsed.version === APP_CONFIG.mock.seedVersion && parsed.seededOn === todayKey() && parsed.audit && parsed.teams) {
           // Forward-compatible: fields added after this user's state was written.
           parsed.changelog ??= [];
+          if (!parsed.documents?.length) {
+            parsed.documents = seedDemoDocuments();
+            parsed.documentRevisions = parsed.documents.map((doc) => initialRevision(doc));
+          }
+          parsed.documentRevisions ??= [];
+          parsed.documentSlugAliases ??= [];
           state = parsed;
           return state;
         }

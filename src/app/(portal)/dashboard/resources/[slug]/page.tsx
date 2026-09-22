@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { ArrowLeft, Bookmark, BookmarkCheck, Clock, Copy, Tag } from "lucide-react";
+import { ArrowLeft, Bookmark, BookmarkCheck, BookMarked, Copy } from "lucide-react";
 import { RESOURCE_CATEGORY_META } from "@/data/knowledge";
-import { formatDate } from "@/lib/utils";
+import { cn } from "@/lib/utils";
+import { extractHeadings } from "@/lib/documents";
 import { resourceService } from "@/services";
 import { useAsync } from "@/hooks/use-async";
 import { useStaffDirectory } from "@/hooks/use-staff";
@@ -14,11 +15,10 @@ import { Card } from "@/components/ui/card";
 import { Button, LinkButton } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ToneChip } from "@/components/domain/badges";
-import { Avatar } from "@/components/ui/avatar";
 import { Markdown } from "@/components/ui/markdown";
+import { DocumentMeta } from "@/components/domain/document-meta";
 import { EmptyState, ErrorState, Skeleton, SkeletonText } from "@/components/ui/feedback";
 import { RequirePermission } from "@/components/domain/require-permission";
-import { MetaIcon } from "@/components/ui/icon";
 
 export default function ResourcePage() {
   return (
@@ -46,6 +46,10 @@ function ResourceReader() {
   const cat = RESOURCE_CATEGORY_META[resource.category];
   const author = get(resource.authorId);
   const fav = favorites.includes(resource.id);
+  // A table of contents for long resources — the ids come from the same
+  // extractor the Markdown renderer uses, so anchors always resolve.
+  const headings = extractHeadings(resource.content).filter((h) => h.level >= 2);
+  const showToc = headings.length >= 2;
 
   const toggle = async () => {
     setData((d) => (d ? { ...d, favorites: fav ? d.favorites.filter((f) => f !== resource.id) : [...d.favorites, resource.id] } : d));
@@ -72,21 +76,48 @@ function ResourceReader() {
           </div>
           <h1 className="mt-4 font-display text-3xl font-semibold tracking-tight text-fg sm:text-4xl">{resource.title}</h1>
           <p className="mt-3 text-base leading-7 text-muted">{resource.description}</p>
-          <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 border-y border-border py-3 text-xs text-muted">
-            <span className="flex items-center gap-2">{author && <Avatar name={author.displayName} src={author.avatar} size="xs" />}By <span className="font-medium text-fg">{author?.displayName ?? "Staff"}</span></span>
-            <span className="flex items-center gap-1.5"><Clock className="h-3.5 w-3.5" />{resource.readTime} min read</span>
-            <span className="flex items-center gap-1.5"><Tag className="h-3.5 w-3.5" />v{resource.version}</span>
-            <span>Updated {formatDate(resource.updatedAt, "long")}</span>
+          <div className="mt-5 border-y border-border py-3">
+            <DocumentMeta
+              authorName={author?.displayName ?? "Staff"}
+              authorAvatar={author?.avatar ?? null}
+              version={resource.version}
+              updatedAt={resource.updatedAt}
+              readMinutes={resource.readTime}
+            />
           </div>
-          <Markdown content={resource.content} className="mt-4" />
+          <Markdown content={resource.content} className="mt-4" headingLinks />
         </Card>
         <aside className="space-y-4">
           <Card padding="sm" className="p-4">
             <div className="grid gap-2">
               <Button variant={fav ? "subtle" : "secondary"} leftIcon={fav ? <BookmarkCheck className="h-4 w-4" /> : <Bookmark className="h-4 w-4" />} onClick={() => void toggle()} aria-pressed={fav}>{fav ? "Bookmarked" : "Bookmark"}</Button>
               {resource.category === "templates" && <Button variant="secondary" leftIcon={<Copy className="h-4 w-4" />} onClick={() => void copy()}>Copy template</Button>}
+              {resource.category === "handbook" && (
+                <LinkButton href="/dashboard/handbook" variant="secondary" leftIcon={<BookMarked className="h-4 w-4" />}>
+                  Open the Staff Handbook
+                </LinkButton>
+              )}
             </div>
           </Card>
+          {showToc && (
+            <Card padding="sm" className="hidden p-4 lg:block">
+              <p className="mb-2 px-1 text-[11px] font-semibold uppercase tracking-wider text-subtle">On this page</p>
+              <nav aria-label="Sections in this resource">
+                <ol className="space-y-0.5">
+                  {headings.map((h) => (
+                    <li key={h.id}>
+                      <a
+                        href={`#${h.id}`}
+                        className={cn("block rounded-md px-2 py-1 text-xs leading-snug text-muted transition-colors hover:text-fg motion-reduce:transition-none", h.level > 2 && "pl-5")}
+                      >
+                        {h.text}
+                      </a>
+                    </li>
+                  ))}
+                </ol>
+              </nav>
+            </Card>
+          )}
           {related.length > 0 && (
             <Card padding="sm" className="p-4">
               <p className="mb-2 px-1 text-[11px] font-semibold uppercase tracking-wider text-subtle">More {cat.label.toLowerCase()}</p>

@@ -1,12 +1,13 @@
 import type {
   AppearanceSettings, Commendation, EvaluationSchedule, ProfileLink, StaffApplicationSettings, Team, TeamFocus, TeamStats, UserSettings,
-  AccountStatus, ActivityItem, Announcement, AnnouncementPriority, AuditAction, AuditEntry, AuditSeverity, CalendarEvent,
+  AccountStatus, ActivityItem, Announcement, AnnouncementPriority, AuditAction, AuditEntry, AuditSeverity, CalendarEvent, CalendarEventType,
   Evaluation, EvaluationScores, HandbookArticle, HistoryEvent, Mentorship, ModerationProcedure, Notification, PermissionOverride,
   PunishmentGuideline, RequestStatus, RequestType, Resource, Role, SearchResult, Session, SessionInfo, StaffMember, StaffRequest,
   StaffStatus, StaffWarning, Standing, Suggestion, SuggestionStatus, TrainingModule, TrainingProgressRecord, TrainingTrack, UserPreferences,
   WarningSeverity,
   ChangelogCategory, ChangelogEntry, StaffRecord, StaffRecordKind,
 } from "@/lib/types";
+import type { DiffLine, DocumentRevision, DocumentType, PortalDocument } from "@/lib/documents";
 
 /**
  * Service contracts. The UI only ever talks to these interfaces.
@@ -108,6 +109,61 @@ export interface ResourceService {
   toggleFavorite(userId: string, resourceId: string): Promise<string[]>;
 }
 
+/* ------------------------------------------------------------------ */
+/*  Documentation management (Handbook / Resource / Article managers)  */
+/* ------------------------------------------------------------------ */
+
+export interface CreateDocumentInput {
+  type: DocumentType;
+  title: string;
+  description?: string;
+  slug?: string;
+  category?: string | null;
+  tags?: string[];
+  content?: string;
+  sections?: { heading: string; body: string }[];
+}
+
+export interface SaveDraftInput {
+  title?: string;
+  description?: string;
+  slug?: string;
+  category?: string | null;
+  tags?: string[];
+  content?: string;
+  sections?: { id?: string; heading: string; body: string }[];
+}
+
+export interface DocumentCompareResult {
+  revisions: DocumentRevision[];
+  diff: { from: string; to: string; lines: DiffLine[]; stats: { added: number; removed: number } };
+}
+
+/**
+ * The management surface shared by the Handbook Manager, Resource Manager and
+ * Article Manager. Production talks to `/api/documents*`; the demo implements
+ * the identical contract against the mock store, re-running the same
+ * authorization rules so the demo exercises the real rejection paths.
+ */
+export interface DocumentsAdminService {
+  list(type: DocumentType): Promise<PortalDocument[]>;
+  get(type: DocumentType, slug: string): Promise<PortalDocument | null>;
+  create(input: CreateDocumentInput): Promise<PortalDocument>;
+  saveDraft(id: string, patch: SaveDraftInput): Promise<PortalDocument>;
+  /** Version numbers are derived by the service; callers only pick the bump size. */
+  publish(id: string, options?: { changeSummary?: string; bump?: "major" | "minor" | "patch" }): Promise<PortalDocument>;
+  setHidden(id: string, hidden: boolean): Promise<PortalDocument>;
+  archive(id: string): Promise<PortalDocument>;
+  restoreArchived(id: string): Promise<PortalDocument>;
+  reorder(type: DocumentType, order: string[]): Promise<PortalDocument[]>;
+  revisions(documentId: string): Promise<DocumentRevision[]>;
+  compare(documentId: string, fromRevisionId: string, toRevisionId?: string): Promise<DocumentCompareResult>;
+  /** Restoring republishes the old content as a brand new version. */
+  restoreRevision(documentId: string, revisionId: string): Promise<PortalDocument>;
+  addCollaborator(documentId: string, staffId: string): Promise<PortalDocument>;
+  removeCollaborator(documentId: string, staffId: string): Promise<PortalDocument>;
+}
+
 export interface HandbookService {
   list(): Promise<HandbookArticle[]>;
   getBySlug(slug: string): Promise<HandbookArticle | null>;
@@ -143,9 +199,28 @@ export interface NotificationService {
   markAllRead(userId: string): Promise<void>;
 }
 
+/** Input for creating/updating a calendar event through the Calendar Manager. */
+export interface CalendarEventInput {
+  title: string;
+  type: CalendarEventType;
+  description?: string;
+  /** ISO timestamp. Absolute instant; each client renders its own timezone. */
+  start: string;
+  end?: string | null;
+  allDay?: boolean;
+  location?: string | null;
+  relatedStaffId?: string | null;
+}
+
 export interface CalendarService {
-  listEvents(): Promise<CalendarEvent[]>;
+  /** Reader scope returns live events only; manage scope includes archived events. */
+  listEvents(scope?: "reader" | "manage"): Promise<CalendarEvent[]>;
   getUpcoming(limit: number): Promise<CalendarEvent[]>;
+  /** Management operations — permission checked by the server (or the demo guard). */
+  createEvent(input: CalendarEventInput): Promise<CalendarEvent>;
+  updateEvent(id: string, patch: Partial<CalendarEventInput>): Promise<CalendarEvent>;
+  setEventArchived(id: string, archived: boolean): Promise<CalendarEvent>;
+  deleteEvent(id: string): Promise<void>;
 }
 
 export interface DashboardSummary {

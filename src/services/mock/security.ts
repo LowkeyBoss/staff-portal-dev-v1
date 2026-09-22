@@ -1,5 +1,5 @@
 import type { SessionInfo } from "@/lib/types";
-import { canManageRole, evaluatePermission, isRole, type Permission } from "@/lib/permissions";
+import { canManageRole, evaluatePermission, isRole, PERMISSION_KEYS, type Permission } from "@/lib/permissions";
 import type { Role } from "@/lib/types";
 import { APP_CONFIG } from "@/config/app.config";
 import type {
@@ -68,6 +68,17 @@ function can(permission: Permission): boolean {
  */
 export function requireDemoPermission(permission: Permission): void {
   if (!can(permission)) throw new DemoAccessError("You do not have access to this operation.");
+}
+
+/**
+ * The current demo actor with their effective permission set, so ownership-aware
+ * document rules (author vs collaborator vs manager) can be evaluated in the
+ * demo exactly the way `documents-service` evaluates them in production.
+ */
+export function demoActor(): { id: string; role: Role; status: string; permissions: Permission[] } {
+  const me = actor();
+  const overrides = getState().overrides;
+  return { ...me, permissions: PERMISSION_KEYS.filter((p) => evaluatePermission(me, p, overrides)) };
 }
 
 /** Accounts within the caller's rank ceiling (plus their own account). */
