@@ -564,7 +564,7 @@ function BackgroundSection() {
       </Card>
 
       <Card>
-        <CardHeader title="Background effects" description="Blur, opacity, saturation, animation speed and readability scrim." />
+        <CardHeader title="Background effects" description="Blur, opacity, saturation, animation speed and readability scrim. Blur affects preset layers; custom and animated media stay sharp." />
         <div className="grid gap-5 sm:grid-cols-2">
           {slider("Blur", appearance.blur, 0, 200, "blur", "px")}
           {slider("Opacity", appearance.opacity, 0, 100, "opacity", "%")}
@@ -884,7 +884,7 @@ function TimeFormatSelect({ value, onChange }: { value: "12h" | "24h"; onChange(
     label: kind === "12h" ? "12-hour" : "24-hour",
     description: `Right now it's ${formatClock(now, kind)} on your device`,
     preview: (
-      <IconText iconNode={<Clock className="h-4 w-4 text-accent" aria-hidden />} iconClassName="h-4 w-4 shrink-0 text-accent" className="gap-1 text-sm text-fg">
+      <IconText iconNode={<Clock className="h-4 w-4 text-accent" aria-hidden />} iconClassName="h-4 w-4 shrink-0 text-accent" className="w-[5.75rem] shrink-0 justify-center gap-1 text-sm text-fg">
         <span className="truncate tabular-nums">{formatClock(now, kind)}</span>
       </IconText>
     ),

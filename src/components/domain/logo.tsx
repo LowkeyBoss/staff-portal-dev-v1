@@ -49,13 +49,16 @@ const ANIMATION: Record<NonNullable<BackgroundLayer["animate"]>, string> = {
 
 /**
  * Renders the selected dashboard background from the library (animated, static, pride or
- * custom image) with the user's blur / opacity / saturation / speed / scrim settings.
+ * custom image) with the user's opacity / saturation / speed / scrim settings.
+ * Preset layers use the blur control; custom image and animated media stay sharp so
+ * the source is not softened or needlessly resampled.
  */
 export function AmbientBackground({ intense }: { intense?: boolean }) {
   const { appearance } = useTheme();
   const auth = useOptionalAuth();
   const [offset, setOffset] = useState(0);
   const [mediaFailed, setMediaFailed] = useState(false);
+  const [failedCustomUrl, setFailedCustomUrl] = useState<string | null>(null);
 
   useEffect(() => {
     if (!appearance.parallax) {
@@ -67,7 +70,9 @@ export function AmbientBackground({ intense }: { intense?: boolean }) {
     return addPageScrollListener(onScroll);
   }, [appearance.parallax]);
 
-  const def = (appearance.backgroundId === "custom" ? BACKGROUNDS.find((b) => b.id === "custom") : findBackground(appearance.backgroundId)) ?? BACKGROUNDS[0]!;
+  const selectedDef = (appearance.backgroundId === "custom" ? BACKGROUNDS.find((b) => b.id === "custom") : findBackground(appearance.backgroundId)) ?? BACKGROUNDS[0]!;
+  const customMediaUnavailable = selectedDef.id === "custom" && Boolean(appearance.backgroundImage) && failedCustomUrl === appearance.backgroundImage;
+  const def = customMediaUnavailable ? (findBackground("aurora") ?? BACKGROUNDS[0]!) : selectedDef;
   const intensity = Math.min(1.4, Math.max(0.5, appearance.effectsIntensity ?? 1));
   const speedFactor = Math.max(0.0001, appearance.speed / 100 / intensity);
   const baseOpacity = (intense ? 1.5 : 1) * (appearance.opacity / 100) * intensity;
@@ -109,10 +114,18 @@ export function AmbientBackground({ intense }: { intense?: boolean }) {
             style={{ opacity: Math.min(1, baseOpacity), filter: mediaFilter }}
           />
         )
-      ) : def.id === "custom" && appearance.backgroundImage ? (
-        <div
-          className="absolute inset-0 bg-cover bg-center"
-          style={{ backgroundImage: `url(${appearance.backgroundImage})`, filter: `blur(${appearance.blur / 6}px) saturate(${appearance.saturation}%)`, opacity: Math.min(1, baseOpacity) }}
+      ) : def.id === "custom" && appearance.backgroundImage && failedCustomUrl !== appearance.backgroundImage ? (
+        /* Native media + object-cover preserves the source ratio and lets the
+           browser choose the best available resolution. Custom media is kept
+           sharp; the readability scrim/vignette handles contrast instead of
+           applying the ambient-layer blur used by preset blobs. */
+        <img
+          src={appearance.backgroundImage}
+          alt=""
+          className="absolute inset-0 h-full w-full object-cover object-center"
+          decoding="async"
+          style={{ opacity: Math.min(1, baseOpacity), filter: `saturate(${appearance.saturation}%)` }}
+          onError={() => setFailedCustomUrl(appearance.backgroundImage)}
         />
       ) : (
         def.layers.map((layer, i) => (

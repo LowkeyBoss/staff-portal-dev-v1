@@ -42,6 +42,8 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { label: "Handbook", i18n: "nav.handbook", href: "/dashboard/handbook", icon: BookOpen, permission: "view:handbook", description: "The staff handbook" },
       { label: "Resources", i18n: "nav.resources", href: "/dashboard/resources", icon: Library, permission: "view:resources", description: "Templates, guides and policies" },
+      { label: "Changelog", i18n: "nav.changelog", href: "/dashboard/changelog", icon: History, permission: "view:dashboard", description: "What changed in the portal, release by release" },
+
       { label: "Moderation Guide", i18n: "nav.moderation", href: "/dashboard/moderation", icon: Shield, permission: "view:moderation", description: "Quick-reference procedures" },
     ],
   },
@@ -68,12 +70,6 @@ export const NAV_GROUPS: NavGroup[] = [
       { label: "Analytics", i18n: "nav.analytics", href: "/dashboard/analytics", icon: Gauge, permission: "view:analytics", description: "Team health and deep portal metrics" },
       { label: "Audit Log", i18n: "nav.audit", href: "/dashboard/audit", icon: ScrollText, permission: "view:audit", description: "Every action recorded in the portal" },
       { label: "Tools", i18n: "nav.tools", href: "/dashboard/tools", icon: Wrench, permission: "view:tools", description: "Portal tools and owner controls" },
-    ],
-  },
-  {
-    label: "Portal",
-    items: [
-      { label: "Changelog", i18n: "nav.changelog", href: "/dashboard/changelog", icon: History, permission: "view:dashboard", description: "What changed in the portal, release by release" },
     ],
   },
 ];

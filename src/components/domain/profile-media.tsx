@@ -107,9 +107,6 @@ export function ProfileMedia({ role, name, avatar, banner, onAvatar, onBanner, d
               e.target.value = "";
             }}
           />
-          <Button size="sm" variant="secondary" loading={busy === target} leftIcon={busy !== target && <Upload className="h-3.5 w-3.5" />} onClick={() => (target === "avatar" ? avatarInput : bannerInput).current?.click()} disabled={disabled}>
-            {target === "avatar" ? "Change photo" : "Change image"}
-          </Button>
           <Button size="sm" variant="ghost" leftIcon={<Link2 className="h-3.5 w-3.5" />} onClick={() => { setUrlMode(urlMode === target ? null : target); setUrlDraft(value && !value.startsWith("data:") ? value : ""); }} disabled={disabled || busy !== null}>
             Use a URL
           </Button>
@@ -133,16 +130,20 @@ export function ProfileMedia({ role, name, avatar, banner, onAvatar, onBanner, d
   return (
     <div className="space-y-4">
       {/* Banner */}
-      <div
+      <button
+        type="button"
+        onClick={() => bannerInput.current?.click()}
         onDragOver={(e) => { e.preventDefault(); if (dragging !== "banner") { setDragging("banner"); setDragDepth(1); } }}
         onDragEnter={(e) => { e.preventDefault(); setDragDepth((d) => d + 1); }}
         onDragLeave={() => setDragDepth((d) => { const next = d - 1; if (next <= 0) { setDragging(null); return 0; } return next; })}
         onDrop={onDrop("banner")}
         className={cn(
-          "relative h-40 overflow-hidden rounded-2xl border sm:h-48",
+          "group relative block h-40 w-full overflow-hidden rounded-2xl border text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60 sm:h-48",
           dragging === "banner" ? "border-dashed border-accent/70 bg-accent/8" : "border-border",
+          (disabled || busy !== null) && "cursor-not-allowed opacity-80",
         )}
-        aria-label="Banner preview"
+        aria-label="Change banner image"
+        disabled={disabled || busy !== null}
       >
         {banner ? (
           <img src={banner} alt="" className="absolute inset-0 h-full w-full object-cover" />
@@ -158,28 +159,40 @@ export function ProfileMedia({ role, name, avatar, banner, onAvatar, onBanner, d
             <span className="inline-flex items-center gap-2 rounded-xl bg-surface/90 px-3 py-2 text-sm text-fg"><Loader2 className="h-4 w-4 animate-spin text-accent" /> Uploading…</span>
           </div>
         )}
+        <span className={cn("absolute bottom-3 left-3 inline-flex items-center gap-1.5 rounded-lg bg-black/50 px-2.5 py-1.5 text-xs font-medium text-white backdrop-blur transition", dragging === "banner" && "opacity-0")}>
+          <Upload className="h-3.5 w-3.5" aria-hidden />
+          Click to change
+        </span>
         <span className={cn("grid absolute right-3 top-3 h-9 w-9 place-items-center rounded-xl bg-black/45 text-white backdrop-blur transition", !banner && "opacity-80")}>
           {banner ? <ImageIcon className="h-4 w-4" /> : <ImageIcon className="h-4 w-4 opacity-70" />}
         </span>
-      </div>
+      </button>
 
       {/* Avatar overlapping the banner edge, like the real profile card */}
       <div className="relative -mt-14 flex flex-col gap-4 px-1 sm:-mt-16 sm:flex-row sm:items-end">
-        <div
+        <button
+          type="button"
+          onClick={() => avatarInput.current?.click()}
           onDragOver={(e) => { e.preventDefault(); if (dragging !== "avatar") { setDragging("avatar"); setDragDepth(1); } }}
           onDragEnter={(e) => { e.preventDefault(); setDragDepth((d) => d + 1); }}
           onDragLeave={() => setDragDepth((d) => { const next = d - 1; if (next <= 0) { setDragging(null); return 0; } return next; })}
           onDrop={onDrop("avatar")}
           className={cn(
-            "relative mx-auto shrink-0 rounded-full ring-4 ring-surface transition sm:mx-0",
+            "group relative mx-auto shrink-0 rounded-full ring-4 ring-surface transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:mx-0",
             dragging === "avatar" && "ring-accent/60",
             busy === "avatar" && "opacity-70",
           )}
+          aria-label="Change profile picture"
+          disabled={disabled || busy !== null}
         >
           <Avatar name={name} src={avatar} size="2xl" rank={role} ring />
+          <span className="pointer-events-none absolute inset-0 grid place-items-center rounded-full bg-black/45 text-white opacity-0 transition group-hover:opacity-100 group-focus-visible:opacity-100">
+            <span className="sr-only">Click to change</span>
+            <Upload className="h-5 w-5" aria-hidden />
+          </span>
           {busy === "avatar" && <span className="absolute inset-0 grid place-items-center rounded-full bg-surface/70"><Loader2 className="h-6 w-6 animate-spin text-accent" aria-label="Uploading" /></span>}
           {dragging === "avatar" && <span className="absolute -inset-2 rounded-full border-2 border-dashed border-accent/70" aria-hidden />}
-        </div>
+        </button>
         <div className="min-w-0 flex-1 space-y-3 pb-1">
           {controls("avatar")}
           <div className="border-t border-border pt-3">
