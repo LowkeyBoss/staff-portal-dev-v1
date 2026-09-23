@@ -66,8 +66,18 @@ function can(permission: Permission): boolean {
  * Deliberately not named `require`: that identifier is shadowed by the
  * CommonJS `require` when this module is transpiled, which breaks its imports.
  */
+export function isDemoImpersonating(): boolean {
+  if (typeof window === "undefined") return false;
+  return !!window.localStorage.getItem(APP_CONFIG.storage.impersonation);
+}
+
+export function requireDemoNotImpersonating(): void {
+  if (isDemoImpersonating()) throw new DemoAccessError("Changes are blocked in read-only impersonation.");
+}
+
 export function requireDemoPermission(permission: Permission): void {
   if (!can(permission)) throw new DemoAccessError("You do not have access to this operation.");
+  if (isDemoImpersonating() && !permission.startsWith("view:")) requireDemoNotImpersonating();
 }
 
 /**

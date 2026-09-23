@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { AccessError, authorize, jsonObject, protectedEndpoint } from "@/server/authorization";
-import { addCollaborator, getDocumentById, removeCollaborator } from "@/server/documents-service";
+import {
+  acceptCollaboratorDraft, acknowledgeCollaborator, addCollaborator, dismissCollaboratorDraft, getDocumentById, removeCollaborator,
+} from "@/server/documents-service";
 
 export const dynamic = "force-dynamic";
 
@@ -30,4 +32,27 @@ export const DELETE = protectedEndpoint(async (request) => {
   const doc = await getDocumentById(documentId);
   if (!doc) throw new AccessError(404, "not_found", "Document not found.");
   return NextResponse.json({ document: await removeCollaborator(auth, doc, staffId) });
+});
+
+/**
+ * PATCH /api/documents/collaborators — acknowledge an invitation or let the
+ * document author accept/dismiss one isolated contributor draft.
+ */
+export const PATCH = protectedEndpoint(async (request) => {
+  const auth = await authorize(request, undefined, { mutation: true });
+  const body = await jsonObject(request);
+  const documentId = typeof body.documentId === "string" ? body.documentId : "";
+  const action = typeof body.action === "string" ? body.action : "";
+  if (!documentId) throw new AccessError(400, "invalid_input", "Provide a document id.");
+  const doc = await getDocumentById(documentId);
+  if (!doc) throw new AccessError(404, "not_found", "Document not found.");
+
+  if (action === "acknowledge") {
+    return NextResponse.json({ document: await acknowledgeCollaborator(auth, doc) });
+  }
+  const staffId = typeof body.staffId === "string" ? body.staffId : "";
+  if (!staffId) throw new AccessError(400, "invalid_input", "Provide a contributor id.");
+  if (action === "accept") return NextResponse.json({ document: await acceptCollaboratorDraft(auth, doc, staffId) });
+  if (action === "dismiss") return NextResponse.json({ document: await dismissCollaboratorDraft(auth, doc, staffId) });
+  throw new AccessError(400, "invalid_input", "Unknown collaborator action.");
 });

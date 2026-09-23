@@ -49,6 +49,7 @@ expect runtime environment changes to convert those client assets to production.
 | `DISCORD_CLIENT_ID` | Server runtime; required for Discord sign-in | Configure the appropriate Discord application per environment. |
 | `DISCORD_CLIENT_SECRET` | Server runtime; required for Discord callback exchange | Secret stored only in server environment configuration. |
 | `NEXT_PUBLIC_API_BASE_URL` | Public, build-time; optional | Default `/api`. Same-origin endpoints are the supported deployment arrangement. Do not point a user's browser at a sandbox/developer localhost. |
+| `PUBLIC_APPLICATION_ORIGINS` | Server-only, runtime; optional | Comma-separated exact HTTPS origins allowed to call the public applications API from the separate Pride Haven website (for example `https://www.example.org`; no paths, wildcards or trailing slash). Same-origin portal requests need no entry. |
 | `NEXT_PUBLIC_TOKEN_TTL_MINUTES` | Public, build-time policy setting; optional | Default `60`; existing application behavior is unchanged. |
 | `NEXT_PUBLIC_SESSION_TTL_HOURS` | Public, build-time policy setting; optional | Default `12`; existing absolute-session behavior is unchanged. |
 | `NEXT_PUBLIC_IDLE_TIMEOUT_MINUTES` | Public, build-time policy setting; optional | Default `45`. **Enforced server-side since Phase 2**: a session unused for longer than this window must re-authenticate, even inside its absolute lifetime. Empty/invalid values fall back to the default. |

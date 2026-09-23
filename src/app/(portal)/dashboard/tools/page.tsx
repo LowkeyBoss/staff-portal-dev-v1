@@ -76,7 +76,8 @@ function ToolsHub() {
   const [sweepResult, setSweepResult] = useState<number | null>(null);
 
   const { data } = useAsync(async () => {
-    const [apps, teams, stats] = await Promise.all([applicationsService.get(), teamService.list(true), auditService.stats()]);
+    // The tools hub needs only public availability; managers' form/submission data stays on the guarded manager endpoint.
+    const [apps, teams, stats] = await Promise.all([applicationsService.getPublic(), teamService.list(true), auditService.stats()]);
     return { apps, teams, stats };
   }, [], { key: "tools:summary" });
 
@@ -125,7 +126,7 @@ function ToolsHub() {
 
       <div className="stagger mb-6 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         <StatCard label="Tools available" value={available.length} icon={Wrench} tone="accent" hint={`of ${TOOLS.length} total`} />
-        <StatCard label="Applications" value={data?.apps.open ? "Open" : "Closed"} icon={ClipboardList} tone={data?.apps.open ? "success" : "warning"} hint={data ? `Updated ${formatDate(data.apps.updatedAt, "medium")}` : undefined} />
+        <StatCard label="Applications" value={data?.apps.open ? "Open" : "Closed"} icon={ClipboardList} tone={data?.apps.open ? "success" : "warning"} hint={data?.apps.opensAt ? `Reopening ${formatDate(data.apps.opensAt, "medium")}` : data?.apps.form ? `Active: ${data.apps.form.versionLabel}` : "No published form is active"} />
         <StatCard label="Teams" value={data?.teams.filter((t) => !t.archived).length ?? "—"} icon={Users} tone="info" hint={data ? `${data.teams.filter((t) => t.archived).length} archived` : undefined} />
         <StatCard label="Audit events" value={data?.stats.total ?? "—"} icon={ScrollText} tone="pink" hint={data ? `${data.stats.critical} critical` : undefined} />
       </div>

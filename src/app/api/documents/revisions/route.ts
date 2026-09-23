@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { AccessError, authorize, DOCUMENT_MAX_BODY_BYTES, jsonObject, protectedEndpoint } from "@/server/authorization";
 import { diffLines, diffStats } from "@/lib/documents";
-import { getDocumentById, listRevisions, loadEditable, restoreRevision, canViewManaged } from "@/server/documents-service";
+import { getDocumentById, listRevisions, restoreRevision, canViewManaged } from "@/server/documents-service";
 
 export const dynamic = "force-dynamic";
 
@@ -49,6 +49,7 @@ export const POST = protectedEndpoint(async (request) => {
   const documentId = typeof body.documentId === "string" ? body.documentId : "";
   const revisionId = typeof body.revisionId === "string" ? body.revisionId : "";
   if (!documentId || !revisionId) throw new AccessError(400, "invalid_input", "Provide a document and a version.");
-  const doc = await loadEditable(auth, documentId);
+  const doc = await getDocumentById(documentId);
+  if (!doc) throw new AccessError(404, "not_found", "Document not found.");
   return NextResponse.json({ document: await restoreRevision(auth, doc, revisionId) });
 });

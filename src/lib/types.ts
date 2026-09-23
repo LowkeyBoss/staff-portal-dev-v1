@@ -365,7 +365,7 @@ export interface ActivityItem {
   createdAt: string;
 }
 
-export type NotificationType = "evaluation" | "evaluation_reminder" | "announcement" | "training" | "birthday" | "promotion" | "request" | "warning" | "security" | "system";
+export type NotificationType = "evaluation" | "evaluation_reminder" | "announcement" | "training" | "birthday" | "promotion" | "request" | "warning" | "security" | "document" | "application" | "system";
 export interface Notification {
   id: string;
   userId: string;
@@ -396,6 +396,8 @@ export type AuditAction =
   | "document.hidden" | "document.unhidden" | "document.reordered" | "document.collaborator_added" | "document.collaborator_removed"
   | "document.relation_added" | "document.relation_removed"
   | "calendar.event_created" | "calendar.event_updated" | "calendar.event_deleted"
+  | "application.form_created" | "application.form_saved" | "application.form_duplicated" | "application.form_published" | "application.form_archived" | "application.form_restored" | "application.form_activated" | "application.settings_changed" | "application.submitted" | "application.submission_updated" | "application.history_viewed" | "application.history_viewed_bypass" | "application.privacy_changed"
+  | "document.collaborator_acknowledged" | "document.collaborator_draft_saved" | "document.collaborator_draft_accepted" | "document.collaborator_draft_dismissed"
   | "settings.updated";
 
 export type AuditSeverity = "info" | "notice" | "warning" | "critical";
@@ -704,9 +706,11 @@ export interface EvaluationSchedule {
 
 export interface StaffApplicationSettings {
   open: boolean;
-  /** Shown to members when applications are closed. */
+  /** Shown to applicants when applications are closed. */
   closedMessage: string;
   opensAt: string | null;
+  /** Exact immutable published form version used for new submissions. */
+  activeFormId: string | null;
   updatedBy: string | null;
   updatedAt: string;
 }

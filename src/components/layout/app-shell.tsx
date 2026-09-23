@@ -8,6 +8,8 @@ import { findNavItem } from "@/config/navigation";
 import { scrollPage } from "@/lib/scroll";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/providers/auth-provider";
+import { isTextEntryEvent } from "@/lib/keyboard";
+import { hasBlockingOverlay } from "@/components/ui/overlay-manager";
 import { useTheme } from "@/providers/theme-provider";
 import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
@@ -92,6 +94,8 @@ function RouteTransition({ pathname, children }: { pathname: string; children: R
     }
     if (appearance.reduceMotion) {
       previous.current = pathname;
+      // Immediate route replacement is the reduced-motion path for this transition.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setShown(children);
       scrollPage({ top: 0 });
       return;
@@ -127,6 +131,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [searchOpen, setSearchOpen] = useState(false);
 
   useEffect(() => {
+    // Hydrate the persisted browser preference after mount to keep server rendering deterministic.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setCollapsed(localStorage.getItem(APP_CONFIG.storage.sidebar) === "true");
   }, []);
 
@@ -136,6 +142,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (isTextEntryEvent(e) || hasBlockingOverlay()) return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setSearchOpen((o) => !o);
@@ -164,6 +171,8 @@ export function AppShell({ children }: { children: ReactNode }) {
     toast.info("Signed out", "See you next shift.");
     router.replace("/");
   }, [logout, router, toast]);
+
+  const persistentProductionRoute = /^\/dashboard\/(?:settings|audit|directory(?:\/|$)|profile(?:\/|$)|tools\/(?:applications|articles|calendar|handbook|resources)(?:\/|$)|tools\/permissions(?:\/|$))/.test(pathname);
 
   if (status !== "authenticated") {
     return (
@@ -206,7 +215,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="mx-auto w-full max-w-[1600px]">
             {appearance.urlBar && <UrlBar pathname={pathname} />}
             <ImpersonationBanner />
-            <RouteTransition pathname={pathname}>{IS_PRODUCTION && !["/dashboard/settings", "/dashboard/audit", "/dashboard/tools", "/dashboard/tools/permissions"].includes(pathname) ? (
+            <RouteTransition pathname={pathname}>{IS_PRODUCTION && !persistentProductionRoute ? (
               <section className="rounded-2xl border border-border bg-surface p-6">
                 <h1 className="text-xl font-semibold">Phase 4 integration in progress</h1>
                 <p className="mt-3 text-muted">This workflow is awaiting its persistent backend. Production does not use browser-local sample staff records.</p>

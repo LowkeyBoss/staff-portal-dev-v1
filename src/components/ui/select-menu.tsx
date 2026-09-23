@@ -5,8 +5,9 @@ import { Check, ChevronDown, Search } from "lucide-react";
 import type { IconName } from "@/config/icons";
 import { cn } from "@/lib/utils";
 import { MetaIcon } from "./icon";
-import { FloatingPanel, useDismiss } from "./popover";
+import { FloatingPanel } from "./popover";
 import { inputClasses } from "./form";
+import { moveFocusFromOverlayTrigger } from "./overlay-manager";
 
 export interface SelectOption<T extends string = string> {
   value: T;
@@ -54,21 +55,25 @@ export function SelectMenu<T extends string>({ value, onChange, options, placeho
     setOpen(false);
     setFilter("");
   }, []);
-  useDismiss([anchor, panel], close, open);
-
+  const restoreTriggerFocus = useCallback(() => {
+    requestAnimationFrame(() => anchor.current?.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true }));
+  }, []);
   const selected = options.find((o) => o.value === value);
   const showSearch = searchable ?? options.length >= 8;
   const q = filter.trim().toLowerCase();
   const visible = options.filter((o) => !o.disabled && (!q || `${o.label} ${o.description ?? ""} ${o.group ?? ""} ${o.keywords ?? ""}`.toLowerCase().includes(q)));
 
+  const openMenu = useCallback(() => {
+    const selectedIndex = visible.findIndex((option) => option.value === value);
+    setHighlight(selectedIndex >= 0 ? selectedIndex : 0);
+    setOpen(true);
+  }, [visible, value]);
+
   useEffect(() => {
     if (!open) return;
-    const idx = visible.findIndex((o) => o.value === value);
-    setHighlight(idx >= 0 ? idx : 0);
     const t = setTimeout(() => (showSearch ? searchRef.current?.focus() : listRef.current?.focus()), 20);
     return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+  }, [open, showSearch]);
 
   useEffect(() => {
     if (open) panel.current?.querySelector<HTMLElement>('[data-active="true"]')?.scrollIntoView({ block: "nearest" });
@@ -102,12 +107,13 @@ export function SelectMenu<T extends string>({ value, onChange, options, placeho
       e.preventDefault();
       setHighlight(visible.length - 1);
     } else if (e.key === "Tab") {
+      e.preventDefault();
+      moveFocusFromOverlayTrigger(anchor.current, panel.current, e.shiftKey);
       close();
     }
   };
 
   const h = size === "sm" ? "h-9 text-[13px]" : "h-10 text-sm";
-  let lastGroup: string | undefined;
 
   return (
     <div ref={anchor} className={cn("relative w-full min-w-0", className)}>
@@ -118,11 +124,11 @@ export function SelectMenu<T extends string>({ value, onChange, options, placeho
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={ariaLabel}
-        onClick={() => (open ? close() : setOpen(true))}
+        onClick={() => (open ? close() : openMenu())}
         onKeyDown={(e) => {
           if (["ArrowDown", "ArrowUp", "Enter", " "].includes(e.key)) {
             e.preventDefault();
-            setOpen(true);
+            openMenu();
           }
         }}
         className={inputClasses(false, cn("flex w-full items-center gap-2 pr-9 text-left disabled:opacity-50", h, open && "border-accent/60 ring-2 ring-accent/20", buttonClassName))}
@@ -133,7 +139,7 @@ export function SelectMenu<T extends string>({ value, onChange, options, placeho
         <ChevronDown className={cn("pointer-events-none absolute right-3 h-4 w-4 text-subtle transition-transform", open && "rotate-180")} />
       </button>
 
-      <FloatingPanel open={open} anchor={anchor} panelRef={panel} matchAnchorWidth>
+      <FloatingPanel open={open} anchor={anchor} panelRef={panel} matchAnchorWidth onClose={close} onEscape={() => { close(); restoreTriggerFocus(); }}>
         {showSearch && (
           <div className="sticky top-0 border-b border-border bg-surface p-1.5">
             <div className="relative">
@@ -157,8 +163,8 @@ export function SelectMenu<T extends string>({ value, onChange, options, placeho
         <div ref={listRef} role="listbox" aria-label={ariaLabel} tabIndex={-1} onKeyDown={onNavKey} className="p-1.5 outline-none">
           {visible.length === 0 && <p className="px-3 py-6 text-center text-sm text-muted">No matches</p>}
           {visible.map((o, i) => {
-            const groupHeader = o.group && o.group !== lastGroup ? o.group : null;
-            lastGroup = o.group ?? lastGroup;
+            const previousGroup = lastVisibleGroup(visible, i);
+            const groupHeader = o.group && o.group !== previousGroup ? o.group : null;
             const active = i === highlight;
             const isSelected = o.value === value;
             return (
@@ -188,4 +194,12 @@ export function SelectMenu<T extends string>({ value, onChange, options, placeho
       </FloatingPanel>
     </div>
   );
+}
+
+function lastVisibleGroup<T extends string>(options: SelectOption<T>[], index: number): string | undefined {
+  for (let cursor = index - 1; cursor >= 0; cursor--) {
+    const group = options[cursor]?.group;
+    if (group) return group;
+  }
+  return undefined;
 }

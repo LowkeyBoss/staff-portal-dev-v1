@@ -132,7 +132,9 @@ export const PERMISSION_CATALOG: PermissionGroup[] = [
       { id: "manage:portal", label: "Portal administration", description: "Tools, token rotation and portal-wide settings.", kind: "do" },
       { id: "view:tools", label: "Tools page", description: "Open the portal tools hub.", kind: "view" },
       { id: "manage:teams", label: "Manage teams", description: "Create, rename, archive and delete teams; assign mentors and members.", kind: "do" },
-      { id: "manage:applications", label: "Staff applications", description: "Open and close public staff applications.", kind: "do" },
+      { id: "view:staff_applications", label: "View consenting staff application history", description: "View a person's application history only when they enable it in privacy settings. Senior Moderators and above have this by default.", kind: "view" },
+      { id: "view:staff_applications_bypass", label: "Application history privacy bypass", description: "Admins and Owners may view staff application history without consent. Access is still audited and blocked during impersonation.", kind: "view" },
+      { id: "manage:applications", label: "Staff applications", description: "Manage form versions, public availability, submissions and review status.", kind: "do" },
     ],
   },
   {

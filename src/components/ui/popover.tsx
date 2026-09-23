@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { GripHorizontal, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { OverlayParent, useOverlayLayer } from "@/components/ui/overlay-manager";
 
 export interface AnchoredPos {
   top: number;
@@ -27,7 +28,7 @@ const MARGIN = 10;
 export function useAnchoredPosition(anchor: RefObject<HTMLElement | null>, open: boolean, desiredWidth?: number, matchAnchorWidth = false, followScroll = true, capHeight = true) {
   const [pos, setPos] = useState<AnchoredPos | null>(null);
 
-  const compute = useCallback(() => {
+  const compute = useEffectEvent(() => {
     const el = anchor.current;
     if (!el) return;
     const r = el.getBoundingClientRect();
@@ -44,15 +45,13 @@ export function useAnchoredPosition(anchor: RefObject<HTMLElement | null>, open:
     left = Math.min(Math.max(MARGIN, left), Math.max(MARGIN, vw - width - MARGIN));
 
     setPos({ top: placeTop ? r.top - GAP : r.bottom + GAP, left, width, maxHeight, placement: placeTop ? "top" : "bottom" });
-  }, [anchor, desiredWidth, matchAnchorWidth, capHeight]);
+  });
 
   useLayoutEffect(() => {
-    if (!open) {
-      setPos(null);
-      return;
-    }
-    compute();
-  }, [open, compute]);
+    // Resolve the fixed position before paint so the open panel never flashes at stale coordinates.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (open) compute();
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -63,9 +62,9 @@ export function useAnchoredPosition(anchor: RefObject<HTMLElement | null>, open:
       if (followScroll) window.removeEventListener("scroll", onChange, true);
       window.removeEventListener("resize", onChange);
     };
-  }, [open, compute, followScroll]);
+  }, [open, followScroll]);
 
-  return pos;
+  return open ? pos : null;
 }
 
 /**
@@ -152,6 +151,7 @@ export function FloatingPanel({
   style,
   draggable,
   onClose,
+  onEscape,
   title,
   fit = false,
   static: isStatic = false,
@@ -166,6 +166,7 @@ export function FloatingPanel({
   style?: CSSProperties;
   draggable?: boolean;
   onClose?(): void;
+  onEscape?(): void;
   title?: string;
   /** Size the panel by its content (no max-height cap, no internal scrollbar). */
   fit?: boolean;
@@ -176,7 +177,29 @@ export function FloatingPanel({
   const { offset, handleProps, reset, dragging } = useDraggable(!!draggable);
   const internal = useRef<HTMLDivElement>(null);
   const ref = panelRef ?? internal;
+  const { id: overlayId, zIndex: overlayZIndex, activate, setElements, setOnEscape, setOnOutside } = useOverlayLayer();
+  const onCloseRef = useRef(onClose);
+  const onEscapeRef = useRef(onEscape);
   const [fitNudge, setFitNudge] = useState(0);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+    onEscapeRef.current = onEscape;
+  }, [onClose, onEscape]);
+
+  const positioned = !!pos;
+  useEffect(() => {
+    if (!open || !positioned) return;
+    setElements(() => [ref.current, anchor.current]);
+    setOnEscape(() => (onEscapeRef.current ?? onCloseRef.current)?.());
+    setOnOutside(() => onCloseRef.current?.());
+    const deactivate = activate("popover");
+    return () => {
+      deactivate();
+      setOnEscape(undefined);
+      setOnOutside(undefined);
+    };
+  }, [open, positioned, ref, anchor, activate, setElements, setOnEscape, setOnOutside]);
 
   useEffect(() => {
     if (open) reset();
@@ -199,40 +222,44 @@ export function FloatingPanel({
   const headerH = draggable ? 34 : 0;
 
   return createPortal(
-    <div
-      ref={ref}
-      className={cn("fixed z-[80] overflow-hidden rounded-2xl border border-border-strong bg-surface shadow-pop", !moved && "animate-scale-in", className)}
-      style={{
-        top: Math.max(MARGIN, pos.top + fitNudge) + offset.y,
-        left: pos.left + offset.x,
-        width: pos.width,
-        transform: pos.placement === "top" && !moved ? "translateY(-100%)" : undefined,
-        transformOrigin: pos.placement === "top" ? "bottom center" : "top center",
-        transition: dragging ? "none" : undefined,
-        ...style,
-      }}
-    >
-      {draggable && (
-        <div className="flex items-center gap-2 border-b border-border bg-surface-2/60 px-2 py-1.5">
-          <span className="drag-handle flex flex-1 items-center justify-center gap-1.5 py-0.5 text-subtle" {...handleProps} title="Drag to move" aria-label="Drag to move this menu">
-            <GripHorizontal className="h-3.5 w-3.5" />
-            {title && <span className="truncate text-[11px] font-medium">{title}</span>}
-          </span>
-          {onClose && (
-            <button type="button" onClick={onClose} aria-label="Close menu" className="rounded-lg p-1 text-subtle transition hover:bg-surface-3 hover:text-fg">
-              <X className="h-3.5 w-3.5" />
-            </button>
-          )}
-        </div>
-      )}
-      {fit ? (
-        <div>{children}</div>
-      ) : (
-        <div style={{ maxHeight: pos.maxHeight - headerH }} className="overflow-y-auto no-scrollbar">
-          {children}
-        </div>
-      )}
-    </div>,
+    <OverlayParent id={overlayId}>
+      <div
+        ref={ref}
+        data-overlay-kind="popover"
+        className={cn("fixed overflow-hidden rounded-2xl border border-border-strong bg-surface shadow-pop", !moved && "animate-scale-in", className)}
+        style={{
+          zIndex: overlayZIndex || 100,
+          top: Math.max(MARGIN, pos.top + fitNudge) + offset.y,
+          left: pos.left + offset.x,
+          width: pos.width,
+          transform: pos.placement === "top" && !moved ? "translateY(-100%)" : undefined,
+          transformOrigin: pos.placement === "top" ? "bottom center" : "top center",
+          transition: dragging ? "none" : undefined,
+          ...style,
+        }}
+      >
+        {draggable && (
+          <div className="flex items-center gap-2 border-b border-border bg-surface-2/60 px-2 py-1.5">
+            <span className="drag-handle flex flex-1 items-center justify-center gap-1.5 py-0.5 text-subtle" {...handleProps} title="Drag to move" aria-label="Drag to move this menu">
+              <GripHorizontal className="h-3.5 w-3.5" />
+              {title && <span className="truncate text-[11px] font-medium">{title}</span>}
+            </span>
+            {onClose && (
+              <button type="button" onClick={onClose} aria-label="Close menu" className="rounded-lg p-1 text-subtle transition hover:bg-surface-3 hover:text-fg">
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+        )}
+        {fit ? (
+          <div>{children}</div>
+        ) : (
+          <div style={{ maxHeight: pos.maxHeight - headerH }} className="overflow-y-auto no-scrollbar">
+            {children}
+          </div>
+        )}
+      </div>
+    </OverlayParent>,
     document.body,
   );
 }

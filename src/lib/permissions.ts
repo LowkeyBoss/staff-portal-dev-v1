@@ -184,6 +184,8 @@ export type Permission =
   | "view:teams"
   | "manage:teams"
   | "manage:applications"
+  | "view:staff_applications"
+  | "view:staff_applications_bypass"
   | "team:edit_profile"
   | "team:post_bulletin"
   | "team:assign_training"
@@ -204,6 +206,7 @@ const SENIOR: Permission[] = [
   ...BASE, "view:staff_history", "view:team_standings", "view:mentorship", "manage:requests", "manage:warnings", "team:post_bulletin", "team:commend",
   // Resource authoring: Senior Moderator and above may create and publish their own resources.
   "view:resource_manager", "create:resources", "publish:own_resources", "restore:resource_versions",
+  "view:staff_applications",
 ];
 const ADMIN: Permission[] = [
   ...SENIOR, "view:sessions", "manage:sessions", "export:data", "manage:account_status", "view:staff_records", "manage:standing", "manage:mentorship", "view:team_evaluations", "view:analytics", "view:management", "view:sensitive_info", "view:audit",
@@ -214,6 +217,7 @@ const ADMIN: Permission[] = [
   "view:handbook_manager", "manage:handbook", "publish:handbook", "restore:handbook_versions",
   "manage:resources", "view:article_manager", "manage:other_authors_articles",
   "view:calendar_manager", "manage:calendar_events",
+  "view:staff_applications_bypass",
 ];
 const OWNER: Permission[] = [...ADMIN, "view:ip_details", "view:login_history", "manage:staff_records", "manage:changelog", "manage:animated_backgrounds", "manage:admins", "manage:permissions", "manage:portal", "manage:teams", "manage:applications"];
 

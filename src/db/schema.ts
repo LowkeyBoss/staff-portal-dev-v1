@@ -390,7 +390,7 @@ export const documents = pgTable(
   ],
 );
 
-/** Immutable history. A restore appends a new revision, never rewrites one. */
+/** Published history is immutable; restoring selects an existing revision without appending a new one. */
 export const documentRevisions = pgTable(
   "document_revisions",
   {
@@ -428,11 +428,33 @@ export const documentCollaborators = pgTable(
     /** editor — reserved for future levels; publishing stays with the author. */
     role: text("role").notNull().default("editor"),
     addedBy: text("added_by"),
+    /** Collaborators must explicitly accept before editing. */
+    acknowledgedAt: timestamp("acknowledged_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     uniqueIndex("document_collaborators_doc_staff_key").on(t.documentId, t.staffId),
     index("document_collaborators_staff_idx").on(t.staffId),
+  ],
+);
+
+/** Each contributor's unpublished work is isolated from the author's working copy. */
+export const documentCollaboratorDrafts = pgTable(
+  "document_collaborator_drafts",
+  {
+    id: text("id").primaryKey(),
+    documentId: text("document_id").notNull().references(() => documents.id, { onDelete: "cascade" }),
+    staffId: text("staff_id").notNull().references(() => staffAccounts.id, { onDelete: "cascade" }),
+    /** Full editable snapshot submitted by this collaborator, never reader-visible. */
+    payload: jsonb("payload").notNull(),
+    /** Main-document timestamp on which this contribution was based. */
+    baseDocumentUpdatedAt: timestamp("base_document_updated_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("document_collaborator_drafts_doc_staff_key").on(t.documentId, t.staffId),
+    index("document_collaborator_drafts_doc_idx").on(t.documentId),
   ],
 );
 
@@ -512,3 +534,130 @@ export const calendarEvents = pgTable(
   },
   (t) => [index("calendar_events_start_idx").on(t.startAt), index("calendar_events_type_idx").on(t.type)],
 );
+
+/** Persistent per-account notifications shared by collaboration and applications. */
+export const notifications = pgTable(
+  "notifications",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull().references(() => staffAccounts.id, { onDelete: "cascade" }),
+    type: text("type").notNull(),
+    title: text("title").notNull(),
+    body: text("body").notNull().default(""),
+    href: text("href"),
+    read: boolean("read").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("notifications_user_created_idx").on(t.userId, t.createdAt), index("notifications_user_read_idx").on(t.userId, t.read)],
+);
+
+/** A manually managed, immutable-on-publish staff application form version. */
+export const applicationForms = pgTable(
+  "application_forms",
+  {
+    id: text("id").primaryKey(),
+    /** Groups versions of the same manually managed form. */
+    historyKey: text("history_key").notNull(),
+    versionLabel: text("version_label").notNull(),
+    title: text("title").notNull(),
+    description: text("description").notNull().default(""),
+    /** draft | published | archived */
+    status: text("status").notNull().default("draft"),
+    questions: jsonb("questions").notNull().default([]),
+    settings: jsonb("settings").notNull().default({}),
+    isDemo: boolean("is_demo").notNull().default(false),
+    createdBy: text("created_by"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    publishedAt: timestamp("published_at", { withTimezone: true }),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex("application_forms_history_version_key").on(t.historyKey, t.versionLabel),
+    index("application_forms_status_idx").on(t.status),
+    index("application_forms_history_idx").on(t.historyKey),
+  ],
+);
+
+/** Singleton open/closed state; applications fail closed until configured. */
+export const publicApplicationRateLimitHits = pgTable(
+  "public_application_rate_limit_hits",
+  {
+    id: text("id").primaryKey(),
+    /** HMAC-SHA-256 address key only; raw client network addresses are never persisted. */
+    addressHash: text("address_hash").notNull(),
+    requestedAt: timestamp("requested_at", { withTimezone: true }).notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [index("public_application_rate_hits_address_time_idx").on(t.addressHash, t.requestedAt), index("public_application_rate_hits_expires_idx").on(t.expiresAt)],
+);
+
+export const staffApplicationSettings = pgTable(
+  "staff_application_settings",
+  {
+    id: text("id").primaryKey(),
+    open: boolean("open").notNull().default(false),
+    closedMessage: text("closed_message").notNull().default("Staff applications are currently closed."),
+    opensAt: timestamp("opens_at", { withTimezone: true }),
+    activeFormId: text("active_form_id").references(() => applicationForms.id, { onDelete: "set null" }),
+    updatedBy: text("updated_by"),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+);
+
+/** Public status transitions are append-only for a truthful operations history. */
+export const applicationStatusEvents = pgTable(
+  "application_status_events",
+  {
+    id: text("id").primaryKey(),
+    open: boolean("open").notNull(),
+    activeFormId: text("active_form_id"),
+    changedBy: text("changed_by"),
+    changedAt: timestamp("changed_at", { withTimezone: true }).notNull().defaultNow(),
+    note: text("note"),
+  },
+  (t) => [index("application_status_events_changed_idx").on(t.changedAt)],
+);
+
+/** Append-only form lifecycle events; question payloads remain on immutable versions. */
+export const applicationFormEvents = pgTable(
+  "application_form_events",
+  {
+    id: text("id").primaryKey(),
+    formId: text("form_id").notNull().references(() => applicationForms.id, { onDelete: "restrict" }),
+    action: text("action").notNull(),
+    actorId: text("actor_id"),
+    detail: jsonb("detail"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("application_form_events_form_idx").on(t.formId), index("application_form_events_created_idx").on(t.createdAt)],
+);
+
+/** Responses are immutable and keep the exact form/question snapshot they answered. */
+export const applicationSubmissions = pgTable(
+  "application_submissions",
+  {
+    id: text("id").primaryKey(),
+    formId: text("form_id").notNull().references(() => applicationForms.id, { onDelete: "restrict" }),
+    formVersion: text("form_version").notNull(),
+    formSnapshot: jsonb("form_snapshot").notNull(),
+    applicantStaffId: text("applicant_staff_id").references(() => staffAccounts.id, { onDelete: "set null" }),
+    applicantName: text("applicant_name").notNull(),
+    applicantEmail: text("applicant_email").notNull(),
+    answers: jsonb("answers").notNull(),
+    /** new | reviewing | shortlisted | declined | accepted | withdrawn */
+    status: text("status").notNull().default("new"),
+    isDemo: boolean("is_demo").notNull().default(false),
+    submittedAt: timestamp("submitted_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedBy: text("updated_by"),
+  },
+  (t) => [index("application_submissions_form_idx").on(t.formId), index("application_submissions_staff_idx").on(t.applicantStaffId), index("application_submissions_submitted_idx").on(t.submittedAt), index("application_submissions_status_idx").on(t.status)],
+);
+
+/** Applicants choose whether their own history may be shown on their staff profile. */
+export const staffApplicationPrivacy = pgTable("staff_application_privacy", {
+  staffId: text("staff_id").primaryKey().references(() => staffAccounts.id, { onDelete: "cascade" }),
+  showHistory: boolean("show_history").notNull().default(false),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});

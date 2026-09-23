@@ -129,13 +129,29 @@ test("resource lifecycle: author publishes own work; collaborators cannot", asyn
   assert.ok(withCollab.collaborators.some((c) => c.staffId === "PH-0006"));
 
   login("PH-0006"); // Aidyn, collaborator
-  await admin.saveDraft(created.id, { content: "## First version\n\nEdited by a collaborator." });
+  await denied(() => admin.saveDraft(created.id, {
+    content: "## First version\n\nEdited by a collaborator.",
+    baseDocumentUpdatedAt: created.updatedAt, collaboratorDraftUpdatedAt: null,
+  }), "collaborator must acknowledge before editing");
+  await admin.acknowledgeCollaborator(created.id);
+  const contribution = await admin.saveDraft(created.id, {
+    content: "## First version\n\nEdited by a collaborator.",
+    baseDocumentUpdatedAt: created.updatedAt, collaboratorDraftUpdatedAt: null,
+  });
+  assert.equal(contribution.content, created.content, "contributor edits must not mutate the author's working copy");
+  assert.equal(contribution.collaboratorDrafts[0].payload.content, "## First version\n\nEdited by a collaborator.");
   await denied(() => admin.publish(created.id), "collaborator must not publish someone else's resource");
 
   login("PH-0005"); // back to the author
+  const reviewCopy = (await admin.list("resource")).find((document) => document.id === created.id);
+  assert.equal(reviewCopy.content, created.content);
+  const accepted = await admin.acceptCollaboratorDraft(created.id, "PH-0006");
+  assert.equal(accepted.content, "## First version\n\nEdited by a collaborator.");
+  assert.equal(accepted.publishedContent, null, "acceptance changes the author draft, not the published copy");
+  assert.equal(accepted.version, created.version, "acceptance does not create a version");
+  assert.equal(accepted.collaboratorDrafts.length, 0);
   const published = await admin.publish(created.id, { changeSummary: "Collaborator edit, author publish." });
   assert.equal(published.status, "published");
-
   // Publish bumped the version and cannot collide with existing versions.
   const revisions = await admin.revisions(created.id);
   const versions = revisions.map((r) => r.version);
@@ -204,11 +220,13 @@ test("renaming a slug keeps the old address working", async () => {
   login("PH-0005");
   const created = await admin.create({ type: "resource", title: "Renamed Guide", description: "slug redirect test", category: "guides", content: "Body." });
   const oldSlug = created.slug;
-  await admin.publish(created.id, { changeSummary: "go live" });
+  const firstPublished = await admin.publish(created.id, { changeSummary: "go live" });
   const newSlug = uniq("renamed-guide");
-  const renamed = await admin.saveDraft(created.id, { slug: newSlug });
+  const renamed = await admin.saveDraft(created.id, {
+    slug: newSlug, baseDocumentUpdatedAt: firstPublished.updatedAt, collaboratorDraftUpdatedAt: null,
+  });
   assert.equal(renamed.slug, newSlug);
-  await admin.publish(created.id, { changeSummary: "rename", bump: "patch" });
+  await admin.publish(created.id, { changeSummary: "rename" });
   const byOld = await resourceService.getBySlug(oldSlug);
   assert.ok(byOld, "old slug must redirect, not 404");
   assert.equal(byOld.slug, newSlug);
@@ -218,32 +236,30 @@ test("renaming a slug keeps the old address working", async () => {
   login(null);
 });
 
-test("restoring a version creates a new version instead of rewriting history", async () => {
+test("restoring historical content makes that existing version current without adding history", async () => {
   login("PH-0005");
   const created = await admin.create({ type: "resource", title: "Restore Test", description: "history test", category: "guides", content: "## V1\n\nOriginal body." });
-  await admin.publish(created.id, { changeSummary: "v1" });
-  const v1 = publishedVersion(await admin.revisions(created.id));
-  await admin.saveDraft(created.id, { content: "## V2\n\nCompletely rewritten." });
+  const firstPublished = await admin.publish(created.id, { changeSummary: "v1" });
+  const v1 = firstPublished.version;
+  const savedV2 = await admin.saveDraft(created.id, {
+    content: "## V2\n\nCompletely rewritten.",
+    baseDocumentUpdatedAt: firstPublished.updatedAt, collaboratorDraftUpdatedAt: null,
+  });
   const second = await admin.publish(created.id, { changeSummary: "v2 rewrite" });
   assert.notEqual(second.version, v1);
 
   const revisionsBefore = await admin.revisions(created.id);
-  const firstRevision = revisionsBefore.find((r) => r.version === v1);
+  const firstRevision = revisionsBefore.find((revision) => revision.version === v1);
   const restored = await admin.restoreRevision(created.id, firstRevision.id);
   const revisionsAfter = await admin.revisions(created.id);
-  assert.ok(revisionsAfter.length > revisionsBefore.length, "restore must append, not overwrite");
-  assert.ok(!revisionsAfter.some((r) => r.version === v1 && r.id !== firstRevision.id && r.version !== restored.version && false));
+  assert.equal(revisionsAfter.length, revisionsBefore.length, "restore must not add a revision");
+  assert.equal(restored.version, v1, "the selected historical version becomes current");
   assert.match((await resourceService.getBySlug(restored.slug)).content, /Original body\./);
-  // The old versions are all still present (history is append-only).
-  for (const version of [v1, second.version, restored.version]) {
-    assert.ok(revisionsAfter.some((r) => r.version === version), `v${version} missing from history`);
-  }
+  assert.ok(revisionsAfter.some((revision) => revision.version === second.version), "later history remains intact");
+  assert.equal(revisionsAfter.some((revision) => revision.kind === "restored"), false, "restore does not fabricate a new version row");
+  assert.ok(store.getState().audit.some((entry) => entry.action === "document.version_restored" && entry.targetId === created.id));
   await admin.archive(created.id);
   login(null);
-
-  function publishedVersion(revisions) {
-    return revisions.find((r) => r.kind === "published")?.version ?? revisions[0].version;
-  }
 });
 
 test("calendar management: admins create events; seniors cannot", async () => {

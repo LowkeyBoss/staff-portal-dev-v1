@@ -47,6 +47,7 @@ function toDocument(seed: SeedDocument): PortalDocument {
     createdAt: updatedAt,
     updatedAt,
     collaborators: [],
+    collaboratorDrafts: [],
     relations: [],
   };
 }

@@ -30,8 +30,9 @@ import { RoleBadge, StandingBadge, StatusBadge, ToneChip } from "./badges";
 import { EvaluationCard, EvaluationDetailModal } from "./evaluation-card";
 import { IconText } from "@/components/ui/icon";
 import { CoverImage } from "@/components/ui/media";
+import { ProfileApplicationsTab } from "@/components/domain/profile-applications-tab";
 
-type Tab = "overview" | "evaluations" | "training" | "records" | "history";
+type Tab = "overview" | "evaluations" | "training" | "records" | "history" | "applications";
 
 export const HISTORY_META: Record<HistoryEventType, { label: string; icon: IconName; hex: string }> = {
   promotion: { label: "Promotion", icon: "historyPromotion", hex: "#34d399" },
@@ -254,12 +255,14 @@ export function StaffProfileView({ staffId, backHref }: { staffId: string; backH
   const canManage = !isSelf && can("manage:staff") && canManageRole(me.role, staff.role);
 
   const recordsVisible = isSelf || can("view:staff_records");
+  const applicationsVisible = isSelf || can("view:staff_applications");
   const tabs: TabItem<Tab>[] = [
     { value: "overview", label: "Overview" },
     ...(canSeeEvaluations ? [{ value: "evaluations" as const, label: "Evaluations", count: completedEvals.length }] : []),
     { value: "training", label: "Training" },
     ...(recordsVisible ? [{ value: "records" as const, label: "Records", count: data.records.length }] : []),
     { value: "history", label: "History", count: history.length },
+    ...(applicationsVisible ? [{ value: "applications" as const, label: "Applications" }] : []),
   ];
 
   return (
@@ -462,6 +465,8 @@ export function StaffProfileView({ staffId, backHref }: { staffId: string; backH
           </Card>
         )
       )}
+
+      {tab === "applications" && <ProfileApplicationsTab staffId={staffId} isSelf={isSelf} readOnly={readOnly} />}
 
       <EvaluationDetailModal evaluation={openEval} evaluator={openEval ? get(openEval.evaluatorId) : null} open={!!openEval} onClose={() => setOpenEval(null)} canAcknowledge={isSelf} onAcknowledge={acknowledge} />
     </div>

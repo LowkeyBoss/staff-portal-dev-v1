@@ -70,11 +70,13 @@ export function DocumentWorkbench({
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [publishOpen, setPublishOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
+  const [acknowledging, setAcknowledging] = useState(false);
 
   const author = get(doc.authorId);
   const isHandbook = doc.type === "handbook";
   const archived = doc.status === "archived" || !!doc.archivedAt;
   const readerHref = isHandbook ? `/dashboard/handbook/${doc.slug}` : `/dashboard/resources/${doc.slug}`;
+  const ownInvitation = doc.collaborators.find((collaborator) => collaborator.staffId === user.id);
 
   const run = async (key: string, fn: () => Promise<PortalDocument>, success: string, detail?: (d: PortalDocument) => string | undefined) => {
     setBusy(key);
@@ -160,11 +162,37 @@ export function DocumentWorkbench({
             ) : null}
           </div>
         </div>
-        {!rights.edit ? (
+        {!rights.edit && !ownInvitation ? (
           <p className="mt-3 rounded-lg bg-surface-2/70 px-3 py-2 text-xs text-muted">
             You can review this document but you do not have permission to change it.
             {doc.type === "handbook" ? " Handbook changes need the Manage handbook permission." : ""}
           </p>
+        ) : null}
+        {ownInvitation && !ownInvitation.acknowledgedAt ? (
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-accent/30 bg-accent/5 p-4" role="note">
+            <div>
+              <p className="text-sm font-semibold text-fg">You were invited to contribute</p>
+              <p className="mt-1 text-xs text-muted">Acknowledge before editing. Your draft will be isolated from the author copy and reviewed before publication.</p>
+            </div>
+            <Button
+              variant="primary"
+              size="sm"
+              disabled={acknowledging}
+              onClick={async () => {
+                setAcknowledging(true);
+                try {
+                  onChanged(await documentsAdminService.acknowledgeCollaborator(doc.id));
+                  toast.success("Invitation acknowledged", "You can now edit a separate contribution.");
+                } catch (error) {
+                  toast.error("Couldn't acknowledge the invitation", error instanceof Error ? error.message : undefined);
+                } finally {
+                  setAcknowledging(false);
+                }
+              }}
+            >
+              {acknowledging ? "Acknowledging…" : "Acknowledge invitation"}
+            </Button>
+          </div>
         ) : null}
       </Card>
 
@@ -185,6 +213,7 @@ export function DocumentWorkbench({
         <EditorPane
           key={`${doc.id}:${doc.updatedAt}`}
           doc={doc}
+          actorId={user.id}
           canEdit={rights.edit && !archived}
           canPublish={rights.publish && !archived}
           busy={busy !== null}
@@ -256,20 +285,23 @@ interface DraftState {
   content: string;
 }
 
-function draftOf(doc: PortalDocument): DraftState {
+function draftOf(doc: PortalDocument, actorId: string): DraftState {
+  const ownDraft = doc.authorId !== actorId ? doc.collaboratorDrafts.find((draft) => draft.staffId === actorId)?.payload : undefined;
+  const source = ownDraft ?? doc;
   return {
-    title: doc.title,
-    description: doc.description,
-    slug: doc.slug,
-    category: doc.category ?? "guides",
-    tags: [...doc.tags],
-    sections: doc.sections.map((s) => ({ ...s })),
-    content: doc.content,
+    title: source.title,
+    description: source.description,
+    slug: source.slug,
+    category: source.category ?? "guides",
+    tags: [...source.tags],
+    sections: source.sections.map((section) => ({ ...section })),
+    content: source.content,
   };
 }
 
 function EditorPane({
   doc,
+  actorId,
   canEdit,
   canPublish,
   busy,
@@ -277,6 +309,7 @@ function EditorPane({
   onPublish,
 }: {
   doc: PortalDocument;
+  actorId: string;
   canEdit: boolean;
   canPublish: boolean;
   busy: boolean;
@@ -284,13 +317,15 @@ function EditorPane({
   onPublish: () => void;
 }) {
   const toast = useToast();
-  const [draft, setDraft] = useState<DraftState>(() => draftOf(doc));
+  const [draft, setDraft] = useState<DraftState>(() => draftOf(doc, actorId));
   const [tagInput, setTagInput] = useState("");
   const [saving, setSaving] = useState(false);
   const [view, setView] = useState<"form" | "reader">("form");
 
   const isHandbook = doc.type === "handbook";
-  const dirty = useMemo(() => JSON.stringify(draft) !== JSON.stringify(draftOf(doc)), [draft, doc]);
+  const isCollaborator = doc.authorId !== actorId && doc.collaborators.some((collaborator) => collaborator.staffId === actorId);
+  const contributorDraft = doc.collaboratorDrafts.find((contribution) => contribution.staffId === actorId);
+  const dirty = useMemo(() => JSON.stringify(draft) !== JSON.stringify(draftOf(doc, actorId)), [draft, doc, actorId]);
   const words = useMemo(() => readingMinutes(documentBody({ type: doc.type, content: draft.content, sections: draft.sections })), [draft, doc.type]);
 
   const set = <K extends keyof DraftState>(key: K, value: DraftState[K]) => setDraft((d) => ({ ...d, [key]: value }));
@@ -307,6 +342,8 @@ function EditorPane({
         tags: isHandbook ? undefined : draft.tags,
         content: isHandbook ? undefined : draft.content,
         sections: isHandbook ? draft.sections : undefined,
+        baseDocumentUpdatedAt: doc.updatedAt,
+        collaboratorDraftUpdatedAt: isCollaborator ? contributorDraft?.updatedAt ?? null : null,
       });
       toast.success("Draft saved", "Readers still see the published version until you publish.");
       onSaved(updated);
@@ -355,7 +392,7 @@ function EditorPane({
         </div>
         {!canPublish && canEdit ? (
           <p className="mt-3 rounded-lg bg-surface-2/70 px-3 py-2 text-xs text-muted">
-            You are editing as a collaborator. Your changes are saved to the draft, but only the author can publish them.
+            You are contributing to an isolated draft. The author reviews your changes and remains the only person who can publish them.
           </p>
         ) : null}
       </Card>
@@ -518,13 +555,12 @@ function PublishDialog({
 }) {
   const toast = useToast();
   const [summary, setSummary] = useState("");
-  const [bump, setBump] = useState<"minor" | "patch" | "major">("minor");
   const [publishing, setPublishing] = useState(false);
 
   const publish = async () => {
     setPublishing(true);
     try {
-      const updated = await documentsAdminService.publish(doc.id, { changeSummary: summary, bump });
+      const updated = await documentsAdminService.publish(doc.id, { changeSummary: summary });
       toast.success(`Published as v${updated.version}`, "The new version is live for every reader.");
       onPublished(updated);
       onClose();
@@ -555,22 +591,9 @@ function PublishDialog({
           <span className="mb-1 block text-xs font-medium text-muted">Change summary (shown in the version history)</span>
           <textarea value={summary} onChange={(e) => setSummary(e.target.value)} rows={2} maxLength={500} placeholder="What changed in this version?" className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-fg placeholder:text-subtle focus:border-accent/60 focus:outline-none" />
         </label>
-        <label className="block text-sm">
-          <span className="mb-1 block text-xs font-medium text-muted">Version step</span>
-          <SelectMenu
-            value={bump}
-            onChange={(v) => setBump(v as typeof bump)}
-            ariaLabel="Version step"
-            options={[
-              { value: "minor", label: "Content revision (recommended)", description: `${doc.version} → next minor, e.g. 3.2.0 → 3.3.0` },
-              { value: "patch", label: "Small correction", description: "Typo or formatting fix, no content change" },
-              { value: "major", label: "Major rewrite", description: "A substantially new version of this document" },
-            ]}
-          />
-        </label>
         <p className="flex items-start gap-2 rounded-lg bg-surface-2/70 px-3 py-2 text-xs text-muted">
           <FileText className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          Admins never type version numbers. The exact next number is computed when you publish and can never collide with an existing version.
+          The system classifies the reader-visible change as major, minor, or patch using the documented content policy. You cannot override the classification or version number.
         </p>
       </div>
     </Modal>

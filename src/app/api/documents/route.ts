@@ -45,12 +45,10 @@ export const GET = protectedEndpoint(async (request) => {
   }
 
   if (url.searchParams.get("scope") === "manage") {
-    requireAnyPermission(
-      auth,
-      ...(type === "handbook"
-        ? (["view:handbook_manager", "manage:handbook"] as const)
-        : (["view:resource_manager", "create:resources", "manage:resources", "view:article_manager"] as const)),
-    );
+    // Resource results are filtered per document: authors, explicit collaborators
+    // and managers see only what they can act on. This also lets a collaborator
+    // acknowledge an invite without granting library-wide creation privileges.
+    if (type === "handbook") requireAnyPermission(auth, "view:handbook_manager", "manage:handbook");
     return NextResponse.json({ documents: await listForManagement(auth, type) });
   }
 
@@ -94,7 +92,7 @@ export const PATCH = protectedEndpoint(async (request) => {
   if (action === "publish") {
     // loadPublishable enforces author-only publishing for resources.
     const doc = await loadPublishable(auth, id);
-    return NextResponse.json({ document: await publishDocument(auth, doc, { changeSummary: body.changeSummary, bump: body.bump }) });
+    return NextResponse.json({ document: await publishDocument(auth, doc, { changeSummary: body.changeSummary }) });
   }
 
   const doc = await loadEditable(auth, id);
@@ -114,6 +112,8 @@ export const PATCH = protectedEndpoint(async (request) => {
     document: await saveDraft(auth, doc, {
       title: body.title, description: body.description, slug: body.slug, category: body.category,
       tags: body.tags, content: body.content, sections: body.sections, hidden: body.hidden,
+      baseDocumentUpdatedAt: typeof body.baseDocumentUpdatedAt === "string" ? body.baseDocumentUpdatedAt : undefined,
+      collaboratorDraftUpdatedAt: body.collaboratorDraftUpdatedAt === null || typeof body.collaboratorDraftUpdatedAt === "string" ? body.collaboratorDraftUpdatedAt : undefined,
     }),
   });
 });

@@ -6,6 +6,8 @@ import type {
 } from "@/lib/types";
 import { sleep, uid } from "@/lib/utils";
 import type { DocumentRevision, DocumentSlugAlias, PortalDocument } from "@/lib/documents";
+import type { ApplicationForm, ApplicationStatusEvent, ApplicationSubmission } from "@/lib/applications";
+import { demoApplicationForms, demoApplicationStatusHistory, demoApplicationSubmissions } from "@/data/applications-demo";
 import { STAFF_SEED } from "@/data/staff";
 import { EVALUATIONS_SEED } from "@/data/evaluations";
 import { TRAINING_PROGRESS_SEED } from "@/data/training";
@@ -47,6 +49,11 @@ export interface MockState {
   schedules: EvaluationSchedule[];
   profileLinks: Record<string, ProfileLink[]>;
   applications: StaffApplicationSettings;
+  applicationForms: ApplicationForm[];
+  applicationSubmissions: ApplicationSubmission[];
+  applicationStatusHistory: ApplicationStatusEvent[];
+  /** Explicit demo-only opt-in; unset/missing always means private. */
+  applicationPrivacy: Record<string, boolean>;
   changelog: ChangelogEntry[];
 }
 
@@ -194,7 +201,13 @@ function seed(): MockState {
     ],
     schedules: seedSchedules(staff),
     profileLinks: {},
-    applications: { open: true, closedMessage: "Staff applications are currently closed. Watch #announcements for the next recruitment round.", opensAt: null, updatedBy: "PH-0001", updatedAt: nowIso() },
+    applications: { open: true, closedMessage: "Staff applications are currently closed. Watch #announcements for the next recruitment round.", opensAt: null, activeFormId: "DEMO-APP-FORM-02", updatedBy: "PH-0001", updatedAt: nowIso() },
+    applicationForms: demoApplicationForms(),
+    applicationSubmissions: demoApplicationSubmissions(),
+    applicationStatusHistory: demoApplicationStatusHistory(),
+    // This one affirmative entry is synthetic demo consent for the sample profile. Everyone else is private by default.
+    applicationPrivacy: { "PH-0009": true },
+
     // No historical entries are seeded: the record starts when someone writes
     // one, exactly like production. The built-in V2 launch note lives in the UI.
     changelog: [],

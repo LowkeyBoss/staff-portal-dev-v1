@@ -17,6 +17,8 @@ export function useLocalStorageState<T>(key: string, initial: T): [T, (v: T | ((
   useEffect(() => {
     try {
       const raw = window.localStorage.getItem(key);
+      // Hydrate an existing browser preference after mount; the server snapshot remains deterministic.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       if (raw !== null) setValue(JSON.parse(raw) as T);
     } catch {
       /* ignore */
@@ -84,25 +86,39 @@ export function useMeasure<T extends HTMLElement>(): [RefObject<T | null>, { wid
   return [ref, size];
 }
 
+let scrollLockCount = 0;
+let previousBodyOverflow = "";
+let previousMainOverflow: string | null = null;
+let lockedMain: HTMLElement | null = null;
+
 export function useLockBodyScroll(locked: boolean) {
   useEffect(() => {
     if (!locked) return;
-    // Lock both: window scroll (public pages) and the portal's own scroll
-    // container, so nothing scrolls behind an open modal or search overlay.
-    const scroller = document.getElementById("main");
-    const prevBody = document.body.style.overflow;
-    const prevScroller = scroller?.style.overflow ?? null;
-    document.body.style.overflow = "hidden";
-    if (scroller) scroller.style.overflow = "hidden";
+    // Ref-count overlays: closing a nested dialog must not unlock the page
+    // while its parent dialog (or search surface) is still open.
+    if (scrollLockCount++ === 0) {
+      lockedMain = document.getElementById("main");
+      previousBodyOverflow = document.body.style.overflow;
+      previousMainOverflow = lockedMain?.style.overflow ?? null;
+      document.body.style.overflow = "hidden";
+      if (lockedMain) lockedMain.style.overflow = "hidden";
+    }
     return () => {
-      document.body.style.overflow = prevBody;
-      if (scroller && prevScroller !== null) scroller.style.overflow = prevScroller;
+      scrollLockCount = Math.max(0, scrollLockCount - 1);
+      if (scrollLockCount === 0) {
+        document.body.style.overflow = previousBodyOverflow;
+        if (lockedMain && previousMainOverflow !== null) lockedMain.style.overflow = previousMainOverflow;
+        lockedMain = null;
+        previousMainOverflow = null;
+      }
     };
   }, [locked]);
 }
 
 export function useMounted(): boolean {
   const [mounted, setMounted] = useState(false);
+  // Client-only portals must wait until the first mount to avoid server/client markup mismatch.
+  // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => setMounted(true), []);
   return mounted;
 }

@@ -17,9 +17,9 @@ import { ErrorState, SkeletonText } from "@/components/ui/feedback";
  * Version history for one document: every published revision, what changed,
  * the full historical content and restores.
  *
- * Restoring never rewrites history — the service publishes the old body as a
- * brand new version, which is recorded as `kind: "restored"` with a pointer
- * back to the version it came from.
+ * Restoring never rewrites history or creates a new version — the current
+ * reader-visible copy points back to the selected immutable revision, and the
+ * actor/time are preserved in the audit log.
  */
 export function VersionHistory({
   document: doc,
@@ -46,7 +46,7 @@ export function VersionHistory({
     setBusy(true);
     try {
       const updated = await documentsAdminService.restoreRevision(doc.id, revision.id);
-      toast.success(`Restored as v${updated.version}`, `The content of v${revision.version} is live again as a new version.`);
+      toast.success(`Restored v${updated.version}`, "The existing historical version is current again; history was not changed.");
       setViewing(null);
       setComparing(null);
       onRestored(updated);
@@ -141,7 +141,7 @@ export function VersionHistory({
         onClose={() => setRestoring(null)}
         confirmLabel="Restore this version"
         title={`Restore v${restoring?.version}?`}
-        description="The current live content is replaced by this version and the restore is published as a new version. Nothing is deleted — every version stays in the history."
+        description="The current live and working content will point to this existing revision, and the displayed current version will return to its historical number. No revision or version will be created; the restore remains in the audit log."
         onConfirm={async () => {
           const rev = restoring;
           setRestoring(null);
