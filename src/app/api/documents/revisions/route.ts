@@ -40,8 +40,8 @@ export const GET = protectedEndpoint(async (request) => {
 });
 
 /**
- * POST /api/documents/revisions — restore a previous version.
- * The restore appends a new version; earlier history is never rewritten.
+ * POST /api/documents/revisions — promote historical content to the current document.
+ * Restore does not append a revision/version; the audit log records the action.
  */
 export const POST = protectedEndpoint(async (request) => {
   const auth = await authorize(request, undefined, { mutation: true });
