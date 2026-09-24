@@ -4,7 +4,17 @@ import { createContext, useCallback, useContext, useEffect, useId, useRef, useSt
 
 export type OverlayKind = "dialog" | "popover" | "search" | "critical";
 /**
- * Dashboard stacking contract:
+ * Dashboard stacking contract (documented in `docs/layering.md`):
+ *
+ *   0 … 99      page content (cards, tables, sticky headers)
+ *   100 … 899   docked shell chrome: sidebar, top bar, mobile nav
+ *   1 000 +     EVERY managed overlay, allocated by `computeOverlayZIndex`
+ *               (root order × 1e6 + nesting depth × 1e4 + arrival sequence), so a
+ *               nested popover always sits above its parent dialog and newer
+ *               root layers above older ones — never a hand-picked number.
+ *   1.00001e9   toast viewport: transient, must stay readable above an open dialog
+ *   2 147 483 647  impersonation viewport frame (reserved, non-interactive)
+ *
  * - Managed dialogs, popovers and search layers stay at or below 1,000,000,000.
  * - The body-portalled impersonation viewport indicator reserves the browser's
  *   maximum practical CSS z-index (2,147,483,647), so it frames even active UI.
@@ -12,6 +22,12 @@ export type OverlayKind = "dialog" | "popover" | "search" | "critical";
  * higher component-local z-index values.
  */
 export const MAX_INTERACTIVE_OVERLAY_Z_INDEX = 1_000_000_000;
+/**
+ * Toasts are transient status messages: they must remain visible while a dialog
+ * is open (a renewal result, for example) but must never swallow input, so they
+ * are pointer-events-none except on the cards themselves.
+ */
+export const TOAST_Z_INDEX = MAX_INTERACTIVE_OVERLAY_Z_INDEX + 10_000;
 export const IMPERSONATION_INDICATOR_Z_INDEX = 2_147_483_647;
 
 /** Pure layer-order policy, shared by every managed portal and verified in tests. */

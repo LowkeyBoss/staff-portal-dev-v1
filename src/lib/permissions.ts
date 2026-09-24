@@ -119,6 +119,15 @@ export const ACCOUNT_STATUS_META: Record<AccountStatus, { label: string; icon: I
 export type Permission =
   | "view:staff_records"
   | "manage:staff_records"
+  | "create:staff_records"
+  | "edit:staff_records"
+  | "resolve:staff_records"
+  | "archive:staff_records"
+  | "delete:staff_records"
+  | "create:staff_history"
+  | "edit:staff_history"
+  | "delete:staff_history"
+  | "manage:staff_history"
   | "manage:standing"
   | "manage:mentorship"
   | "manage:changelog"
@@ -218,6 +227,9 @@ const SENIOR: Permission[] = [
 ];
 const ADMIN: Permission[] = [
   ...SENIOR, "view:sessions", "manage:sessions", "export:data", "manage:account_status", "view:staff_records", "manage:standing", "manage:mentorship", "view:team_evaluations", "view:analytics", "view:management", "view:sensitive_info", "view:audit",
+  // Staff Records (sensitive) and Staff History authoring are administrative.
+  "create:staff_records", "edit:staff_records", "resolve:staff_records", "archive:staff_records",
+  "create:staff_history", "edit:staff_history", "manage:staff_history",
   "view:impersonation", "manage:staff", "manage:evaluations", "manage:training", "manage:announcements", "manage:suggestions",
   "view:tools", "team:edit_profile", "team:assign_training", "team:issue_warning", "team:change_rank",
   "team:schedule_evaluation", "team:publish_evaluation",
@@ -228,7 +240,9 @@ const ADMIN: Permission[] = [
   "view:staff_applications_bypass",
 ];
 const OWNER: Permission[] = [
-  ...ADMIN, "view:ip_details", "view:login_history", "manage:staff_records", "manage:changelog", "manage:animated_backgrounds", "manage:admins", "manage:permissions", "manage:portal", "manage:teams",
+  ...ADMIN, "view:ip_details", "view:login_history", "manage:staff_records", "manage:changelog",
+  // Deleting a formal record or erasing a history event is elevated: Owner only by default.
+  "delete:staff_records", "delete:staff_history", "manage:animated_backgrounds", "manage:admins", "manage:permissions", "manage:portal", "manage:teams",
   "view:application_forms", "create:application_forms", "edit:application_forms", "publish:application_forms",
   "manage:application_availability", "manage:application_versions", "restore:application_versions",
   "view:application_submissions", "manage:application_submissions",

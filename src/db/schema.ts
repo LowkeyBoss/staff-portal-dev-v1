@@ -287,9 +287,9 @@ export const staffRecords = pgTable(
       .notNull()
       .references(() => staffAccounts.id, { onDelete: "cascade" }),
     createdBy: text("created_by"),
-    /** warning | concern | note */
+    /** warning | concern | note — coarse family, kept for the warnings pipeline. */
     kind: text("kind").notNull(),
-    /** verbal | documented | final (warnings only) */
+    /** verbal | documented | final (legacy warning ladder) */
     severity: text("severity"),
     title: text("title").notNull(),
     body: text("body").notNull().default(""),
@@ -302,16 +302,77 @@ export const staffRecords = pgTable(
     reviewAt: timestamp("review_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    /** Specific Staff Records type (see src/lib/staff-records.ts). */
+    recordType: text("record_type"),
+    /** informational | low | moderate | high | critical */
+    severityLevel: text("severity_level"),
+    /** Author-supplied reason/category. */
+    reasonCategory: text("reason_category"),
+    /** When the incident/decision happened — may pre-date the row. */
+    occurredAt: timestamp("occurred_at", { withTimezone: true }),
+    /** Whether the stored time-of-day is meaningful. */
+    occurredHasTime: boolean("occurred_has_time").notNull().default(false),
+    followUpAt: timestamp("follow_up_at", { withTimezone: true }),
+    /** Internal-only notes. */
+    internalNotes: text("internal_notes").notNull().default(""),
+    /** [{ id, label, reference, note, addedAt, addedBy }] */
+    attachments: jsonb("attachments").notNull().default([]),
+    updatedBy: text("updated_by"),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    archivedBy: text("archived_by"),
   },
-  (t) => [index("staff_records_staff_idx").on(t.staffId), index("staff_records_kind_idx").on(t.kind)],
+  (t) => [
+    index("staff_records_staff_idx").on(t.staffId),
+    index("staff_records_kind_idx").on(t.kind),
+    index("staff_records_type_idx").on(t.recordType),
+    index("staff_records_occurred_idx").on(t.occurredAt),
+  ],
+);
+
+/**
+ * Managed Staff History entries — the human-authored timeline shown on a staff
+ * profile. Distinct from `staffHistory`, which records system-side rank/standing
+ * transitions; both feeds are merged and sorted newest-first for display.
+ */
+export const staffHistoryEntries = pgTable(
+  "staff_history_entries",
+  {
+    id: text("id").primaryKey(),
+    staffId: text("staff_id")
+      .notNull()
+      .references(() => staffAccounts.id, { onDelete: "cascade" }),
+    eventType: text("event_type").notNull(),
+    title: text("title").notNull(),
+    description: text("description").notNull().default(""),
+    /** Author-chosen icon key; null falls back to the event type default. */
+    icon: text("icon"),
+    occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull().defaultNow(),
+    hasTime: boolean("has_time").notNull().default(false),
+    /** Free-form reference (ticket, thread, document id…). */
+    reference: text("reference"),
+    metadata: jsonb("metadata").notNull().default({}),
+    createdBy: text("created_by"),
+    updatedBy: text("updated_by"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+  },
+  (t) => [
+    index("staff_history_entries_staff_idx").on(t.staffId),
+    index("staff_history_entries_occurred_idx").on(t.occurredAt),
+  ],
 );
 
 export const changelogEntries = pgTable(
   "changelog_entries",
   {
     id: text("id").primaryKey(),
-    /** e.g. 2.1.0 */
-    version: text("version").notNull(),
+    /**
+     * Optional build identifier. The changelog is a chronological development
+     * log, not a release index: a change without a meaningful version simply
+     * has none, and one is never invented.
+     */
+    version: text("version"),
     title: text("title").notNull(),
     summary: text("summary").notNull().default(""),
     /** draft | published | archived */
@@ -323,8 +384,23 @@ export const changelogEntries = pgTable(
     createdByName: text("created_by_name"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    /** Semantic category for single-change entries. */
+    category: text("category"),
+    /** Long-form description of a single change. */
+    description: text("description").notNull().default(""),
+    /**
+     * Authoritative moment the change happened. Primary chronological sort key.
+     * `null` only for legacy entries whose real time is unknown.
+     */
+    occurredAt: timestamp("occurred_at", { withTimezone: true }),
+    /** "datetime" when a real time is known, "date" when only the date is. */
+    timePrecision: text("time_precision").notNull().default("datetime"),
+    /** Product area / system the change belongs to. */
+    area: text("area"),
+    /** user | system — where the entry came from. */
+    source: text("source").notNull().default("user"),
   },
-  (t) => [index("changelog_version_idx").on(t.version)],
+  (t) => [index("changelog_version_idx").on(t.version), index("changelog_occurred_idx").on(t.occurredAt)],
 );
 
 /* ------------------------------------------------------------------ */

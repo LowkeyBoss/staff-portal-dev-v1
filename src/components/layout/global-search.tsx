@@ -126,7 +126,8 @@ export function GlobalSearch({ open, onClose }: { open: boolean; onClose(): void
       <div className="fixed inset-0 flex items-start justify-center p-3 pt-[9vh] sm:p-6 sm:pt-[12vh]" style={{ zIndex: zIndex || 1200 }} data-overlay-kind="search">
         <button type="button" className="absolute inset-0 animate-fade-in bg-black/60 backdrop-blur-md" onClick={closeSearch} aria-label="Close search" />
 
-      <div ref={panelRef} role="dialog" aria-modal="true" aria-label="Search the portal" tabIndex={-1} className="relative w-full max-w-2xl animate-scale-in overflow-hidden rounded-3xl border border-border-strong bg-surface/95 shadow-pop backdrop-blur-2xl outline-none" onKeyDown={onKeyDown}>
+      <div ref={panelRef} role="dialog" aria-modal="true" aria-label="Search the portal" tabIndex={-1} className="modal-panel relative w-full max-w-2xl animate-scale-in overflow-hidden rounded-3xl border border-border-strong bg-surface/95 shadow-pop backdrop-blur-2xl outline-none" onKeyDown={onKeyDown}>
+        <span className="modal-sheen pointer-events-none absolute inset-x-0 top-0 h-px" aria-hidden="true" />
         {/* accent aura */}
         <div className="pointer-events-none absolute -top-24 left-1/2 h-48 w-96 -translate-x-1/2 rounded-full bg-brand opacity-25 blur-3xl" aria-hidden />
 
@@ -142,11 +143,19 @@ export function GlobalSearch({ open, onClose }: { open: boolean; onClose(): void
             aria-label="Search"
             className="h-16 flex-1 bg-transparent text-base text-fg placeholder:text-subtle focus:outline-none sm:text-lg"
           />
-          {query ? (
+          {query && (
             <button type="button" onClick={() => setQuery("")} aria-label="Clear search" className="rounded-lg p-1.5 text-subtle transition hover:bg-surface-2 hover:text-fg"><X className="h-4 w-4" /></button>
-          ) : (
-            <button type="button" onClick={closeSearch} className="hidden sm:block"><Kbd>Esc</Kbd></button>
           )}
+          {/* Consistent with every other dialog: an explicit, labelled close control. */}
+          <button
+            type="button"
+            onClick={closeSearch}
+            aria-label="Close search"
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-xl text-muted transition hover:bg-surface-2 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+          >
+            <X className="h-4 w-4" />
+          </button>
+          <span className="hidden sm:block"><Kbd>Esc</Kbd></span>
         </div>
 
         <div className="relative max-h-[58vh] overflow-y-auto no-scrollbar p-2.5">

@@ -8,6 +8,7 @@ import { ApiError, loadPermissionSnapshot, type PermissionSnapshot } from "@/ser
 import { invalidateAsyncCache } from "@/hooks/use-async";
 import { SENSITIVE_PERMISSIONS, evaluatePermission, hasPermission, setPermissionOverrides, type Permission } from "@/lib/permissions";
 import { AuthError } from "@/lib/auth-error";
+import { type SessionRenewalResult } from "@/lib/session-warning";
 import { auditService, authService, permissionsService, staffService, subscribeToChanges } from "@/services";
 import { clearLegacyClientAuthStorage, identityFromUser, apiStartImpersonation, apiStopImpersonation, type ApiUser } from "@/services/api/auth";
 
@@ -47,7 +48,14 @@ interface AuthContextValue {
   sessionExpiresAt: string | null;
   tokenVersion: number | null;
   secondsRemaining: number | null;
-  extendSession(): Promise<void>;
+  /**
+   * `expiresAt` and `secondsRemaining` as one atomic pair. Consumers MUST read
+   * the countdown from here: reading the two values from separate state meant a
+   * render could pair a *new* expiry with a *stale* remaining-seconds value,
+   * which is what re-opened the expiration dialog right after it was dismissed.
+   */
+  sessionClock: { expiresAt: string; secondsRemaining: number } | null;
+  extendSession(): Promise<SessionRenewalResult>;
 
   /* Permission overrides */
   permissionCatalog: PermissionGroup[];
@@ -83,7 +91,8 @@ export function AuthProvider({
   const [overrides, setOverrides] = useState<PermissionOverride[]>([]);
   const [sessionExpiresAt, setSessionExpiresAt] = useState<string | null>(initial ? (bootstrap?.user.tokenExpiresAt ?? null) : null);
   const [tokenVersion, setTokenVersion] = useState<number | null>(initial ? (bootstrap?.user.tokenVersion ?? null) : null);
-  const [secondsRemaining, setSecondsRemaining] = useState<number | null>(null);
+  const [sessionClock, setSessionClock] = useState<{ expiresAt: string; secondsRemaining: number } | null>(null);
+  const secondsRemaining = sessionClock?.secondsRemaining ?? null;
 
   const [permissionSnapshot, setPermissionSnapshot] = useState<PermissionSnapshot | null>(null);
   const [permissionError, setPermissionError] = useState(false);
@@ -218,21 +227,44 @@ export function AuthProvider({
 
   useEffect(() => subscribeToChanges(() => void reloadOverrides()), [reloadOverrides]);
 
-  /* Session countdown + hard expiry. */
+  /**
+   * Session countdown + hard expiry.
+   *
+   * The expiry and the remaining time are written as a single state object so
+   * every consumer sees a consistent pair (see `sessionClock` above). The tick
+   * also runs immediately whenever the expiry changes, so a renewal is visible
+   * in the very same commit that closes the warning dialog.
+   */
+  const realUserRef = useRef(realUser);
+  useEffect(() => {
+    realUserRef.current = realUser;
+  }, [realUser]);
+  const expiring = useRef(false);
+
   useEffect(() => {
     if (!sessionExpiresAt) {
-      setSecondsRemaining(null);
+      setSessionClock(null);
+      expiring.current = false;
       return;
     }
+    let cancelled = false;
     const tick = () => {
+      if (cancelled) return;
       const left = Math.max(0, Math.round((new Date(sessionExpiresAt).getTime() - Date.now()) / 1000));
-      setSecondsRemaining(left);
-      if (left === 0 && realUser) void authService.logout().then(() => setStatus("unauthenticated"));
+      setSessionClock({ expiresAt: sessionExpiresAt, secondsRemaining: left });
+      if (left === 0 && realUserRef.current && !expiring.current) {
+        // Sign out once, not once per tick.
+        expiring.current = true;
+        void authService.logout().then(() => { setStatus("unauthenticated"); setSessionClock(null); expiring.current = false; });
+      }
     };
     tick();
     const t = setInterval(tick, 1000);
-    return () => clearInterval(t);
-  }, [sessionExpiresAt, realUser]);
+    return () => {
+      cancelled = true;
+      clearInterval(t);
+    };
+  }, [sessionExpiresAt]);
 
   const login = useCallback(async (identifier: string, password: string, remember: boolean) => {
     const u = await authService.login(identifier, password, remember);
@@ -252,6 +284,7 @@ export function AuthProvider({
     setImpersonating(null);
     setDemoRoleState(null);
     setSessionExpiresAt(null);
+    setSessionClock(null);
     setStatus("unauthenticated");
     setPermissionSnapshot(null); snapshotRef.current = null; invalidateAsyncCache();
     if (typeof window !== "undefined") window.localStorage.removeItem(APP_CONFIG.storage.impersonation);
@@ -335,14 +368,31 @@ export function AuthProvider({
 
   const canAny = useCallback((permissions: Permission[]) => permissions.some((p) => can(p)), [can]);
 
-  const extendSession = useCallback(async () => {
-    const next = await authService.extendSession();
-    if (next) {
-      setSessionExpiresAt(next.expiresAt);
-      setTokenVersion(next.tokenVersion);
-    } else {
+  /**
+   * Explicit renewal ("Extend Session").
+   *
+   * Writes the new expiry AND the matching countdown in one commit, then marks
+   * the new lifetime as already handled so nothing downstream can raise a second
+   * expiration notification. A refusal or failure is reported back to the single
+   * caller (the session guard) instead of emitting its own toast, which is what
+   * used to produce the duplicate popup.
+   */
+  const extendSession = useCallback(async (): Promise<SessionRenewalResult> => {
+    try {
+      const next = await authService.extendSession();
+      if (next?.expiresAt) {
+        const expiresAt = next.expiresAt;
+        setSessionExpiresAt(expiresAt);
+        setTokenVersion(next.tokenVersion ?? null);
+        setSessionClock({ expiresAt, secondsRemaining: Math.max(0, Math.round((new Date(expiresAt).getTime() - Date.now()) / 1000)) });
+        expiring.current = false;
+        return { ok: true, expiresAt };
+      }
       // The server refused renewal (expired/revoked) — re-validate so the guard signs out.
       await refresh();
+      return { ok: false, reason: "refused" };
+    } catch (error) {
+      return { ok: false, reason: "error", message: error instanceof Error ? error.message : undefined };
     }
   }, [refresh]);
 
@@ -350,9 +400,10 @@ export function AuthProvider({
     () => ({
       user, realUser, status, login, logout, refresh, can, canAny, demoRole, setDemoRole, updateProfile,
       impersonating, startImpersonation, stopImpersonation, readOnly: !!impersonating,
-      sessionExpiresAt, tokenVersion, secondsRemaining, extendSession, permissionCatalog, overrides, reloadOverrides,
+      sessionExpiresAt, tokenVersion, secondsRemaining, sessionClock, extendSession,
+      permissionCatalog, overrides, reloadOverrides,
     }),
-    [user, realUser, status, login, logout, refresh, can, canAny, demoRole, setDemoRole, updateProfile, impersonating, startImpersonation, stopImpersonation, sessionExpiresAt, tokenVersion, secondsRemaining, extendSession, permissionCatalog, overrides, reloadOverrides],
+    [user, realUser, status, login, logout, refresh, can, canAny, demoRole, setDemoRole, updateProfile, impersonating, startImpersonation, stopImpersonation, sessionExpiresAt, tokenVersion, secondsRemaining, sessionClock, extendSession, permissionCatalog, overrides, reloadOverrides],
   );
 
   const blocked = IS_PRODUCTION && status === "authenticated" && (!permissionSnapshot || permissionError);

@@ -2,8 +2,9 @@ import { APP_CONFIG } from "@/config/app.config";
 import type {
   ActivityItem, Announcement, AuditAction, AuditEntry, AuditSeverity, CalendarEvent, ChangelogEntry, Commendation, Evaluation,
   EvaluationSchedule, HistoryEvent, Mentorship, Notification, PermissionOverride, ProfileLink, SessionInfo, StaffApplicationSettings,
-  StaffMember, StaffRequest, StaffWarning, Suggestion, Team, TrainingProgressRecord,
+  StaffMember, StaffRecord, StaffRequest, StaffWarning, Suggestion, Team, TrainingProgressRecord,
 } from "@/lib/types";
+import type { StaffHistoryEntry } from "@/lib/staff-history";
 import { sleep, uid } from "@/lib/utils";
 import type { DocumentRevision, DocumentSlugAlias, PortalDocument } from "@/lib/documents";
 import type { ApplicationForm, ApplicationStatusEvent, ApplicationSubmission } from "@/lib/applications";
@@ -14,6 +15,8 @@ import { TRAINING_PROGRESS_SEED } from "@/data/training";
 import { ACTIVITY_SEED, ANNOUNCEMENTS_SEED, CALENDAR_SEED, HISTORY_SEED, NOTIFICATIONS_SEED } from "@/data/feed";
 import { REQUESTS_SEED, SUGGESTIONS_SEED } from "@/data/community";
 import { initialRevision, seedDemoDocuments } from "./documents-seed";
+import { demoStaffHistoryEntries, demoStaffRecords } from "@/data/staff-governance-demo";
+import { CHANGELOG_SEED_VERSION, DEVELOPMENT_CHANGELOG } from "@/data/development-changelog";
 
 /**
  * In-memory mock database. Mutations persist to localStorage for the current day so demo
@@ -56,9 +59,44 @@ export interface MockState {
   /** Explicit demo-only opt-in; unset/missing always means private. */
   applicationPrivacy: Record<string, boolean>;
   changelog: ChangelogEntry[];
+  /** Staff Records — the formal disciplinary/administrative file. */
+  staffRecords: StaffRecord[];
+  /** Managed Staff History entries (the profile timeline). */
+  staffHistoryEntries: StaffHistoryEntry[];
+  /** Changelog seed version, so the recorded timestamp is stamped exactly once. */
+  changelogSeedVersion: number;
 }
 
 export const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+
+/**
+ * Stamps the recorded development-log entries with the authoritative moment they
+ * are written. The seed content itself carries no dates, so nothing can be
+ * back-dated and no time is ever invented for a change.
+ */
+function seedDevelopmentChangelog(): ChangelogEntry[] {
+  const at = nowIso();
+  return DEVELOPMENT_CHANGELOG.map((entry) => ({
+    id: entry.id,
+    version: entry.version ?? null,
+    title: entry.title,
+    summary: "",
+    sections: [],
+    status: "published" as const,
+    releasedAt: null,
+    createdBy: null,
+    createdByName: null,
+    createdAt: at,
+    updatedAt: at,
+    category: entry.category,
+    description: entry.description,
+    occurredAt: at,
+    timePrecision: "datetime" as const,
+    area: entry.area,
+    source: "system" as const,
+    authorName: null,
+  }));
+}
 const todayKey = () => new Date().toISOString().slice(0, 10);
 export const nowIso = () => new Date().toISOString();
 
@@ -212,7 +250,11 @@ function seed(): MockState {
 
     // No historical entries are seeded: the record starts when someone writes
     // one, exactly like production. The built-in V2 launch note lives in the UI.
-    changelog: [],
+    changelog: seedDevelopmentChangelog(),
+    // Demo fixtures for the two governance tools (production reads the API).
+    staffRecords: demoStaffRecords(),
+    staffHistoryEntries: demoStaffHistoryEntries(),
+    changelogSeedVersion: CHANGELOG_SEED_VERSION,
   };
 }
 
@@ -332,6 +374,17 @@ export function getState(): MockState {
           }
           // Forward-compatible: fields added after this user's state was written.
           parsed.changelog ??= [];
+          parsed.staffRecords ??= demoStaffRecords();
+          parsed.staffHistoryEntries ??= demoStaffHistoryEntries();
+          // New development-log entries are appended once and stamped with the
+          // real time they were recorded — never a back-dated timestamp.
+          if ((parsed.changelogSeedVersion ?? 0) < CHANGELOG_SEED_VERSION) {
+            const existing = new Set((parsed.changelog ?? []).map((entry) => entry.id));
+            const additions = seedDevelopmentChangelog().filter((entry) => !existing.has(entry.id));
+            parsed.changelog = [...(parsed.changelog ?? []), ...additions];
+            parsed.changelogSeedVersion = CHANGELOG_SEED_VERSION;
+            migrateApplications = true;
+          }
           if (!parsed.documents?.length) {
             parsed.documents = seedDemoDocuments();
             parsed.documentRevisions = parsed.documents.map((doc) => initialRevision(doc));

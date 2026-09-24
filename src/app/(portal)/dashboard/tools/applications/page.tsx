@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Archive, ArrowDown, ArrowUp, Check, ClipboardList, Clock3, DoorClosed, DoorOpen, ExternalLink,
+  Archive, ArrowDown, ArrowUp, Check, ClipboardList, Clock3, Copy, DoorClosed, DoorOpen, ExternalLink,
   Eye, FilePlus2, FileText, History, LoaderCircle, MessageSquareText, Pencil, Plus, RotateCcw,
   Search, Send, ShieldCheck, Sparkles, Users, X,
 } from "lucide-react";
@@ -273,17 +273,50 @@ function Applications() {
 
       {visibleTab === "availability" && <StatusHistory events={data.statusHistory} forms={data.forms} getName={(id) => id === "DEMO-SYSTEM" ? "Demo system" : get(id)?.displayName ?? "Manager"} />}
 
-      <Modal open={createOpen && canCreateForms} onClose={() => setCreateOpen(false)} title="Create a form version" description="Version labels are assigned manually and remain attached to historical submissions." size="md">
+      <Modal
+        open={createOpen && canCreateForms}
+        onClose={() => setCreateOpen(false)}
+        icon={FilePlus2}
+        eyebrow="Form versions"
+        title="Create a form version"
+        description="Version labels are assigned manually and remain attached to historical submissions."
+        size="md"
+      >
         <CreateDraftForm busy={busy} onCancel={() => setCreateOpen(false)} onCreate={(input) => void createDraft(input)} />
       </Modal>
-      <Modal open={!!editing && canEditForms} onClose={requestCloseEditor} title={editing ? `Edit draft · ${editing.versionLabel}` : "Edit form draft"} description="Draft changes stay unpublished until an authorized manager publishes this version." size="xl">
+      <Modal
+        open={!!editing && canEditForms}
+        onClose={requestCloseEditor}
+        icon={Pencil}
+        eyebrow="Form builder"
+        title={editing ? `Edit draft · ${editing.versionLabel}` : "Edit form draft"}
+        description="Draft changes stay unpublished until an authorized manager publishes this version."
+        headerAside={editing ? <Badge tone="warning" size="sm">Draft</Badge> : undefined}
+        size="xl"
+      >
         {editing && <ApplicationFormBuilder key={editing.id} form={editing} busy={busy} onCancel={requestCloseEditor} onDirtyChange={setEditingDirty} onPreview={setPreview} onSave={(input) => void saveDraft(editing, input)} />}
       </Modal>
       <ConfirmDialog open={discardEditingOpen} onClose={() => setDiscardEditingOpen(false)} variant="warning" confirmLabel="Discard changes" title="Discard unsaved form changes?" description="The saved draft will remain unchanged. Your current edits will be lost." onConfirm={discardEditor} />
-      <Modal open={!!preview} onClose={() => setPreview(null)} title={preview ? `Preview · ${preview.title}` : "Application preview"} description={preview ? `Version ${preview.versionLabel} · preview only` : undefined} size="lg">
+      <Modal
+        open={!!preview}
+        onClose={() => setPreview(null)}
+        icon={Eye}
+        eyebrow={preview ? `Version ${preview.versionLabel}` : "Preview"}
+        title={preview ? preview.title : "Application preview"}
+        description="This is exactly what an applicant sees. Nothing submitted here is stored."
+        size="lg"
+      >
         {preview && <ApplicationFormRenderer key={preview.id} form={preview} submitLabel="Preview only" onSubmit={() => toast.info("Preview only", "This preview does not submit or store a response.")} />}
       </Modal>
-      <Modal open={!!duplicateSource && canManageVersions} onClose={() => setDuplicateSource(null)} title="Duplicate form version" description="The source version remains unchanged. A new immutable version label is required when you publish." size="sm">
+      <Modal
+        open={!!duplicateSource && canManageVersions}
+        onClose={() => setDuplicateSource(null)}
+        icon={Copy}
+        eyebrow="Form versions"
+        title="Duplicate form version"
+        description="The source version remains unchanged. A new immutable version label is required when you publish."
+        size="sm"
+      >
         {duplicateSource && <DuplicateFormDialog busy={busy} source={duplicateSource} onCancel={() => setDuplicateSource(null)} onDuplicate={(version) => void duplicateDraft(duplicateSource, version)} />}
       </Modal>
     </div>

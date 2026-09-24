@@ -7,6 +7,7 @@ import type {
   WarningSeverity,
   ChangelogCategory, ChangelogEntry, StaffRecord, StaffRecordKind,
 } from "@/lib/types";
+import type { StaffHistoryEntry } from "@/lib/staff-history";
 import type { DiffLine, DocumentRevision, DocumentType, PortalDocument } from "@/lib/documents";
 import type { ApplicationForm, ApplicationFormInput, ApplicationManagerSnapshot, ApplicationPrivacySetting, ApplicationProfileHistoryItem, ApplicationPublicState, ApplicationSubmission, ApplicationSubmitInput, ApplicationSubmissionStatus } from "@/lib/applications";
 
@@ -465,11 +466,80 @@ export interface RecordsService {
   acknowledge(id: string): Promise<void>;
 }
 
+/** Writable shape accepted by the Staff Records tool (server validates again). */
+export interface StaffRecordInput {
+  staffId: string;
+  recordType: string;
+  severityLevel: string;
+  title: string;
+  body: string;
+  reasonCategory?: string | null;
+  occurredAt?: string | null;
+  occurredHasTime?: boolean;
+  followUpAt?: string | null;
+  internalNotes?: string | null;
+  attachments?: StaffRecord["attachments"] | null;
+}
+
+/**
+ * Staff Records: the formal disciplinary/administrative file.
+ * Every method is permission-gated server-side; the UI only reflects the result.
+ */
+export interface StaffRecordsAdminService {
+  list(options?: { staffId?: string; includeArchived?: boolean }): Promise<StaffRecord[]>;
+  create(input: StaffRecordInput): Promise<StaffRecord>;
+  update(id: string, patch: Partial<StaffRecordInput>): Promise<StaffRecord>;
+  resolve(id: string, resolutionNote: string): Promise<StaffRecord>;
+  archive(id: string): Promise<StaffRecord>;
+  unarchive(id: string): Promise<StaffRecord>;
+  /** The subject of a record acknowledges it. Never exposes it to anyone else. */
+  acknowledge(id: string): Promise<StaffRecord>;
+  remove(id: string): Promise<void>;
+}
+
+export interface StaffHistoryInput {
+  staffId: string;
+  eventType: string;
+  title: string;
+  description?: string | null;
+  icon?: string | null;
+  occurredAt?: string | null;
+  hasTime?: boolean;
+  reference?: string | null;
+  metadata?: Record<string, unknown> | null;
+}
+
+/** Staff History: the chronological profile timeline. Always newest → oldest. */
+export interface StaffHistoryAdminService {
+  list(options?: { staffId?: string; includeArchived?: boolean }): Promise<StaffHistoryEntry[]>;
+  create(input: StaffHistoryInput): Promise<StaffHistoryEntry>;
+  update(id: string, patch: Partial<StaffHistoryInput>): Promise<StaffHistoryEntry>;
+  archive(id: string): Promise<StaffHistoryEntry>;
+  unarchive(id: string): Promise<StaffHistoryEntry>;
+  remove(id: string): Promise<void>;
+}
+
+export interface ChangelogEntryInput {
+  /** Optional build metadata. Omitted when there is no meaningful version. */
+  version?: string | null;
+  /** Required to create an entry; optional for partial updates. */
+  title?: string;
+  summary?: string;
+  /** Semantic category for a single-change entry. */
+  category?: ChangelogCategory;
+  description?: string;
+  /** Authoritative moment. `null`/omitted means "now" (server-side). */
+  occurredAt?: string | null;
+  area?: string | null;
+  sections?: Array<{ category: ChangelogCategory; items: string[] }>;
+  status?: "draft" | "published" | "archived";
+}
+
 export interface ChangelogService {
   /** Published entries for everyone; drafts and archived entries for managers. */
   list(): Promise<ChangelogEntry[]>;
-  create(input: { version: string; title: string; summary: string; sections: Array<{ category: ChangelogCategory; items: string[] }>; status: "draft" | "published"; releasedAt?: string | null }): Promise<ChangelogEntry>;
-  update(id: string, patch: Partial<Pick<ChangelogEntry, "title" | "summary" | "status">> & { sections?: Array<{ category: ChangelogCategory; items: string[] }> }): Promise<ChangelogEntry>;
+  create(input: ChangelogEntryInput): Promise<ChangelogEntry>;
+  update(id: string, patch: ChangelogEntryInput): Promise<ChangelogEntry>;
   remove(id: string): Promise<void>;
 }
 

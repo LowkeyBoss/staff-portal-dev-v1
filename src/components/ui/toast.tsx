@@ -4,6 +4,11 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { AlertTriangle, CheckCircle2, Info, X, XCircle } from "lucide-react";
 import { cn, uid } from "@/lib/utils";
 import { useTheme } from "@/providers/theme-provider";
+import { TOAST_Z_INDEX } from "@/components/ui/overlay-manager";
+import {
+  createToastTimer, pauseToastTimer, progressRatio, remainingMs, resumeToastTimer, shouldRenderToastProgress,
+  type ToastTimer,
+} from "@/lib/toast-progress";
 
 type ToastTone = "success" | "error" | "info" | "warning";
 interface Toast {
@@ -11,12 +16,11 @@ interface Toast {
   tone: ToastTone;
   title: string;
   description?: string;
-  duration: number;
-  /** Epoch ms when the toast auto-dismisses (used to pause/resume on hover). */
-  endAt: number;
+  /** Authoritative dismissal clock. The bar and the timeout both read this. */
+  timer: ToastTimer;
 }
 interface ToastApi {
-  toast(t: Omit<Toast, "id" | "endAt" | "duration"> & { duration?: number }): void;
+  toast(t: Omit<Toast, "id" | "timer"> & { duration?: number }): void;
   success(title: string, description?: string): void;
   error(title: string, description?: string): void;
   info(title: string, description?: string): void;
@@ -33,12 +37,11 @@ const CHIP: Record<ToastTone, string> = {
   info: "bg-accent/12 text-accent",
   warning: "bg-warning/12 text-warning",
 };
+/** The indicator follows the dashboard semantic palette, with success on accent. */
 const BAR: Record<ToastTone, string> = { success: "bg-success", error: "bg-danger", info: "bg-accent", warning: "bg-warning" };
 const DEFAULT_DURATION = 4200;
 const ERROR_DURATION = 6500;
 const MAX_VISIBLE = 4;
-/** Minimum time left when the pointer re-enters, so a paused toast can't vanish instantly. */
-const MIN_RESUME = 400;
 
 /**
  * Layout-aware placement for the toast stack. Same architecture as the
@@ -49,7 +52,7 @@ const MIN_RESUME = 400;
  */
 function containerClasses(orientation: "left" | "right"): string {
   return cn(
-    "pointer-events-none fixed z-[100] flex flex-col gap-2.5",
+    "pointer-events-none fixed flex flex-col gap-2.5",
     "inset-x-4 top-16 items-center",
     orientation === "right"
       ? "sm:inset-x-auto sm:bottom-5 sm:top-auto sm:items-end sm:right-[calc(var(--sidebar-w,272px)+1.25rem)]"
@@ -57,63 +60,146 @@ function containerClasses(orientation: "left" | "right"): string {
   );
 }
 
+/**
+ * One toast. The progress ratio lives in local state so the 60 fps repaint is
+ * scoped to the 2px bar instead of re-rendering the whole dashboard subtree on
+ * every animation frame.
+ */
+function ToastCard({
+  toast,
+  showProgress,
+  onDismiss,
+  onPause,
+  onResume,
+}: {
+  toast: Toast;
+  showProgress: boolean;
+  onDismiss(id: string): void;
+  onPause(id: string): void;
+  onResume(id: string): void;
+}) {
+  const [liveRatio, setLiveRatio] = useState(1);
+  const frame = useRef<number | null>(null);
+  const paused = toast.timer.pausedAt !== null;
+  // While paused the ratio is derived from the frozen clock, so no state update
+  // (and no animation frame) is needed. `now` is unused in that branch.
+  const ratio = paused ? progressRatio(toast.timer, 0) : liveRatio;
+
+  useEffect(() => {
+    if (!showProgress || paused) return;
+    let active = true;
+    const loop = () => {
+      if (!active) return;
+      setLiveRatio(progressRatio(toast.timer, Date.now()));
+      frame.current = requestAnimationFrame(loop);
+    };
+    frame.current = requestAnimationFrame(loop);
+    return () => {
+      active = false;
+      if (frame.current !== null) cancelAnimationFrame(frame.current);
+    };
+  }, [toast.timer, paused, showProgress]);
+
+  const Icon = ICONS[toast.tone];
+  return (
+    <div
+      role="status"
+      data-toast-id={toast.id}
+      data-toast-tone={toast.tone}
+      data-toast-paused={paused ? "true" : "false"}
+      className="toast-card animate-toast-in pointer-events-auto relative w-full max-w-sm overflow-hidden rounded-2xl border border-border-strong bg-surface/95 shadow-pop backdrop-blur-xl motion-reduce:animate-none sm:w-[380px]"
+      onMouseEnter={() => onPause(toast.id)}
+      onMouseLeave={() => onResume(toast.id)}
+      onFocus={() => onPause(toast.id)}
+      onBlur={() => onResume(toast.id)}
+    >
+      <div className="flex items-start gap-3 py-3.5 pl-4 pr-2.5">
+        <span className={cn("grid h-8 w-8 shrink-0 place-items-center rounded-lg", CHIP[toast.tone])}>
+          <Icon className="h-4 w-4" aria-hidden />
+        </span>
+        <div className="min-w-0 flex-1 pt-0.5">
+          <p className="truncate text-sm font-semibold leading-5 text-fg">{toast.title}</p>
+          {toast.description && <p className="mt-1 text-[13px] leading-5 text-muted">{toast.description}</p>}
+        </div>
+        <button
+          type="button"
+          onClick={() => onDismiss(toast.id)}
+          aria-label="Dismiss notification"
+          className="rounded-lg p-1.5 text-subtle transition hover:bg-surface-3 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+      {/*
+        Auto-dismiss indicator. Absolutely positioned so it adds no layout
+        dimension and cannot resize the card; the rounded parent clips it to the
+        container radius. The value is derived from the same timer that removes
+        the toast, so it stays truthful at any duration.
+      */}
+      {showProgress && (
+        <span
+          aria-hidden="true"
+          data-toast-progress=""
+          data-toast-progress-value={ratio.toFixed(3)}
+          className={cn("pointer-events-none absolute inset-x-0 bottom-0 h-0.5 origin-left", BAR[toast.tone])}
+          style={{ transform: `scaleX(${ratio})` }}
+        />
+      )}
+    </div>
+  );
+}
+
 export function ToastProvider({ children }: { children: ReactNode }) {
   const { appearance } = useTheme();
   const [toasts, setToasts] = useState<Toast[]>([]);
-  const timers = useRef(new Map<string, { timer: ReturnType<typeof setTimeout>; remaining: number }>());
-  const toastsRef = useRef<Toast[]>([]);
-  // Mirror the latest toasts for the hover handlers without touching refs in render.
-  useEffect(() => {
-    toastsRef.current = toasts;
-  }, [toasts]);
+  const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const showProgress = shouldRenderToastProgress(appearance);
 
-  const dismiss = useCallback((id: string) => {
-    setToasts((t) => t.filter((x) => x.id !== id));
-    const entry = timers.current.get(id);
-    if (entry) clearTimeout(entry.timer);
+  const clearTimer = useCallback((id: string) => {
+    const timer = timers.current.get(id);
+    if (timer) clearTimeout(timer);
     timers.current.delete(id);
   }, []);
 
-  const schedule = useCallback(
-    (id: string, duration: number) => {
-      const existing = timers.current.get(id);
-      if (existing) clearTimeout(existing.timer);
-      timers.current.set(id, { timer: setTimeout(() => dismiss(id), duration), remaining: duration });
-    },
-    [dismiss],
-  );
+  const dismiss = useCallback((id: string) => {
+    setToasts((t) => t.filter((x) => x.id !== id));
+    clearTimer(id);
+  }, [clearTimer]);
 
-  const toast = useCallback(
-    (t: Omit<Toast, "id" | "endAt" | "duration"> & { duration?: number }) => {
-      const id = uid("toast");
-      const duration = t.duration ?? (t.tone === "error" ? ERROR_DURATION : DEFAULT_DURATION);
-      setToasts((prev) => [...prev.slice(-(MAX_VISIBLE - 1)), { ...t, id, duration, endAt: Date.now() + duration }]);
-      schedule(id, duration);
-    },
-    [schedule],
-  );
-
-  // Hovering a card pauses both the auto-dismiss timer and the progress bar
-  // (CSS pauses the animation, JS pauses the clock — they stay in step).
-  const pause = useCallback((id: string) => {
-    const entry = timers.current.get(id);
-    if (!entry) return;
-    clearTimeout(entry.timer);
-    const t = toastsRef.current.find((x) => x.id === id);
-    if (t) entry.remaining = Math.max(MIN_RESUME, t.endAt - Date.now());
+  const toast = useCallback((t: Omit<Toast, "id" | "timer"> & { duration?: number }) => {
+    const id = uid("toast");
+    const duration = t.duration ?? (t.tone === "error" ? ERROR_DURATION : DEFAULT_DURATION);
+    setToasts((prev) => [...prev.slice(-(MAX_VISIBLE - 1)), { ...t, id, timer: createToastTimer(duration, Date.now()) }]);
   }, []);
 
-  const resume = useCallback(
-    (id: string) => {
-      const entry = timers.current.get(id);
-      if (!entry) return;
-      const t = toastsRef.current.find((x) => x.id === id);
-      const remaining = t ? Math.max(MIN_RESUME, t.endAt - Date.now()) : entry.remaining;
-      entry.timer = setTimeout(() => dismiss(id), remaining);
-      entry.remaining = remaining;
-    },
-    [dismiss],
-  );
+  /**
+   * Single owner of the dismissal timeouts. A toast is armed when it appears and
+   * re-armed when the pointer leaves it; pausing clears the timeout and freezes
+   * the clock, so the JS timer and the progress bar always agree.
+   */
+  useEffect(() => {
+    const live = new Set(toasts.map((t) => t.id));
+    for (const id of [...timers.current.keys()]) if (!live.has(id)) clearTimer(id);
+    for (const t of toasts) {
+      if (t.timer.pausedAt !== null) continue;
+      if (timers.current.has(t.id)) continue;
+      timers.current.set(t.id, setTimeout(() => dismiss(t.id), remainingMs(t.timer, Date.now())));
+    }
+  }, [toasts, dismiss, clearTimer]);
+
+  const pause = useCallback((id: string) => {
+    clearTimer(id);
+    setToasts((prev) => prev.map((toast) => (toast.id === id ? { ...toast, timer: pauseToastTimer(toast.timer, Date.now()) } : toast)));
+  }, [clearTimer]);
+
+  const resume = useCallback((id: string) => {
+    setToasts((prev) => prev.map((toast) => (toast.id === id ? { ...toast, timer: resumeToastTimer(toast.timer, Date.now()) } : toast)));
+  }, []);
+
+  useEffect(() => {
+    const map = timers.current;
+    return () => { map.forEach((timer) => clearTimeout(timer)); map.clear(); };
+  }, []);
 
   const api = useMemo<ToastApi>(
     () => ({
@@ -130,38 +216,23 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={api}>
       {children}
-      <div aria-live="polite" aria-atomic="false" className={containerClasses(appearance.sidebarOrientation)}>
-        {toasts.map((t) => {
-          const Icon = ICONS[t.tone];
-          return (
-            <div
-              key={t.id}
-              role="status"
-              className="toast-card animate-toast-in pointer-events-auto relative w-full max-w-sm overflow-hidden rounded-2xl border border-border-strong bg-surface/95 shadow-pop backdrop-blur-xl motion-reduce:animate-none sm:w-[380px]"
-              onMouseEnter={() => pause(t.id)}
-              onMouseLeave={() => resume(t.id)}
-            >
-              <div className="flex items-start gap-3 py-3.5 pl-4 pr-2.5">
-                <span className={cn("grid h-8 w-8 shrink-0 place-items-center rounded-lg", CHIP[t.tone])}>
-                  <Icon className="h-4 w-4" aria-hidden />
-                </span>
-                <div className="min-w-0 flex-1 pt-0.5">
-                  <p className="truncate text-sm font-semibold leading-5 text-fg">{t.title}</p>
-                  {t.description && <p className="mt-1 text-[13px] leading-5 text-muted">{t.description}</p>}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => dismiss(t.id)}
-                  aria-label="Dismiss notification"
-                  className="rounded-lg p-1.5 text-subtle transition hover:bg-surface-3 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-              <span aria-hidden className={cn("toast-progress absolute inset-x-0 bottom-0 h-0.5", BAR[t.tone])} style={{ animationDuration: `${t.duration}ms` }} />
-            </div>
-          );
-        })}
+      <div
+        aria-live="polite"
+        aria-atomic="false"
+        data-toast-viewport=""
+        style={{ zIndex: TOAST_Z_INDEX }}
+        className={containerClasses(appearance.sidebarOrientation)}
+      >
+        {toasts.map((t) => (
+          <ToastCard
+            key={t.id}
+            toast={t}
+            showProgress={showProgress}
+            onDismiss={dismiss}
+            onPause={pause}
+            onResume={resume}
+          />
+        ))}
       </div>
     </ToastContext.Provider>
   );
