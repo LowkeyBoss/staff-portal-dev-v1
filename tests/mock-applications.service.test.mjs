@@ -92,6 +92,13 @@ test("demo applications preserve versioned snapshots, duplicate policy, notifica
   const opsHistory = (await applicationsService.getProfileHistory("PH-0009"))[0];
   assert.equal(opsHistory.formId, opsSeed.formId);
   assert.equal(opsHistory.formVersion, opsSeed.formVersion);
+  assert.equal(opsSeed.formSnapshot.source, "dashboard_builder");
+  assert.equal(opsSeed.source, "custom_website");
+  assert.equal(opsHistory.formSource, opsSeed.formSnapshot.source);
+  assert.equal(opsHistory.source, opsSeed.source);
+  assert.deepEqual(opsHistory.formSourceMetadata, opsSeed.formSnapshot.sourceMetadata);
+  assert.deepEqual(opsHistory.sourceMetadata, opsSeed.sourceMetadata);
+  assert.equal(opsHistory.responseCount, Object.values(opsSeed.answers).filter((value) => value !== null && value !== undefined && value !== "").length);
   assert.equal(opsHistory.submittedAt, opsSeed.submittedAt);
   assert.deepEqual(opsHistory.answers.map((answer) => answer.questionId), opsSeed.formSnapshot.questions.map((question) => question.id));
   assert.equal(opsHistory.answers.find((answer) => answer.questionId === "ops-first-step").answer, "Review the current guidance");

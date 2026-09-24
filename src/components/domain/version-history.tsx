@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Markdown } from "@/components/ui/markdown";
 import { ConfirmDialog } from "@/components/ui/modal";
 import { ErrorState, SkeletonText } from "@/components/ui/feedback";
+import { SelectMenu } from "@/components/ui/select-menu";
 
 /**
  * Version history for one document: every published revision, what changed,
@@ -260,16 +261,14 @@ function CompareView({
         <Badge tone="danger" size="sm">from v{from.version}</Badge>
         <span className="text-subtle">→</span>
         <Badge tone="success" size="sm">to {toId === "current" ? `current · v${doc.version}` : targets.find((t) => t.id === toId)?.label}</Badge>
-        <select
+        <SelectMenu
           value={toId}
-          onChange={(e) => setToId(e.target.value)}
-          aria-label="Compare against"
-          className="ml-auto h-8 rounded-lg border border-border bg-surface px-2 text-xs text-fg focus:border-accent/60 focus:outline-none"
-        >
-          {targets.map((t) => (
-            <option key={t.id} value={t.id}>{t.label}</option>
-          ))}
-        </select>
+          onChange={setToId}
+          ariaLabel="Compare against"
+          options={targets.map((target) => ({ value: target.id, label: target.label }))}
+          className="ml-auto w-full sm:w-52"
+          size="sm"
+        />
       </div>
 
       {loading ? (

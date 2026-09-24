@@ -114,13 +114,12 @@ function AccountProfileSection() {
   const [pronouns, setPronouns] = useState(user?.pronouns ?? "");
   const [bio, setBio] = useState(user?.bio ?? "");
   const [timezone, setTimezone] = useState(user?.timezone ?? "UTC");
-  const [birthdayVisible, setBirthdayVisible] = useState(user?.birthdayVisible ?? true);
   const [avatar, setAvatar] = useState(user?.avatar ?? "");
   const [banner, setBanner] = useState(user?.banner ?? "");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   if (!user) return null;
-  const dirty = displayName !== user.displayName || pronouns !== user.pronouns || bio !== user.bio || timezone !== user.timezone || birthdayVisible !== user.birthdayVisible || (avatar || null) !== user.avatar || (banner || null) !== user.banner;
+  const dirty = displayName !== user.displayName || pronouns !== user.pronouns || bio !== user.bio || timezone !== user.timezone || (avatar || null) !== user.avatar || (banner || null) !== user.banner;
 
   const save = async (e: FormEvent) => {
     e.preventDefault();
@@ -131,7 +130,7 @@ function AccountProfileSection() {
     setError(null);
     setBusy(true);
     try {
-      await updateProfile({ displayName: displayName.trim(), pronouns: pronouns.trim(), bio: bio.trim(), timezone, birthdayVisible, avatar: avatar.trim() || null, banner: banner.trim() || null });
+      await updateProfile({ displayName: displayName.trim(), pronouns: pronouns.trim(), bio: bio.trim(), timezone, avatar: avatar.trim() || null, banner: banner.trim() || null });
       toast.success("Settings saved", "Your profile has been updated.");
     } catch (err) {
       toast.error("Unable to save changes", err instanceof Error ? err.message : undefined);
@@ -141,7 +140,7 @@ function AccountProfileSection() {
   };
 
   return (
-    <form onSubmit={save} noValidate>
+    <form className="space-y-5" onSubmit={save} noValidate>
       <Card>
         <CardHeader title="Profile" description="How you appear to the rest of the staff team." action={readOnly ? <Badge tone="warning">Read-only while impersonating</Badge> : undefined} />
         <div className="space-y-5">
@@ -167,9 +166,6 @@ function AccountProfileSection() {
               <TimezoneSelect value={timezone} onChange={setTimezone} disabled={readOnly} />
             </Field>
           </div>
-          <div className="rounded-xl border border-border bg-surface-2/60 p-4">
-            <Switch checked={birthdayVisible} onChange={(v) => !readOnly && setBirthdayVisible(v)} label="Show my birthday" description="Visible on the Birthdays page and the calendar to everyone with view:birthdays." disabled={readOnly} />
-          </div>
         </div>
         <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
           <div className="text-xs text-muted">Mod ID <span className="font-mono text-fg">{user.modId}</span> · Website username <span className="font-mono text-fg">@{user.username}</span> · Discord <span className="font-mono text-fg">@{user.discordUsername || "not linked"}</span></div>
@@ -187,13 +183,14 @@ function AccountProfileSection() {
 }
 
 function AccountPrivacySection() {
-  const { readOnly } = useAuth();
+  const { user, readOnly, updateProfile } = useAuth();
   const toast = useToast();
   const privacy = useAsync(() => applicationsService.getPrivacy(), [], { enabled: !readOnly });
-  const [saving, setSaving] = useState(false);
+  const [savingHistory, setSavingHistory] = useState(false);
+  const [savingBirthday, setSavingBirthday] = useState(false);
 
-  const save = async (showHistory: boolean) => {
-    setSaving(true);
+  const saveHistory = async (showHistory: boolean) => {
+    setSavingHistory(true);
     try {
       const next = await applicationsService.setPrivacy(showHistory);
       privacy.setData(next);
@@ -203,35 +200,69 @@ function AccountPrivacySection() {
     } catch (error) {
       toast.error("Unable to update privacy", error instanceof Error ? error.message : undefined);
     } finally {
-      setSaving(false);
+      setSavingHistory(false);
+    }
+  };
+
+  const saveBirthdayVisibility = async (birthdayVisible: boolean) => {
+    if (!user || readOnly) return;
+    setSavingBirthday(true);
+    try {
+      await updateProfile({ birthdayVisible });
+      toast.success(birthdayVisible ? "Birthday visibility enabled" : "Birthday hidden", birthdayVisible
+        ? "Your birthday can appear on the Birthdays page and calendar."
+        : "Your birthday is hidden from other staff on the Birthdays page and calendar.");
+    } catch (error) {
+      toast.error("Unable to update birthday privacy", error instanceof Error ? error.message : undefined);
+    } finally {
+      setSavingBirthday(false);
     }
   };
 
   return (
-    <Card>
-      <CardHeader title="Application history privacy" description="Choose whether linked application snapshots may be viewed from your staff profile." icon={ShieldCheck} action={readOnly ? <Badge tone="warning">Read-only while impersonating</Badge> : undefined} />
-      {readOnly
-        ? <p className="rounded-lg border border-amber-500/25 bg-amber-500/8 px-3 py-3 text-sm leading-6 text-amber-900 dark:text-amber-200" role="status">Privacy controls apply only to your own account. They are hidden during impersonation; no target profile’s privacy setting is displayed.</p>
-        : privacy.loading && !privacy.data
-          ? <p className="text-sm text-muted" role="status" aria-live="polite">Loading your privacy setting…</p>
-          : privacy.error && !privacy.data
-            ? <ErrorState compact title="Privacy setting unavailable" description={privacy.error} onRetry={privacy.reload} />
-            : privacy.data
-              ? <div className="space-y-4">
-                <div className="rounded-xl border border-border bg-surface-2/60 p-4">
-                  <Switch
-                    checked={privacy.data.showHistory}
-                    onChange={(value) => void save(value)}
-                    disabled={saving || !privacy.data.editable}
-                    label="Let authorized staff view my application history"
-                    description="This applies only to linked application snapshots. You can change it at any time."
-                  />
+    <div className="space-y-5">
+      <Card>
+        <CardHeader title="Application history privacy" description="Choose whether linked application snapshots may be viewed from your staff profile." icon={ShieldCheck} action={readOnly ? <Badge tone="warning">Read-only while impersonating</Badge> : undefined} />
+        {readOnly
+          ? <p className="rounded-lg border border-amber-500/25 bg-amber-500/8 px-3 py-3 text-sm leading-6 text-amber-900 dark:text-amber-200" role="status">Privacy controls apply only to your own account. They are hidden during impersonation; no target profile’s privacy setting is displayed.</p>
+          : privacy.loading && !privacy.data
+            ? <p className="text-sm text-muted" role="status" aria-live="polite">Loading your privacy setting…</p>
+            : privacy.error && !privacy.data
+              ? <ErrorState compact title="Privacy setting unavailable" description={privacy.error} onRetry={privacy.reload} />
+              : privacy.data
+                ? <div className="space-y-4">
+                  <div className="rounded-xl border border-border bg-surface-2/60 p-4">
+                    <Switch
+                      checked={privacy.data.showHistory}
+                      onChange={(value) => void saveHistory(value)}
+                      disabled={savingHistory || !privacy.data.editable}
+                      label="Let authorized staff view my application history"
+                      description="This applies only to linked application snapshots. You can change it at any time."
+                    />
+                  </div>
+                  <p className="text-xs leading-5 text-muted">Application-history responses remain private by default. Sharing still requires the separate view permission; a privacy-bypass permission is independently granted and audited. Your own history remains available to you.</p>
+                  {privacy.error && <ErrorState compact title="Couldn’t refresh privacy settings" description={privacy.error} onRetry={privacy.reload} />}
                 </div>
-                <p className="text-xs leading-5 text-muted">Application-history responses remain private by default. Sharing still requires the separate view permission; a privacy-bypass permission is independently granted and audited. Your own history remains available to you.</p>
-                {privacy.error && <ErrorState compact title="Couldn’t refresh privacy settings" description={privacy.error} onRetry={privacy.reload} />}
-              </div>
-              : <ErrorState compact title="Privacy setting unavailable" description="The privacy setting could not be loaded." onRetry={privacy.reload} />}
-    </Card>
+                : <ErrorState compact title="Privacy setting unavailable" description="The privacy setting could not be loaded." onRetry={privacy.reload} />}
+      </Card>
+
+      <Card>
+        <CardHeader title="Birthday visibility" description="Control whether your birthday appears to other staff on the Birthdays page and calendar." icon={User} action={readOnly ? <Badge tone="warning">Read-only while impersonating</Badge> : undefined} />
+        {readOnly
+          ? <p className="rounded-lg border border-amber-500/25 bg-amber-500/8 px-3 py-3 text-sm leading-6 text-amber-900 dark:text-amber-200" role="status">Birthday privacy controls are hidden during impersonation; only your own account’s setting may be viewed or changed.</p>
+          : user
+            ? <div className="rounded-xl border border-border bg-surface-2/60 p-4">
+              <Switch
+                checked={user.birthdayVisible}
+                onChange={(value) => void saveBirthdayVisibility(value)}
+                disabled={savingBirthday}
+                label="Show my birthday"
+                description="When off, your date is hidden from other staff unless they have the separate sensitive-information permission."
+              />
+            </div>
+            : <p className="text-sm text-muted" role="status">Your account settings are unavailable.</p>}
+      </Card>
+    </div>
   );
 }
 

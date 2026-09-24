@@ -7,7 +7,8 @@ import {
 } from "@/lib/applications";
 import type { ApplicationsService } from "../types";
 import { clone, commit, delay, findStaff, getState, nowIso, pushAudit, pushNotification } from "./store";
-import { presentApplicationAnswer } from "@/lib/application-history";
+import { countApplicationResponses, presentApplicationAnswer } from "@/lib/application-history";
+import { applicationSourceAdapterRegistry } from "@/lib/application-sources";
 import { demoActor, DemoAccessError, isDemoImpersonating, requireDemoNotImpersonating, requireDemoPermission } from "./security";
 
 const SUBMISSION_STATUSES = new Set<ApplicationSubmissionStatus>(["new", "reviewing", "shortlisted", "declined", "accepted", "withdrawn"]);
@@ -29,12 +30,12 @@ function normalizeInput(input: ApplicationFormInput): ApplicationFormInput {
     if (!question.id || ids.has(question.id)) throw new DemoAccessError("Question IDs must be unique stable identifiers.");
     ids.add(question.id);
     if (!question.prompt.trim()) throw new DemoAccessError("Every question needs a prompt.");
-    if ((question.type === "single_choice" || question.type === "multiple_choice") && question.options.length < 2) throw new DemoAccessError("Choice questions need at least two options.");
+    if ((question.type === "single_choice" || question.type === "select" || question.type === "multiple_choice") && question.options.length < 2) throw new DemoAccessError("Choice questions need at least two options.");
   }
   if (!input.settings || typeof input.settings.allowMultipleSubmissions !== "boolean") throw new DemoAccessError("Choose whether repeat submissions are allowed.");
   return {
     ...clone(input), versionLabel, title, description: input.description.trim().slice(0, 1000),
-    questions: input.questions.map((question) => ({ ...question, prompt: question.prompt.trim(), helpText: question.helpText.trim(), options: question.options.map((option) => ({ ...option, label: option.label.trim() })) })),
+    questions: input.questions.map((question) => ({ ...question, prompt: question.prompt.trim(), helpText: question.helpText.trim(), placeholder: question.placeholder?.trim() || undefined, options: question.options.map((option) => ({ ...option, label: option.label.trim(), description: option.description?.trim() || undefined })) })),
     settings: { ...DEFAULT_APPLICATION_FORM_SETTINGS, ...input.settings, introMessage: input.settings.introMessage.trim().slice(0, 2000), confirmationMessage: input.settings.confirmationMessage.trim().slice(0, 1000) },
   };
 }
@@ -66,7 +67,12 @@ function profileItems(staffId: string): ApplicationProfileHistoryItem[] {
       formId: submission.formId,
       formTitle: submission.formSnapshot.title,
       formVersion: submission.formVersion,
+      formSource: submission.formSnapshot.source,
+      formSourceMetadata: clone(submission.formSnapshot.sourceMetadata),
+      source: submission.source,
+      sourceMetadata: clone(submission.sourceMetadata),
       submittedAt: submission.submittedAt,
+      responseCount: countApplicationResponses(submission.answers),
       status: submission.status,
       isDemo: submission.isDemo,
       answers: submission.formSnapshot.questions.map((question) => ({ questionId: question.id, prompt: question.prompt, type: question.type, answer: presentApplicationAnswer(question, submission.answers[question.id]) ?? null })),
@@ -117,8 +123,9 @@ export const mockApplicationsService: ApplicationsService = {
     requireDemoPermission("view:application_forms");
     requireDemoPermission("create:application_forms");
     requireDemoNotImpersonating();
-    const input = normalizeInput(raw);
-    const form: ApplicationForm = { id: id("DEMO-APP-FORM"), historyKey: id("DEMO-APP-HISTORY"), ...input, status: "draft", isDemo: true, createdBy: demoActor().id, createdAt: nowIso(), updatedAt: nowIso(), publishedAt: null, archivedAt: null };
+    const adapted = applicationSourceAdapterRegistry.adaptForm("dashboard_builder", raw);
+    const input = normalizeInput(adapted.input);
+    const form: ApplicationForm = { id: id("DEMO-APP-FORM"), historyKey: id("DEMO-APP-HISTORY"), ...input, source: adapted.source, sourceMetadata: adapted.sourceMetadata, status: "draft", isDemo: true, createdBy: demoActor().id, createdAt: nowIso(), updatedAt: nowIso(), publishedAt: null, archivedAt: null };
     getState().applicationForms.unshift(form);
     audit("application.form_created", `Created demo staff application form ${form.versionLabel}`, form.id);
     commit();
@@ -271,17 +278,19 @@ export const mockApplicationsService: ApplicationsService = {
     const state = getState();
     const form = activeForm();
     if (!state.applications.open || !form) throw new DemoAccessError(state.applications.closedMessage || "Applications are currently closed.");
-    const applicantName = input.applicantName.trim().slice(0, 120);
-    const applicantEmail = input.applicantEmail.trim().toLowerCase().slice(0, 254);
+    const adapted = applicationSourceAdapterRegistry.adaptSubmission("custom_website", input, form);
+    const applicantName = adapted.input.applicantName.trim().slice(0, 120);
+    const applicantEmail = adapted.input.applicantEmail.trim().toLowerCase().slice(0, 254);
     if (!applicantName || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(applicantEmail)) throw new DemoAccessError("Enter a name and a valid email address.");
-    const answers = input.answers;
+    const answers = adapted.input.answers;
     const errors = validateApplicationAnswers(form.questions, answers);
     if (Object.keys(errors).length) throw new DemoAccessError("Check the required fields and try again.");
     if (!form.settings.allowMultipleSubmissions && state.applicationSubmissions.some((submission) => submission.formId === form.id && submission.applicantEmail.toLowerCase() === applicantEmail)) return { message: form.settings.confirmationMessage };
     const now = nowIso();
     const submission: ApplicationSubmission = {
       id: id("DEMO-APP-SUB"), formId: form.id, formVersion: form.versionLabel,
-      formSnapshot: { id: form.id, historyKey: form.historyKey, versionLabel: form.versionLabel, title: form.title, description: form.description, questions: clone(form.questions), settings: clone(form.settings) },
+      formSnapshot: { id: form.id, historyKey: form.historyKey, versionLabel: form.versionLabel, title: form.title, description: form.description, questions: clone(form.questions), settings: clone(form.settings), source: form.source, sourceMetadata: clone(form.sourceMetadata) },
+      source: adapted.source, sourceMetadata: adapted.sourceMetadata,
       applicantStaffId: null, applicantName, applicantEmail, answers: clone(answers), status: "new", isDemo: true, submittedAt: now, updatedAt: now, updatedBy: null,
     };
     state.applicationSubmissions.unshift(submission);

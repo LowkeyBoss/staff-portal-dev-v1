@@ -21,7 +21,7 @@ The UI uses the existing `ApplicationsService` boundary. In production it calls 
 - Question IDs are stable and unique within the form version. Choice answers are checked against exact option IDs; type, requiredness, size and configured bounds are validated on the server.
 - A submission stores the exact `form_id`, manual version label, stable question IDs/answers and immutable `form_snapshot`. Review status and an optional email-matched staff-profile link are the only mutable review fields; the answer payload is never edited by the review API.
 - Multiple responses from the same email are permitted or rejected according to the submitted form version's settings. The public POST takes a transaction/advisory lock around the duplicate check.
-- Demo forms/responses carry `is_demo=true` and the application-management and public apply screens explicitly state that the content is fictional. These examples do not represent Pride Haven history.
+- Demo forms/responses carry `is_demo=true` and the staff-only application-management surface explicitly states that the content is fictional. Applicant pages belong to the separate `pridehaven.xyz` website; this repository exposes only the public API contract and does not host that workflow. Synthetic examples do not represent Pride Haven history.
 
 ### PostgreSQL schema and migrations
 

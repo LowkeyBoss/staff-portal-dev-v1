@@ -6,7 +6,8 @@ import {
   applicationFormEvents, applicationForms, applicationStatusEvents, applicationSubmissions, auditLogs,
   notifications, publicApplicationRateLimitHits, staffAccounts, staffApplicationPrivacy, staffApplicationSettings,
 } from "@/db/schema";
-import { presentApplicationAnswer } from "@/lib/application-history";
+import { countApplicationResponses, presentApplicationAnswer } from "@/lib/application-history";
+import { applicationSourceAdapterRegistry, cloneApplicationSourceMetadata } from "@/lib/application-sources";
 import {
   DEFAULT_APPLICATION_FORM_SETTINGS,
   validateApplicationAnswers,
@@ -27,7 +28,7 @@ import { clientIp, getSecret } from "./auth";
 
 const SETTINGS_ID = "staff-applications";
 const STATUS_VALUES = new Set<ApplicationSubmissionStatus>(["new", "reviewing", "shortlisted", "declined", "accepted", "withdrawn"]);
-const QUESTION_TYPES = new Set<ApplicationQuestionType>(["short_text", "long_text", "single_choice", "multiple_choice", "yes_no", "date", "number"]);
+const QUESTION_TYPES = new Set<ApplicationQuestionType>(["short_text", "long_text", "single_choice", "select", "multiple_choice", "yes_no", "date", "number"]);
 
 function requireApplicationPermissions(auth: Authorization, ...permissions: Permission[]) {
   for (const permission of permissions) assertPermission(auth, permission);
@@ -35,8 +36,6 @@ function requireApplicationPermissions(auth: Authorization, ...permissions: Perm
 type DbTransaction = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
 
 type FormRow = typeof applicationForms.$inferSelect;
-
-type FormQuestionPayload = Omit<ApplicationForm, "id" | "historyKey" | "versionLabel" | "status" | "isDemo" | "createdBy" | "createdAt" | "updatedAt" | "publishedAt" | "archivedAt">;
 
 export function mapApplicationForm(row: FormRow): ApplicationForm {
   return {
@@ -48,6 +47,8 @@ export function mapApplicationForm(row: FormRow): ApplicationForm {
     status: row.status as ApplicationForm["status"],
     questions: (row.questions ?? []) as ApplicationQuestion[],
     settings: { ...DEFAULT_APPLICATION_FORM_SETTINGS, ...((row.settings ?? {}) as Partial<ApplicationFormSettings>) },
+    source: typeof row.source === "string" && row.source.trim() ? row.source.trim() : "legacy",
+    sourceMetadata: cloneApplicationSourceMetadata(row.sourceMetadata),
     isDemo: row.isDemo,
     createdBy: row.createdBy,
     createdAt: row.createdAt.toISOString(),
@@ -69,11 +70,20 @@ function mapSettings(row: typeof staffApplicationSettings.$inferSelect): StaffAp
 }
 
 function mapSubmission(row: typeof applicationSubmissions.$inferSelect): ApplicationSubmission {
+  const storedSnapshot = row.formSnapshot && typeof row.formSnapshot === "object" && !Array.isArray(row.formSnapshot)
+    ? row.formSnapshot as Partial<ApplicationSubmission["formSnapshot"]>
+    : {};
   return {
     id: row.id,
     formId: row.formId,
     formVersion: row.formVersion,
-    formSnapshot: row.formSnapshot as ApplicationSubmission["formSnapshot"],
+    formSnapshot: {
+      ...storedSnapshot,
+      source: typeof storedSnapshot.source === "string" && storedSnapshot.source.trim() ? storedSnapshot.source : "legacy",
+      sourceMetadata: cloneApplicationSourceMetadata(storedSnapshot.sourceMetadata),
+    } as ApplicationSubmission["formSnapshot"],
+    source: typeof row.source === "string" && row.source.trim() ? row.source.trim() : "legacy",
+    sourceMetadata: cloneApplicationSourceMetadata(row.sourceMetadata),
     applicantStaffId: row.applicantStaffId,
     applicantName: row.applicantName,
     applicantEmail: row.applicantEmail,
@@ -150,6 +160,7 @@ function sanitizeQuestionList(value: unknown): ApplicationQuestion[] {
     const type = input.type as ApplicationQuestionType;
     const prompt = cleanText(input.prompt, 500, "Question prompt", true);
     const helpText = cleanText(input.helpText ?? "", 1000, "Question help text");
+    const placeholder = cleanText(input.placeholder ?? "", 200, "Question placeholder");
     if (typeof input.required !== "boolean") throw new AccessError(400, "invalid_input", "Question required must be true or false.");
     const rawOptions = input.options ?? [];
     if (!Array.isArray(rawOptions) || rawOptions.length > 20) throw new AccessError(400, "invalid_input", "Question options must be a list of at most 20 items.");
@@ -162,7 +173,7 @@ function sanitizeQuestionList(value: unknown): ApplicationQuestion[] {
       optionIds.add(optionId);
       return { id: optionId, label: cleanText(option.label, 200, "Option label", true), ...(typeof option.description === "string" && option.description.trim() ? { description: cleanText(option.description, 500, "Option description") } : {}) };
     });
-    if ((type === "single_choice" || type === "multiple_choice") && options.length < 2) throw new AccessError(400, "invalid_input", "Choice questions require at least two options.");
+    if ((type === "single_choice" || type === "select" || type === "multiple_choice") && options.length < 2) throw new AccessError(400, "invalid_input", "Choice questions require at least two options.");
     const integer = (field: string, min: number, max: number): number | undefined => {
       if (input[field] === undefined || input[field] === null || input[field] === "") return undefined;
       const number = Number(input[field]);
@@ -185,7 +196,7 @@ function sanitizeQuestionList(value: unknown): ApplicationQuestion[] {
     if (min !== undefined && max !== undefined && min > max) throw new AccessError(400, "invalid_input", "Minimum value cannot exceed maximum value.");
     if (minSelections !== undefined && maxSelections !== undefined && minSelections > maxSelections) throw new AccessError(400, "invalid_input", "Minimum selections cannot exceed the maximum.");
     return {
-      id, type, prompt, helpText, required: input.required, options,
+      id, type, prompt, helpText, ...(placeholder ? { placeholder } : {}), required: input.required, options,
       ...(minLength !== undefined ? { minLength } : {}), ...(maxLength !== undefined ? { maxLength } : {}),
       ...(min !== undefined ? { min } : {}), ...(max !== undefined ? { max } : {}),
       ...(minSelections !== undefined ? { minSelections } : {}), ...(maxSelections !== undefined ? { maxSelections } : {}),
@@ -279,7 +290,8 @@ export async function listApplicationSubmissions(auth: Authorization, query = ""
 
 export async function createApplicationForm(auth: Authorization, raw: Record<string, unknown>) {
   requireApplicationPermissions(auth, "view:application_forms", "create:application_forms");
-  const input = sanitizeFormInput(raw);
+  const adapted = applicationSourceAdapterRegistry.adaptForm("dashboard_builder", raw);
+  const input = sanitizeFormInput(adapted.input as unknown as Record<string, unknown>);
   const now = new Date();
   const historyKey = newId();
   const formId = newId();
@@ -287,7 +299,8 @@ export async function createApplicationForm(auth: Authorization, raw: Record<str
   await db.transaction(async (tx) => {
     await tx.insert(applicationForms).values({
       id: formId, historyKey, versionLabel: input.versionLabel, title: input.title, description: input.description,
-      status: "draft", questions: input.questions, settings: input.settings, isDemo: false,
+      status: "draft", questions: input.questions, settings: input.settings,
+      source: adapted.source, sourceMetadata: adapted.sourceMetadata, isDemo: false,
       createdBy: auth.actor.id, createdAt: now, updatedAt: now,
     });
     await tx.insert(applicationFormEvents).values({ id: newId(), formId, action: "created", actorId: auth.actor.id, detail: { versionLabel: input.versionLabel }, createdAt: now });
@@ -340,7 +353,8 @@ export async function duplicateApplicationForm(auth: Authorization, id: string, 
       await tx.insert(applicationForms).values({
         id: newIdValue, historyKey: source.historyKey, versionLabel, title: source.title,
         description: source.description, status: "draft", questions: source.questions,
-        settings: source.settings, isDemo: false, createdBy: auth.actor.id,
+        settings: source.settings, source: source.source, sourceMetadata: cloneApplicationSourceMetadata(source.sourceMetadata),
+        isDemo: false, createdBy: auth.actor.id,
         createdAt: now, updatedAt: now,
       });
       await tx.insert(applicationFormEvents).values({ id: newId(), formId: newIdValue, action: "duplicated", actorId: auth.actor.id, detail: { fromFormId: id, fromVersion: source.versionLabel, versionLabel }, createdAt: now });
@@ -513,7 +527,12 @@ export async function getApplicationProfileHistory(staffId: string) {
       formId: row.formId,
       formTitle: snapshot?.title ?? "Staff application",
       formVersion: row.formVersion,
+      formSource: typeof snapshot?.source === "string" && snapshot.source.trim() ? snapshot.source : "legacy",
+      formSourceMetadata: cloneApplicationSourceMetadata(snapshot?.sourceMetadata),
+      source: typeof row.source === "string" && row.source.trim() ? row.source.trim() : "legacy",
+      sourceMetadata: cloneApplicationSourceMetadata(row.sourceMetadata),
       submittedAt: row.submittedAt.toISOString(),
+      responseCount: countApplicationResponses(answers),
       status: row.status as ApplicationSubmissionStatus,
       isDemo: row.isDemo,
       answers: questions.map((question) => ({ questionId: question.id, prompt: question.prompt, type: question.type, answer: presentApplicationAnswer(question, answers[question.id]) ?? null })),
@@ -534,10 +553,11 @@ export async function setOwnApplicationPrivacy(staffId: string, showHistory: boo
   return { showHistory };
 }
 
-function publicSnapshot(form: ApplicationForm) {
+function publicSnapshot(form: ApplicationForm): ApplicationSubmission["formSnapshot"] {
   return {
     id: form.id, historyKey: form.historyKey, versionLabel: form.versionLabel,
     title: form.title, description: form.description, questions: form.questions, settings: form.settings,
+    source: form.source, sourceMetadata: cloneApplicationSourceMetadata(form.sourceMetadata),
   };
 }
 
@@ -592,12 +612,6 @@ export async function submitPublicApplication(request: Request, raw: Record<stri
 
   // Quietly accept the honeypot so a bot receives no confirmation about detection.
   if (typeof raw.companyWebsite === "string" && raw.companyWebsite.trim()) return { message: "Thank you. Your application has been submitted for review." };
-  const applicantName = cleanText(raw.applicantName, 120, "Name", true);
-  const applicantEmail = cleanText(raw.applicantEmail, 254, "Email", true).toLowerCase();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(applicantEmail)) throw new AccessError(400, "invalid_input", "Enter a valid email address.");
-  if (!raw.answers || typeof raw.answers !== "object" || Array.isArray(raw.answers)) throw new AccessError(400, "invalid_input", "Provide answers for the form.");
-  const answers = raw.answers as Record<string, unknown>;
-  if (Object.keys(answers).length > 50) throw new AccessError(400, "invalid_input", "Too many answers were provided.");
   const db = getDb();
   const settings = await ensureSettings();
   const [formRow] = settings.open && settings.activeFormId
@@ -605,6 +619,13 @@ export async function submitPublicApplication(request: Request, raw: Record<stri
     : [];
   if (!settings.open || !formRow) throw new AccessError(409, "applications_closed", settings.closedMessage || "Applications are currently closed.");
   const form = mapApplicationForm(formRow);
+  const adapted = applicationSourceAdapterRegistry.adaptSubmission("custom_website", raw, form);
+  const applicantName = cleanText(adapted.input.applicantName, 120, "Name", true);
+  const applicantEmail = cleanText(adapted.input.applicantEmail, 254, "Email", true).toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(applicantEmail)) throw new AccessError(400, "invalid_input", "Enter a valid email address.");
+  if (!adapted.input.answers || typeof adapted.input.answers !== "object" || Array.isArray(adapted.input.answers)) throw new AccessError(400, "invalid_input", "Provide answers for the form.");
+  const answers = adapted.input.answers;
+  if (Object.keys(answers).length > 50) throw new AccessError(400, "invalid_input", "Too many answers were provided.");
   const errors = validateApplicationAnswers(form.questions, answers);
   if (Object.keys(errors).length) throw new AccessError(400, "invalid_answers", "Check the required fields and try again.");
   const serializedAnswers = JSON.stringify(answers);
@@ -612,6 +633,8 @@ export async function submitPublicApplication(request: Request, raw: Record<stri
 
   const submissionId = newId();
   const now = new Date();
+  const submittedAt = adapted.submittedAt ? new Date(adapted.submittedAt) : now;
+  if (Number.isNaN(submittedAt.getTime())) throw new AccessError(400, "invalid_input", "The source submission timestamp is invalid.");
   await db.transaction(async (tx) => {
     // Lock availability and the exact immutable form version first. This makes
     // an active-form switch/archive atomic with acceptance of a public response.
@@ -638,8 +661,8 @@ export async function submitPublicApplication(request: Request, raw: Record<stri
     }
     await tx.insert(applicationSubmissions).values({
       id: submissionId, formId: lockedForm.id, formVersion: lockedForm.versionLabel, formSnapshot: publicSnapshot(lockedForm),
-      applicantName, applicantEmail, answers, status: "new", isDemo: false,
-      submittedAt: now, updatedAt: now,
+      applicantName, applicantEmail, answers, source: adapted.source, sourceMetadata: adapted.sourceMetadata,
+      status: "new", isDemo: false, submittedAt, updatedAt: now,
     });
     await tx.insert(auditLogs).values({
       id: newId(), actorId: null, actorName: "Public applicant", impersonating: null,

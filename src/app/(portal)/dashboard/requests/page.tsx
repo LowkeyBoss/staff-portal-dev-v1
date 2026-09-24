@@ -15,7 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Tabs } from "@/components/ui/tabs";
 import { FilterChips } from "@/components/ui/controls";
 import { Modal, ConfirmDialog } from "@/components/ui/modal";
-import { Field, Input, Select, Textarea } from "@/components/ui/form";
+import { Field, Input, Textarea } from "@/components/ui/form";
 import { Avatar } from "@/components/ui/avatar";
 import { EmptyState, ErrorState, SkeletonList } from "@/components/ui/feedback";
 import { RequestStatusBadge, RoleBadge } from "@/components/domain/badges";

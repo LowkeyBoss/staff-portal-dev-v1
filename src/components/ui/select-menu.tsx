@@ -1,13 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Check, ChevronDown, Search } from "lucide-react";
 import type { IconName } from "@/config/icons";
 import { cn } from "@/lib/utils";
+import { inputClasses } from "./form";
 import { MetaIcon } from "./icon";
 import { FloatingPanel } from "./popover";
-import { inputClasses } from "./form";
 import { moveFocusFromOverlayTrigger } from "./overlay-manager";
+import { MENU_CONTENT_CLASS, MENU_GROUP_CLASS, MENU_OPTION_CLASS, MENU_SEARCH_CLASS } from "./menu-styles";
 
 export interface SelectOption<T extends string = string> {
   value: T;
@@ -34,6 +35,7 @@ interface SelectMenuProps<T extends string> {
   buttonClassName?: string;
   size?: "sm" | "md";
   disabled?: boolean;
+  invalid?: boolean;
   id?: string;
   /** Show a search box when there are many options (defaults to 8+). */
   searchable?: boolean;
@@ -42,7 +44,7 @@ interface SelectMenuProps<T extends string> {
 }
 
 /** Accessible listbox rendered in a portal — never clipped, never extends the page. */
-export function SelectMenu<T extends string>({ value, onChange, options, placeholder = "Select…", ariaLabel, className, buttonClassName, size = "md", disabled, id, searchable, searchPlaceholder = "Search…" }: SelectMenuProps<T>) {
+export function SelectMenu<T extends string>({ value, onChange, options, placeholder = "Select…", ariaLabel, className, buttonClassName, size = "md", disabled, invalid, id, searchable, searchPlaceholder = "Search…" }: SelectMenuProps<T>) {
   const [open, setOpen] = useState(false);
   const [highlight, setHighlight] = useState(0);
   const [filter, setFilter] = useState("");
@@ -50,6 +52,8 @@ export function SelectMenu<T extends string>({ value, onChange, options, placeho
   const panel = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const generatedId = useId();
+  const listboxId = `${id ?? generatedId}-listbox`;
 
   const close = useCallback(() => {
     setOpen(false);
@@ -62,6 +66,7 @@ export function SelectMenu<T extends string>({ value, onChange, options, placeho
   const showSearch = searchable ?? options.length >= 8;
   const q = filter.trim().toLowerCase();
   const visible = options.filter((o) => !o.disabled && (!q || `${o.label} ${o.description ?? ""} ${o.group ?? ""} ${o.keywords ?? ""}`.toLowerCase().includes(q)));
+  const activeOptionId = visible[highlight] ? `${listboxId}-option-${highlight}` : undefined;
 
   const openMenu = useCallback(() => {
     const selectedIndex = visible.findIndex((option) => option.value === value);
@@ -121,8 +126,10 @@ export function SelectMenu<T extends string>({ value, onChange, options, placeho
         id={id}
         type="button"
         disabled={disabled}
+        role="combobox"
         aria-haspopup="listbox"
         aria-expanded={open}
+        aria-controls={open ? listboxId : undefined}
         aria-label={ariaLabel}
         onClick={() => (open ? close() : openMenu())}
         onKeyDown={(e) => {
@@ -131,7 +138,8 @@ export function SelectMenu<T extends string>({ value, onChange, options, placeho
             openMenu();
           }
         }}
-        className={inputClasses(false, cn("flex w-full items-center gap-2 pr-9 text-left disabled:opacity-50", h, open && "border-accent/60 ring-2 ring-accent/20", buttonClassName))}
+        aria-invalid={invalid || undefined}
+        className={inputClasses(invalid, cn("flex w-full items-center gap-2 pr-9 text-left disabled:opacity-50", h, open && !invalid && "border-accent/60 ring-2 ring-accent/20", buttonClassName))}
       >
         {selected?.color && <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: selected.color }} aria-hidden />}
         {selected?.preview ?? (selected?.icon && <MetaIcon name={selected.icon} src={selected.iconSrc} className="h-4 w-4 shrink-0 text-accent" />)}
@@ -141,9 +149,9 @@ export function SelectMenu<T extends string>({ value, onChange, options, placeho
 
       <FloatingPanel open={open} anchor={anchor} panelRef={panel} matchAnchorWidth onClose={close} onEscape={() => { close(); restoreTriggerFocus(); }}>
         {showSearch && (
-          <div className="sticky top-0 border-b border-border bg-surface p-1.5">
+          <div className="sticky top-0 border-b border-border bg-surface p-2">
             <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-subtle" />
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-subtle" />
               <input
                 ref={searchRef}
                 value={filter}
@@ -154,13 +162,15 @@ export function SelectMenu<T extends string>({ value, onChange, options, placeho
                 onKeyDown={onNavKey}
                 placeholder={searchPlaceholder}
                 aria-label={`Search ${ariaLabel}`}
+                aria-controls={listboxId}
+                aria-activedescendant={activeOptionId}
                 type="search"
-                className="h-8 w-full rounded-lg border border-border bg-surface-2 pl-8 pr-2 text-[13px] text-fg placeholder:text-subtle focus:border-accent/60 focus:outline-none"
+                className={MENU_SEARCH_CLASS}
               />
             </div>
           </div>
         )}
-        <div ref={listRef} role="listbox" aria-label={ariaLabel} tabIndex={-1} onKeyDown={onNavKey} className="p-1.5 outline-none">
+        <div ref={listRef} id={listboxId} role="listbox" aria-label={ariaLabel} aria-activedescendant={activeOptionId} tabIndex={-1} onKeyDown={onNavKey} className={cn(MENU_CONTENT_CLASS, "outline-none")}>
           {visible.length === 0 && <p className="px-3 py-6 text-center text-sm text-muted">No matches</p>}
           {visible.map((o, i) => {
             const previousGroup = lastVisibleGroup(visible, i);
@@ -169,15 +179,19 @@ export function SelectMenu<T extends string>({ value, onChange, options, placeho
             const isSelected = o.value === value;
             return (
               <div key={o.value}>
-                {groupHeader && <p className="px-2.5 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wider text-subtle">{groupHeader}</p>}
+                {groupHeader && <p className={MENU_GROUP_CLASS}>{groupHeader}</p>}
                 <button
                   type="button"
+                  id={`${listboxId}-option-${i}`}
                   role="option"
                   aria-selected={isSelected}
+                  aria-posinset={i + 1}
+                  aria-setsize={visible.length}
+                  tabIndex={-1}
                   data-active={active}
                   onMouseEnter={() => setHighlight(i)}
                   onClick={() => commit(i)}
-                  className={cn("flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left text-sm transition", active && "bg-surface-2", isSelected ? "text-fg" : "text-muted")}
+                  className={cn(MENU_OPTION_CLASS, active && "bg-surface-2", isSelected ? "font-medium text-fg" : "text-muted hover:bg-surface-2")}
                 >
                   {o.color && <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: o.color }} aria-hidden />}
                   {o.preview ?? (o.icon && <MetaIcon name={o.icon} src={o.iconSrc} className={cn("h-4 w-4 shrink-0", isSelected ? "text-accent" : "text-subtle")} />)}

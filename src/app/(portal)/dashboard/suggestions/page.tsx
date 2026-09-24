@@ -13,7 +13,7 @@ import { useToast } from "@/components/ui/toast";
 import { PageHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { FilterChips } from "@/components/ui/controls";
-import { Field, Input, Select as NativeSelect, Textarea } from "@/components/ui/form";
+import { Field, Input, Textarea } from "@/components/ui/form";
 import { SelectMenu } from "@/components/ui/select-menu";
 import { Modal } from "@/components/ui/modal";
 import { Avatar } from "@/components/ui/avatar";

@@ -297,7 +297,7 @@ export function getState(): MockState {
         const parsed = JSON.parse(raw) as MockState;
         if (parsed.version === APP_CONFIG.mock.seedVersion && parsed.seededOn === todayKey() && parsed.audit && parsed.teams) {
           // Migrate only application fixtures; preserve unrelated demo work and explicit privacy choices.
-          const migrateApplications = parsed.applicationSeedVersion !== APPLICATION_DEMO_SEED_VERSION;
+          let migrateApplications = parsed.applicationSeedVersion !== APPLICATION_DEMO_SEED_VERSION;
           if (migrateApplications) {
             const oldFormIds = new Set<string>(LEGACY_DEMO_APPLICATION_FORM_IDS);
             const oldSubmissionIds = new Set<string>(LEGACY_DEMO_APPLICATION_SUBMISSION_IDS);
@@ -314,6 +314,21 @@ export function getState(): MockState {
               if (!Object.prototype.hasOwnProperty.call(parsed.applicationPrivacy, staffId)) parsed.applicationPrivacy[staffId] = true;
             }
             parsed.applicationSeedVersion = APPLICATION_DEMO_SEED_VERSION;
+          }
+          // Additive provenance migration for user-created records; original answer/form
+          // snapshots, imported timestamps and unknown source metadata are never replaced.
+          for (const form of parsed.applicationForms ?? []) {
+            if (!form.source) { form.source = "dashboard_builder"; migrateApplications = true; }
+            if (!form.sourceMetadata) { form.sourceMetadata = {}; migrateApplications = true; }
+            for (const question of form.questions ?? []) question.placeholder ??= undefined;
+          }
+          for (const submission of parsed.applicationSubmissions ?? []) {
+            if (!submission.source) { submission.source = "custom_website"; migrateApplications = true; }
+            if (!submission.sourceMetadata) { submission.sourceMetadata = {}; migrateApplications = true; }
+            if (submission.formSnapshot && typeof submission.formSnapshot === "object" && !Array.isArray(submission.formSnapshot)) {
+              if (!submission.formSnapshot.source) { submission.formSnapshot.source = parsed.applicationForms?.find((form) => form.id === submission.formId)?.source ?? "legacy"; migrateApplications = true; }
+              if (!submission.formSnapshot.sourceMetadata) { submission.formSnapshot.sourceMetadata = {}; migrateApplications = true; }
+            }
           }
           // Forward-compatible: fields added after this user's state was written.
           parsed.changelog ??= [];

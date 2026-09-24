@@ -6,9 +6,9 @@ import {
   Eye, FilePlus2, FileText, History, LoaderCircle, MessageSquareText, Pencil, Plus, RotateCcw,
   Search, Send, ShieldCheck, Sparkles, Users, X,
 } from "lucide-react";
-import Link from "next/link";
 import { IS_PRODUCTION } from "@/config/app.config";
 import { APPLICATION_QUESTION_TYPES, DEFAULT_APPLICATION_FORM_SETTINGS, type ApplicationForm, type ApplicationFormInput, type ApplicationQuestion, type ApplicationQuestionType, type ApplicationSubmission, type ApplicationSubmissionStatus } from "@/lib/applications";
+import { applicationSourceLabel } from "@/lib/application-sources";
 import { applicationsService } from "@/services";
 import { useAsync } from "@/hooks/use-async";
 import { useStaffDirectory } from "@/hooks/use-staff";
@@ -19,7 +19,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardHeader, SectionTitle } from "@/components/ui/card";
 import { Field, Input, Switch, Textarea } from "@/components/ui/form";
 import { ErrorState, SkeletonCard } from "@/components/ui/feedback";
-import { Modal } from "@/components/ui/modal";
+import { ConfirmDialog, Modal } from "@/components/ui/modal";
+import { SelectMenu } from "@/components/ui/select-menu";
 import { Tabs } from "@/components/ui/tabs";
 import { StaffSelect } from "@/components/domain/staff-select";
 import { ApplicationFormRenderer } from "@/components/domain/application-form-renderer";
@@ -60,6 +61,8 @@ function Applications() {
   const [tab, setTab] = useState<"availability" | "forms" | "submissions">("availability");
   const visibleTab = tab === "submissions" && !canViewSubmissions ? "availability" : tab;
   const [editing, setEditing] = useState<ApplicationForm | null>(null);
+  const [editingDirty, setEditingDirty] = useState(false);
+  const [discardEditingOpen, setDiscardEditingOpen] = useState(false);
   const [preview, setPreview] = useState<ApplicationForm | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [duplicateSource, setDuplicateSource] = useState<ApplicationForm | null>(null);
@@ -108,13 +111,13 @@ function Applications() {
     setSelectedSubmission(null);
   }, [canViewSubmissions]);
 
-  const updateSnapshot = async (operation: () => Promise<Awaited<ReturnType<typeof applicationsService.get>>>, success: string) => {
+  const updateSnapshot = async (operation: () => Promise<Awaited<ReturnType<typeof applicationsService.get>>>, success: string, successDescription?: string) => {
     setBusy(true);
     try {
       const next = await operation();
       setData(next);
       setAvailabilityDraft(null);
-      toast.success(success);
+      toast.success(success, successDescription);
       return next;
     } catch (error) {
       toast.error("Unable to update applications", error instanceof Error ? error.message : "Please try again.");
@@ -135,13 +138,23 @@ function Applications() {
   const statusTone = data.settings.open && activeForm ? "success" : "warning";
   const open = data.settings.open && !!activeForm;
 
-  const updateAvailability = async (patch: { open?: boolean; activeFormId?: string | null; closedMessage?: string; opensAt?: string | null }) => {
-    const next = await updateSnapshot(() => applicationsService.set(patch, me.id), patch.open === undefined ? "Application settings saved" : patch.open ? "Applications opened" : "Applications closed");
-    if (next && patch.open !== undefined) toast.info(patch.open ? "Public submissions enabled" : "Public submissions disabled", patch.open ? "The selected published version is now available." : "The public endpoint will show the closed message.");
+  const updateAvailability = (patch: { open?: boolean; activeFormId?: string | null; closedMessage?: string; opensAt?: string | null }) => {
+    const success = patch.open === undefined ? "Application settings saved" : patch.open ? "Applications opened" : "Applications closed";
+    const description = patch.open === undefined ? undefined : patch.open
+      ? "The selected published version is enabled for the public API."
+      : "The public API will return the configured closed message.";
+    return updateSnapshot(() => applicationsService.set(patch, me.id), success, description);
   };
 
   const saveMessage = () => void updateAvailability({ closedMessage: message.trim(), opensAt: openDate ? localDateToIso(openDate) : null });
   const changeActive = (formId: string) => void updateAvailability({ activeFormId: formId || null });
+  const openEditor = (form: ApplicationForm) => { setEditingDirty(false); setEditing(form); };
+  const discardEditor = () => { setDiscardEditingOpen(false); setEditingDirty(false); setEditing(null); };
+  const requestCloseEditor = () => {
+    if (busy) return;
+    if (editingDirty) setDiscardEditingOpen(true);
+    else setEditing(null);
+  };
 
   const onTransition = async (form: ApplicationForm, action: "publish" | "archive" | "restore" | "activate") => {
     const label = { publish: "Draft published", archive: "Form archived", restore: "Archived form restored", activate: "Active form changed" }[action];
@@ -154,13 +167,13 @@ function Applications() {
     if (next) {
       setCreateOpen(false);
       const form = next.forms.find((candidate) => candidate.versionLabel === input.versionLabel && candidate.status === "draft");
-      if (form) setEditing(form);
+      if (form) openEditor(form);
     }
   };
 
   const saveDraft = async (form: ApplicationForm, input: ApplicationFormInput) => {
     const next = await updateSnapshot(() => applicationsService.saveForm(form.id, { ...input, updatedAt: form.updatedAt }), "Draft saved");
-    if (next) setEditing(null);
+    if (next) { setEditingDirty(false); setEditing(null); }
   };
 
   const duplicateDraft = async (source: ApplicationForm, version: string) => {
@@ -168,7 +181,7 @@ function Applications() {
     if (next) {
       setDuplicateSource(null);
       const copy = next.forms.find((candidate) => candidate.historyKey === source.historyKey && candidate.versionLabel === version);
-      if (copy) setEditing(copy);
+      if (copy) openEditor(copy);
     }
   };
 
@@ -194,8 +207,8 @@ function Applications() {
             {open ? <DoorOpen className="h-6 w-6" /> : <DoorClosed className="h-6 w-6" />}
           </span>
           <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-2"><p className="font-display text-lg font-semibold text-fg">Public applications are {open ? "open" : "closed"}</p><Badge tone={statusTone}>{open ? `Live · ${activeForm?.versionLabel}` : "Not accepting submissions"}</Badge></div>
-            <p className="mt-1 text-sm text-muted">{activeForm ? `${activeForm.title} · version ${activeForm.versionLabel}` : "Publish a form version and select it before opening submissions."}</p>
+            <div className="flex flex-wrap items-center gap-2"><p className="font-display text-lg font-semibold text-fg">Public API submissions are {open ? "enabled" : "disabled"}</p><Badge tone={statusTone}>{open ? `Enabled · ${activeForm?.versionLabel}` : "Closed"}</Badge></div>
+            <p className="mt-1 text-sm text-muted">{activeForm ? `${activeForm.title} · version ${activeForm.versionLabel}` : "Publish a form version and select it before enabling public submissions."}</p>
             <p className="mt-1 text-xs text-subtle">Last updated by {get(data.settings.updatedBy)?.displayName ?? "a manager"} · {formatRelative(data.settings.updatedAt)}</p>
           </div>
           {canManageAvailability
@@ -239,7 +252,7 @@ function Applications() {
         canRestore={canRestoreVersions}
         canManageAvailability={canManageAvailability}
         onCreate={() => setCreateOpen(true)}
-        onEdit={setEditing}
+        onEdit={openEditor}
         onPreview={setPreview}
         onDuplicate={setDuplicateSource}
         onTransition={onTransition}
@@ -263,10 +276,11 @@ function Applications() {
       <Modal open={createOpen && canCreateForms} onClose={() => setCreateOpen(false)} title="Create a form version" description="Version labels are assigned manually and remain attached to historical submissions." size="md">
         <CreateDraftForm busy={busy} onCancel={() => setCreateOpen(false)} onCreate={(input) => void createDraft(input)} />
       </Modal>
-      <Modal open={!!editing && canEditForms} onClose={() => setEditing(null)} title={editing ? `Edit draft · ${editing.versionLabel}` : "Edit form draft"} description="Draft changes stay unpublished until an authorized manager publishes this version." size="xl">
-        {editing && <ApplicationFormBuilder key={editing.id} form={editing} busy={busy} onCancel={() => setEditing(null)} onPreview={() => setPreview(editing)} onSave={(input) => void saveDraft(editing, input)} />}
+      <Modal open={!!editing && canEditForms} onClose={requestCloseEditor} title={editing ? `Edit draft · ${editing.versionLabel}` : "Edit form draft"} description="Draft changes stay unpublished until an authorized manager publishes this version." size="xl">
+        {editing && <ApplicationFormBuilder key={editing.id} form={editing} busy={busy} onCancel={requestCloseEditor} onDirtyChange={setEditingDirty} onPreview={setPreview} onSave={(input) => void saveDraft(editing, input)} />}
       </Modal>
-      <Modal open={!!preview} onClose={() => setPreview(null)} title={preview ? `Preview · ${preview.title}` : "Application preview"} description={preview ? `Manual version ${preview.versionLabel} · preview only` : undefined} size="lg">
+      <ConfirmDialog open={discardEditingOpen} onClose={() => setDiscardEditingOpen(false)} variant="warning" confirmLabel="Discard changes" title="Discard unsaved form changes?" description="The saved draft will remain unchanged. Your current edits will be lost." onConfirm={discardEditor} />
+      <Modal open={!!preview} onClose={() => setPreview(null)} title={preview ? `Preview · ${preview.title}` : "Application preview"} description={preview ? `Version ${preview.versionLabel} · preview only` : undefined} size="lg">
         {preview && <ApplicationFormRenderer key={preview.id} form={preview} submitLabel="Preview only" onSubmit={() => toast.info("Preview only", "This preview does not submit or store a response.")} />}
       </Modal>
       <Modal open={!!duplicateSource && canManageVersions} onClose={() => setDuplicateSource(null)} title="Duplicate form version" description="The source version remains unchanged. A new immutable version label is required when you publish." size="sm">
@@ -298,10 +312,15 @@ function AvailabilityPanel({ snapshot, forms, open, activeForm, message, openDat
         <div className="space-y-5">
           {!canManage && <p className="rounded-lg border border-border bg-surface-2/40 px-3 py-2 text-xs text-muted" role="status">You can review these settings, but changing public availability requires a separate permission.</p>}
           <Field label="Active published version" htmlFor="applications-active-form" hint="Only published versions can be selected.">
-            <select id="applications-active-form" value={snapshot.settings.activeFormId ?? ""} onChange={(event) => onChangeActive(event.target.value)} className="w-full rounded-xl border border-border bg-surface-2 px-3.5 py-2.5 text-sm text-fg focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:cursor-not-allowed disabled:opacity-60" disabled={!forms.length || !canManage}>
-              {!forms.length && <option value="">No published versions</option>}
-              {forms.map((form) => <option key={form.id} value={form.id}>{form.title} · {form.versionLabel}</option>)}
-            </select>
+            <SelectMenu
+              id="applications-active-form"
+              value={snapshot.settings.activeFormId ?? ""}
+              onChange={onChangeActive}
+              ariaLabel="Active published version"
+              placeholder="No published versions"
+              options={forms.map((form) => ({ value: form.id, label: `${form.title} · ${form.versionLabel}` }))}
+              disabled={!forms.length || !canManage}
+            />
           </Field>
           <Field label="Closed message" htmlFor="application-closed-message" hint="Shown by the public API when submissions are disabled.">
             <Textarea id="application-closed-message" rows={4} maxLength={1000} value={message} onChange={(event) => setMessage(event.target.value)} placeholder="Applications are currently closed." disabled={!canManage} />
@@ -316,20 +335,20 @@ function AvailabilityPanel({ snapshot, forms, open, activeForm, message, openDat
         </div>
       </Card>
       <Card>
-        <CardHeader title="What the public sees" description="This preview uses the selected version and availability state." icon={ExternalLink} />
+        <CardHeader title="External application site" description="This portal manages the API state; the separate Pride Haven website owns the applicant experience." icon={ExternalLink} />
         <div className="rounded-2xl border border-border bg-surface-2/60 p-5 text-center">
           {open && activeForm ? <>
-            <Badge tone="success" className="mb-3">Now accepting applications</Badge>
+            <Badge tone="success" className="mb-3">API submissions enabled</Badge>
             <p className="font-display text-lg font-semibold text-fg">{activeForm.title}</p>
             <p className="mt-1 text-sm text-muted">Version {activeForm.versionLabel} · {activeForm.questions.length} questions</p>
-            <Link href="/apply" className="mt-4 inline-flex items-center gap-2 rounded-xl border border-accent/30 bg-accent/10 px-4 py-2 text-sm font-medium text-accent hover:bg-accent/15">Open public form <ExternalLink className="h-4 w-4" /></Link>
+            <p className="mt-4 rounded-xl border border-border bg-surface px-3.5 py-3 text-left text-xs leading-5 text-muted">The public API at <code className="rounded bg-surface-2 px-1">/api/public/applications</code> exposes this published form and accepts website submissions. Applicant pages are not hosted in the staff portal.</p>
           </> : <>
             <Badge tone="warning" className="mb-3">Applications closed</Badge>
             <p className="text-sm leading-6 text-fg">{message || "Staff applications are currently closed."}</p>
             {openDate && <p className="mt-2 text-xs text-muted">Reopening {formatDate(localDateToIso(openDate), "long")}</p>}
           </>}
         </div>
-        {!IS_PRODUCTION && <p className="mt-3 text-xs leading-5 text-muted">The in-repository demo public page is synthetic. Production public-site consumption should use <code className="rounded bg-surface-2 px-1">/api/public/applications</code>; this repository does not include the external public website.</p>}
+        <p className="mt-3 text-xs leading-5 text-muted">Applicants use the separate <code className="rounded bg-surface-2 px-1">pridehaven.xyz</code> website. Its deployment and integration with <code className="rounded bg-surface-2 px-1">/api/public/applications</code> are outside this staff-only portal.</p>
       </Card>
     </div>
   );
@@ -362,9 +381,10 @@ function FormsPanel({ forms, activeFormId, busy, canCreate, canEdit, canPublish,
         <div><h2 className="text-base font-semibold text-fg">Form version history</h2><p className="mt-1 text-sm text-muted">Published versions are immutable. Duplicate one to create a new manual version for editing.</p></div>
         {canCreate && <Button onClick={onCreate} leftIcon={<FilePlus2 className="h-4 w-4" />}>Create draft</Button>}
       </Card>
-      {!groups.length ? <Card><div className="py-8 text-center"><FileText className="mx-auto h-8 w-8 text-subtle" /><p className="mt-2 font-medium text-fg">No form versions yet</p><p className="mt-1 text-sm text-muted">There are no form versions available to review.</p></div></Card> : groups.map(([historyKey, versions]) => (
-        <Card key={historyKey}>
-          <CardHeader title={versions[0]?.title ?? "Untitled form"} description={`${versions.length} manually versioned ${versions.length === 1 ? "form" : "forms"} · history ${historyKey}`} icon={History} />
+      {!groups.length ? <Card><div className="py-8 text-center"><FileText className="mx-auto h-8 w-8 text-subtle" /><p className="mt-2 font-medium text-fg">No form versions yet</p><p className="mt-1 text-sm text-muted">There are no form versions available to review.</p></div></Card> : groups.map(([historyKey, versions]) => {
+        const sources = [...new Set(versions.map((form) => applicationSourceLabel(form.source)))];
+        return <Card key={historyKey}>
+          <CardHeader title={versions[0]?.title ?? "Untitled form"} description={`${versions.length} ${versions.length === 1 ? "version" : "versions"} · source ${sources.join(", ")} · history ${historyKey}`} icon={History} />
           <div className="space-y-3">
             {versions.map((form) => <FormVersionRow
               key={form.id}
@@ -382,8 +402,8 @@ function FormsPanel({ forms, activeFormId, busy, canCreate, canEdit, canPublish,
               onTransition={onTransition}
             />)}
           </div>
-        </Card>
-      ))}
+        </Card>;
+      })}
     </div>
   );
 }
@@ -411,6 +431,7 @@ function FormVersionRow({ form, active, busy, canEdit, canPublish, canDuplicate,
           <div className="flex flex-wrap items-center gap-2"><span className="font-semibold text-fg">Version {form.versionLabel}</span><Badge tone={tone}>{form.status}</Badge>{active && <Badge tone="info" size="sm">Active for new submissions</Badge>}{form.isDemo && <Badge tone="warning" size="sm">Synthetic demo</Badge>}</div>
           <p className="mt-1 text-sm text-muted">{form.title} · {form.questions.length} questions · updated {formatRelative(form.updatedAt)}</p>
           <p className="mt-1 line-clamp-2 text-xs text-subtle">{form.description || "No description."}</p>
+          <p className="mt-1 text-xs text-subtle">Source: {applicationSourceLabel(form.source)}{sourceMetadataText(form.sourceMetadata, "sourceVersion") ? ` · source version ${sourceMetadataText(form.sourceMetadata, "sourceVersion")}` : ""}{sourceMetadataText(form.sourceMetadata, "sourceId") ? ` · source ID ${sourceMetadataText(form.sourceMetadata, "sourceId")}` : ""}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="ghost" size="sm" onClick={() => onPreview(form)} leftIcon={<Eye className="h-3.5 w-3.5" />}>Preview</Button>
@@ -461,23 +482,49 @@ function DuplicateFormDialog({ source, busy, onCancel, onDuplicate }: { source: 
   </form>;
 }
 
-function ApplicationFormBuilder({ form, busy, onSave, onCancel, onPreview }: { form: ApplicationForm; busy: boolean; onSave(input: ApplicationFormInput): void; onCancel(): void; onPreview(): void }) {
+function ApplicationFormBuilder({ form, busy, onSave, onCancel, onPreview, onDirtyChange }: { form: ApplicationForm; busy: boolean; onSave(input: ApplicationFormInput): void; onCancel(): void; onPreview(form: ApplicationForm): void; onDirtyChange(dirty: boolean): void }) {
   const [versionLabel, setVersionLabel] = useState(form.versionLabel);
   const [title, setTitle] = useState(form.title);
   const [description, setDescription] = useState(form.description);
   const [questions, setQuestions] = useState(form.questions.map((question) => ({ ...question, options: question.options.map((option) => ({ ...option })) })));
   const [settings, setSettings] = useState({ ...form.settings });
   const [error, setError] = useState("");
+  const isDirty = JSON.stringify({ versionLabel, title, description, questions, settings }) !== JSON.stringify({ versionLabel: form.versionLabel, title: form.title, description: form.description, questions: form.questions, settings: form.settings });
+
+  useEffect(() => { onDirtyChange(isDirty); }, [isDirty, onDirtyChange]);
+  useEffect(() => {
+    if (!isDirty) return;
+    const warnBeforeUnload = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
+    window.addEventListener("beforeunload", warnBeforeUnload);
+    return () => window.removeEventListener("beforeunload", warnBeforeUnload);
+  }, [isDirty]);
 
   const updateQuestion = (index: number, patch: Partial<ApplicationQuestion>) => setQuestions((all) => all.map((question, i) => i === index ? { ...question, ...patch } : question));
   const moveQuestion = (index: number, shift: number) => setQuestions((all) => { const next = [...all]; const target = index + shift; if (target < 0 || target >= next.length) return all; [next[index], next[target]] = [next[target]!, next[index]!]; return next; });
+  const duplicateQuestion = (index: number) => setQuestions((all) => {
+    if (all.length >= 50) return all;
+    const original = all[index];
+    if (!original) return all;
+    const copy = { ...original, id: `q-${randomId()}`, options: original.options.map((option) => ({ ...option, id: `option-${randomId()}` })) };
+    return [...all.slice(0, index + 1), copy, ...all.slice(index + 1)];
+  });
   const addQuestion = () => setQuestions((all) => [...all, { id: `q-${randomId()}`, type: "short_text", prompt: "New question", helpText: "", required: true, options: [] }]);
   const save = () => {
     if (!versionLabel.trim() || !title.trim()) { setError("Version label and title are required."); return; }
+    if (questions.length > 50) { setError("A form can contain no more than 50 questions."); return; }
     if (questions.some((question) => !question.prompt.trim())) { setError("Every question needs a prompt."); return; }
+    if (questions.some((question) => ["single_choice", "select", "multiple_choice"].includes(question.type) && question.options.length < 2)) { setError("Choice questions need at least two options."); return; }
     setError("");
     onSave({ versionLabel: versionLabel.trim(), title: title.trim(), description, questions, settings, updatedAt: form.updatedAt });
   };
+  const previewDraft = () => onPreview({
+    ...form,
+    versionLabel,
+    title,
+    description,
+    questions: questions.map((question) => ({ ...question, options: question.options.map((option) => ({ ...option })) })),
+    settings: { ...settings },
+  });
 
   return (
     <div className="space-y-6">
@@ -491,9 +538,9 @@ function ApplicationFormBuilder({ form, busy, onSave, onCancel, onPreview }: { f
       <Switch checked={settings.allowMultipleSubmissions} onChange={(value) => setSettings((previous) => ({ ...previous, allowMultipleSubmissions: value }))} label="Allow multiple submissions per email" description="When disabled, a repeat submission for this exact version receives a generic acknowledgement and is not stored again." />
 
       <div>
-        <SectionTitle action={<Badge tone="neutral">{questions.length} / 50</Badge>}>Questions</SectionTitle>
+        <SectionTitle action={<div className="flex items-center gap-2">{isDirty && <Badge tone="warning">Unsaved changes</Badge>}<Badge tone="neutral">{questions.length} / 50</Badge></div>}>Questions</SectionTitle>
         <div className="space-y-3">
-          {questions.map((question, index) => <QuestionEditor key={question.id} question={question} index={index} total={questions.length} onChange={(patch) => updateQuestion(index, patch)} onMove={(shift) => moveQuestion(index, shift)} onRemove={() => setQuestions((all) => all.filter((_, i) => i !== index))} />)}
+          {questions.map((question, index) => <QuestionEditor key={question.id} question={question} index={index} total={questions.length} onChange={(patch) => updateQuestion(index, patch)} onMove={(shift) => moveQuestion(index, shift)} onDuplicate={() => duplicateQuestion(index)} onRemove={() => setQuestions((all) => all.filter((_, i) => i !== index))} />)}
         </div>
         <Button variant="secondary" className="mt-3 w-full" onClick={addQuestion} disabled={questions.length >= 50} leftIcon={<Plus className="h-4 w-4" />}>Add question</Button>
       </div>
@@ -502,41 +549,71 @@ function ApplicationFormBuilder({ form, busy, onSave, onCancel, onPreview }: { f
       {error && <p role="alert" className="rounded-xl border border-danger/30 bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p>}
       <div className="sticky bottom-0 -mx-5 flex flex-wrap justify-end gap-2 border-t border-border bg-surface/95 px-5 py-3 backdrop-blur sm:-mx-6 sm:px-6">
         <Button variant="ghost" onClick={onCancel}>Cancel</Button>
-        <Button variant="secondary" onClick={onPreview} leftIcon={<Eye className="h-4 w-4" />}>Preview</Button>
+        <Button variant="secondary" onClick={previewDraft} leftIcon={<Eye className="h-4 w-4" />}>Preview changes</Button>
         <Button loading={busy} onClick={save} leftIcon={<Check className="h-4 w-4" />}>Save draft</Button>
       </div>
     </div>
   );
 }
 
-function QuestionEditor({ question, index, total, onChange, onMove, onRemove }: { question: ApplicationQuestion; index: number; total: number; onChange(patch: Partial<ApplicationQuestion>): void; onMove(shift: number): void; onRemove(): void }) {
-  const choice = question.type === "single_choice" || question.type === "multiple_choice";
-  const changeType = (type: ApplicationQuestionType) => onChange({ type, options: type === "single_choice" || type === "multiple_choice" ? question.options.length >= 2 ? question.options : [{ id: `option-${randomId()}`, label: "Option 1" }, { id: `option-${randomId()}`, label: "Option 2" }] : [] });
-  const updateOption = (optionId: string, label: string) => onChange({ options: question.options.map((option) => option.id === optionId ? { ...option, label } : option) });
+function QuestionEditor({ question, index, total, onChange, onMove, onDuplicate, onRemove }: {
+  question: ApplicationQuestion;
+  index: number;
+  total: number;
+  onChange(patch: Partial<ApplicationQuestion>): void;
+  onMove(shift: number): void;
+  onDuplicate(): void;
+  onRemove(): void;
+}) {
+  const choice = question.type === "single_choice" || question.type === "select" || question.type === "multiple_choice";
+  const changeType = (type: ApplicationQuestionType) => onChange({
+    type,
+    options: type === "single_choice" || type === "select" || type === "multiple_choice"
+      ? question.options.length >= 2 ? question.options : [{ id: `option-${randomId()}`, label: "Option 1" }, { id: `option-${randomId()}`, label: "Option 2" }]
+      : [],
+  });
+  const updateOption = (optionId: string, patch: Partial<ApplicationQuestion["options"][number]>) => onChange({ options: question.options.map((option) => option.id === optionId ? { ...option, ...patch } : option) });
+  const moveOption = (optionIndex: number, shift: number) => {
+    const target = optionIndex + shift;
+    if (target < 0 || target >= question.options.length) return;
+    const options = [...question.options];
+    [options[optionIndex], options[target]] = [options[target]!, options[optionIndex]!];
+    onChange({ options });
+  };
   return (
     <div className="rounded-2xl border border-border bg-surface-2/40 p-4">
       <div className="mb-4 flex items-center justify-between gap-3">
         <div className="flex items-center gap-2"><span className="grid h-7 w-7 place-items-center rounded-lg bg-accent/10 text-xs font-semibold text-accent">{index + 1}</span><span className="text-sm font-semibold text-fg">Question</span></div>
         <div className="flex items-center gap-1">
-          <Button variant="ghost" size="icon" aria-label="Move question up" disabled={index === 0} onClick={() => onMove(-1)}><ArrowUp className="h-4 w-4" /></Button>
-          <Button variant="ghost" size="icon" aria-label="Move question down" disabled={index >= total - 1} onClick={() => onMove(1)}><ArrowDown className="h-4 w-4" /></Button>
-          <Button variant="ghost" size="icon" aria-label="Remove question" onClick={onRemove}><X className="h-4 w-4 text-danger" /></Button>
+          <Button variant="ghost" size="icon" aria-label={`Move question ${index + 1} up`} disabled={index === 0} onClick={() => onMove(-1)}><ArrowUp className="h-4 w-4" /></Button>
+          <Button variant="ghost" size="icon" aria-label={`Move question ${index + 1} down`} disabled={index >= total - 1} onClick={() => onMove(1)}><ArrowDown className="h-4 w-4" /></Button>
+          <Button variant="ghost" size="icon" aria-label={`Duplicate question ${index + 1}`} disabled={total >= 50} onClick={onDuplicate}><FilePlus2 className="h-4 w-4" /></Button>
+          <Button variant="ghost" size="icon" aria-label={`Remove question ${index + 1}`} onClick={onRemove}><X className="h-4 w-4 text-danger" /></Button>
         </div>
       </div>
-      <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_200px]">
+      <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_220px]">
         <Field label="Prompt" htmlFor={`question-prompt-${question.id}`}><Input id={`question-prompt-${question.id}`} value={question.prompt} maxLength={500} onChange={(event) => onChange({ prompt: event.target.value })} /></Field>
-        <Field label="Response type" htmlFor={`question-type-${question.id}`}><select id={`question-type-${question.id}`} value={question.type} onChange={(event) => changeType(event.target.value as ApplicationQuestionType)} className="w-full rounded-xl border border-border bg-surface-2 px-3 py-2.5 text-sm text-fg focus:border-accent/60 focus:outline-none">{APPLICATION_QUESTION_TYPES.map((type) => <option key={type.value} value={type.value}>{type.label}</option>)}</select></Field>
+        <Field label="Response type" htmlFor={`question-type-${question.id}`}><SelectMenu id={`question-type-${question.id}`} value={question.type} onChange={changeType} ariaLabel="Response type" options={APPLICATION_QUESTION_TYPES.map((type) => ({ value: type.value, label: type.label }))} /></Field>
       </div>
       <div className="mt-3 grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
         <Field label="Help text (optional)" htmlFor={`question-help-${question.id}`}><Input id={`question-help-${question.id}`} value={question.helpText} maxLength={500} onChange={(event) => onChange({ helpText: event.target.value })} /></Field>
         <Switch checked={question.required} onChange={(required) => onChange({ required })} label="Required" />
       </div>
+      {(question.type === "short_text" || question.type === "long_text" || question.type === "select") && <Field className="mt-3" label="Placeholder (optional)" htmlFor={`question-placeholder-${question.id}`}><Input id={`question-placeholder-${question.id}`} value={question.placeholder ?? ""} maxLength={200} placeholder={question.type === "select" ? "Choose an option" : "Shown inside the answer field"} onChange={(event) => onChange({ placeholder: event.target.value })} /></Field>}
       {(question.type === "short_text" || question.type === "long_text") && <div className="mt-3 grid grid-cols-2 gap-3"><Field label="Minimum characters" htmlFor={`question-minlen-${question.id}`}><Input id={`question-minlen-${question.id}`} type="number" min={0} max={12000} value={question.minLength ?? ""} onChange={(event) => onChange({ minLength: event.target.value ? Number(event.target.value) : undefined })} /></Field><Field label="Maximum characters" htmlFor={`question-maxlen-${question.id}`}><Input id={`question-maxlen-${question.id}`} type="number" min={1} max={12000} value={question.maxLength ?? 12000} onChange={(event) => onChange({ maxLength: event.target.value ? Number(event.target.value) : undefined })} /></Field></div>}
       {question.type === "number" && <div className="mt-3 grid grid-cols-2 gap-3"><Field label="Minimum" htmlFor={`question-min-${question.id}`}><Input id={`question-min-${question.id}`} type="number" value={question.min ?? ""} onChange={(event) => onChange({ min: event.target.value ? Number(event.target.value) : undefined })} /></Field><Field label="Maximum" htmlFor={`question-max-${question.id}`}><Input id={`question-max-${question.id}`} type="number" value={question.max ?? ""} onChange={(event) => onChange({ max: event.target.value ? Number(event.target.value) : undefined })} /></Field></div>}
       {question.type === "multiple_choice" && <div className="mt-3 grid grid-cols-2 gap-3"><Field label="Minimum selections" htmlFor={`question-min-sel-${question.id}`}><Input id={`question-min-sel-${question.id}`} type="number" min={0} max={question.options.length} value={question.minSelections ?? ""} onChange={(event) => onChange({ minSelections: event.target.value ? Number(event.target.value) : undefined })} /></Field><Field label="Maximum selections" htmlFor={`question-max-sel-${question.id}`}><Input id={`question-max-sel-${question.id}`} type="number" min={1} max={question.options.length} value={question.maxSelections ?? ""} onChange={(event) => onChange({ maxSelections: event.target.value ? Number(event.target.value) : undefined })} /></Field></div>}
       {choice && <div className="mt-4 space-y-2 border-t border-border pt-3">
-        <div className="flex items-center justify-between gap-3"><p className="text-xs font-semibold uppercase tracking-wider text-subtle">Options · at least 2 required</p><Button variant="ghost" size="sm" onClick={() => onChange({ options: [...question.options, { id: `option-${randomId()}`, label: `Option ${question.options.length + 1}` }] })}><Plus className="mr-1 h-3.5 w-3.5" />Add option</Button></div>
-        {question.options.map((option, optionIndex) => <div key={option.id} className="flex items-center gap-2"><Input aria-label={`Option ${optionIndex + 1}`} value={option.label} maxLength={120} onChange={(event) => updateOption(option.id, event.target.value)} /><Button variant="ghost" size="icon" aria-label={`Remove option ${optionIndex + 1}`} disabled={question.options.length <= 2} onClick={() => onChange({ options: question.options.filter((candidate) => candidate.id !== option.id) })}><X className="h-4 w-4 text-danger" /></Button></div>)}
+        <div className="flex items-center justify-between gap-3"><p className="text-xs font-semibold uppercase tracking-wider text-subtle">Options · at least 2 required</p><Button variant="ghost" size="sm" disabled={question.options.length >= 20} onClick={() => onChange({ options: [...question.options, { id: `option-${randomId()}`, label: `Option ${question.options.length + 1}` }] })}><Plus className="mr-1 h-3.5 w-3.5" />Add option</Button></div>
+        {question.options.map((option, optionIndex) => <div key={option.id} className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
+          <Input aria-label={`Option ${optionIndex + 1} label`} value={option.label} maxLength={200} onChange={(event) => updateOption(option.id, { label: event.target.value })} />
+          <Input aria-label={`Option ${optionIndex + 1} description (optional)`} value={option.description ?? ""} maxLength={500} placeholder="Optional description" onChange={(event) => updateOption(option.id, { description: event.target.value })} />
+          <div className="flex items-center justify-end gap-1">
+            <Button variant="ghost" size="icon" aria-label={`Move option ${optionIndex + 1} up`} disabled={optionIndex === 0} onClick={() => moveOption(optionIndex, -1)}><ArrowUp className="h-4 w-4" /></Button>
+            <Button variant="ghost" size="icon" aria-label={`Move option ${optionIndex + 1} down`} disabled={optionIndex >= question.options.length - 1} onClick={() => moveOption(optionIndex, 1)}><ArrowDown className="h-4 w-4" /></Button>
+            <Button variant="ghost" size="icon" aria-label={`Remove option ${optionIndex + 1}`} disabled={question.options.length <= 2} onClick={() => onChange({ options: question.options.filter((candidate) => candidate.id !== option.id) })}><X className="h-4 w-4 text-danger" /></Button>
+          </div>
+        </div>)}
       </div>}
     </div>
   );
@@ -585,9 +662,9 @@ function SubmissionCard({ submission, expanded, onToggle, onUpdate, canManage }:
     <Card padding="none" className="overflow-hidden">
       <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-start sm:justify-between sm:p-5">
         <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2"><h3 className="font-semibold text-fg">{submission.applicantName}</h3><Badge tone={STATUS_META[submission.status].tone}>{STATUS_META[submission.status].label}</Badge>{submission.isDemo && <Badge tone="warning" size="sm">Synthetic demo</Badge>}</div>
+          <div className="flex flex-wrap items-center gap-2"><h3 className="font-semibold text-fg">{submission.applicantName}</h3><Badge tone={STATUS_META[submission.status].tone}>{STATUS_META[submission.status].label}</Badge><Badge tone="neutral" size="sm">{applicationSourceLabel(submission.source)}</Badge>{submission.isDemo && <Badge tone="warning" size="sm">Synthetic demo</Badge>}</div>
           <p className="mt-1 break-all text-sm text-muted">{submission.applicantEmail}</p>
-          <p className="mt-1 text-xs text-subtle">{submission.formSnapshot.title} · {submission.formVersion} · submitted {formatDate(submission.submittedAt, "long")} · {submission.answers ? Object.keys(submission.answers).length : 0} answers</p>
+          <p className="mt-1 text-xs text-subtle">{submission.formSnapshot.title} · version {submission.formVersion} · form source {applicationSourceLabel(submission.formSnapshot.source)}{sourceMetadataText(submission.formSnapshot.sourceMetadata, "sourceVersion") ? ` · original form version ${sourceMetadataText(submission.formSnapshot.sourceMetadata, "sourceVersion")}` : ""} · submitted {formatDate(submission.submittedAt, "long")} · {Object.keys(submission.answers ?? {}).length} responses</p>
         </div>
         <Button variant="secondary" size="sm" onClick={onToggle} leftIcon={expanded ? <X className="h-4 w-4" /> : <Eye className="h-4 w-4" />}>{expanded ? "Close review" : "Review answers"}</Button>
       </div>
@@ -595,12 +672,13 @@ function SubmissionCard({ submission, expanded, onToggle, onUpdate, canManage }:
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(250px,0.65fr)]">
           <div className="space-y-3">
             <h4 className="text-xs font-semibold uppercase tracking-wider text-subtle">Immutable answer snapshot · form version {submission.formVersion}</h4>
+            {(sourceMetadataText(submission.sourceMetadata, "sourceId") || sourceMetadataText(submission.sourceMetadata, "sourceUrl") || sourceMetadataText(submission.sourceMetadata, "importedAt")) && <p className="rounded-lg border border-border bg-surface px-3 py-2 text-xs leading-5 text-muted">Original source record{sourceMetadataText(submission.sourceMetadata, "sourceId") ? ` ${sourceMetadataText(submission.sourceMetadata, "sourceId")}` : ""}{sourceMetadataText(submission.sourceMetadata, "sourceUrl") ? ` · ${sourceMetadataText(submission.sourceMetadata, "sourceUrl")}` : ""}{sourceMetadataText(submission.sourceMetadata, "importedAt") ? ` · imported ${formatDate(sourceMetadataText(submission.sourceMetadata, "importedAt")!, "long")}` : ""}</p>}
             {submission.formSnapshot.questions.map((question) => <div key={question.id} className="rounded-xl border border-border bg-surface p-3"><p className="text-xs font-medium text-muted">{question.prompt}</p><p className="mt-1 whitespace-pre-wrap break-words text-sm leading-6 text-fg">{displayAnswer(question, submission.answers[question.id])}</p></div>)}
           </div>
           <div className="space-y-4 rounded-xl border border-border bg-surface p-4">
             <h4 className="font-semibold text-fg">Review & profile link</h4>
             {canManage ? <>
-              <Field label="Review status"><select value={status} onChange={(event) => setStatusOverride(event.target.value as ApplicationSubmissionStatus)} className="w-full rounded-xl border border-border bg-surface-2 px-3 py-2.5 text-sm text-fg focus:border-accent/60 focus:outline-none">{Object.entries(STATUS_META).map(([value, meta]) => <option key={value} value={value}>{meta.label}</option>)}</select></Field>
+              <Field label="Review status"><SelectMenu<ApplicationSubmissionStatus> value={status} onChange={(nextStatus) => setStatusOverride(nextStatus)} ariaLabel="Review status" options={Object.entries(STATUS_META).map(([value, meta]) => ({ value: value as ApplicationSubmissionStatus, label: meta.label }))} /></Field>
               <Field label="Link to staff profile" hint="Linked members can view history only if they enable profile consent (or the viewer has an explicit bypass permission)."><StaffSelect value={staffId} onChange={setStaffIdOverride} includeNone noneLabel="Not linked" ariaLabel="Link applicant to staff profile" /></Field>
               <Button className="w-full" loading={saving} onClick={() => void save()}>Save review</Button>
             </> : <p className="text-sm leading-6 text-muted" role="status">Read-only review. A separate permission is required to change status or profile links.</p>}
@@ -629,9 +707,14 @@ function StatusHistory({ events, forms, getName }: { events: Awaited<ReturnType<
 function displayAnswer(question: ApplicationQuestion, answer: unknown): string {
   if (answer === null || answer === undefined || answer === "") return "No answer";
   if (question.type === "yes_no" && typeof answer === "boolean") return answer ? "Yes" : "No";
-  if (question.type === "single_choice" && typeof answer === "string") return question.options.find((option) => option.id === answer)?.label ?? answer;
+  if ((question.type === "single_choice" || question.type === "select") && typeof answer === "string") return question.options.find((option) => option.id === answer)?.label ?? answer;
   if (question.type === "multiple_choice" && Array.isArray(answer)) return answer.map((id) => question.options.find((option) => option.id === id)?.label ?? String(id)).join(", ");
   return String(answer);
+}
+
+function sourceMetadataText(metadata: ApplicationForm["sourceMetadata"], key: string): string | null {
+  const value = metadata?.[key];
+  return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
 function byRecent(a: ApplicationForm, b: ApplicationForm) { return b.createdAt.localeCompare(a.createdAt); }

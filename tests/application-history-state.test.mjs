@@ -8,8 +8,11 @@ const { classifyApplicationHistory } = load("src/lib/application-history-state.t
 const { presentApplicationAnswer } = load("src/lib/application-history.ts");
 
 const record = (submissionId = "DEMO-APP-SEED-SUB-001") => ({
-  submissionId, formTitle: "Fictional Demo Form", formVersion: "1.4", submittedAt: "2026-05-18T16:20:00.000Z",
-  status: "accepted", isDemo: true, answers: [{ questionId: "ops-motivation", prompt: "What would you help with?", type: "long_text", answer: "A synthetic answer." }],
+  submissionId, formId: "DEMO-APP-FORM-01", formTitle: "Fictional Demo Form", formVersion: "1.4",
+  formSource: "google_forms", formSourceMetadata: { sourceVersion: "original-8", sourceId: "legacy-form-4" },
+  source: "custom_website", sourceMetadata: { sourceId: "response-12" }, submittedAt: "2026-05-18T16:20:00.000Z",
+  responseCount: 1, status: "accepted", isDemo: true,
+  answers: [{ questionId: "ops-motivation", prompt: "What would you help with?", type: "long_text", answer: "A synthetic answer." }],
 });
 
 test("profile application history keeps pending, empty, one/many, denied and error states distinct", () => {
@@ -54,7 +57,14 @@ test("history presentation is labeled, responsive, exact-versioned, and visibly 
   assert.match(panel, /role="status" aria-label="Loading application history" aria-busy="true"/);
   assert.match(panel, /role="alert"/);
   assert.match(panel, /No response data was returned/);
-  assert.match(panel, /Version \{item\.formVersion\} · submitted/);
+  assert.match(panel, /formSourceVersion = sourceMetadataText\(item\.formSourceMetadata, "sourceVersion"\)/);
+  assert.match(panel, /responseSourceVersion = sourceMetadataText\(item\.sourceMetadata, "sourceVersion"\)/);
+  assert.match(panel, /Version \{item\.formVersion\}\{formSourceVersion \? `/);
+  assert.match(panel, /Form · \{applicationSourceLabel\(item\.formSource\)\}/);
+  assert.match(panel, /Response · \{applicationSourceLabel\(item\.source\)\}/);
+  assert.match(panel, /aria-expanded=\{expanded\}/);
+  assert.match(panel, /View answers/);
+  assert.match(panel, /setExpanded\(\(value\) => !value\)/);
   assert.match(panel, /key=\{answer\.questionId\}/);
   assert.match(panel, /Synthetic demo/);
   assert.match(panel, /not a real staff application or employment history/);
@@ -71,5 +81,10 @@ test("privacy is owned by Account Settings and uses the shared persistent servic
   assert.match(settings, /label: "Privacy"/);
   assert.match(settings, /applicationsService\.getPrivacy\(\)/);
   assert.match(settings, /applicationsService\.setPrivacy\(showHistory\)/);
-  assert.doesNotMatch(profile, /Application history privacy|applicationsService\.setPrivacy|let authorized staff view my application history/i);
+  assert.match(settings, /label="Show my birthday"/);
+  assert.match(settings, /checked=\{user\.birthdayVisible\}/);
+  const profileSection = settings.slice(settings.indexOf("function AccountProfileSection()"), settings.indexOf("function AccountPrivacySection()"));
+  assert.doesNotMatch(profileSection, /birthdayVisible|Show my birthday|Birthday visibility/);
+  assert.match(profileSection, /<LanguageCard \/>/);
+  assert.doesNotMatch(profile, /Application history privacy|applicationsService\.setPrivacy|let authorized staff view my application history|birthdayVisible|Show my birthday/i);
 });

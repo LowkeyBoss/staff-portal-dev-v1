@@ -1,7 +1,7 @@
 import type { ApplicationForm, ApplicationSubmission, ApplicationStatusEvent } from "@/lib/applications";
 
 /** Bump independently from the entire mock database so application fixtures can migrate without erasing other demo work. */
-export const APPLICATION_DEMO_SEED_VERSION = 2;
+export const APPLICATION_DEMO_SEED_VERSION = 3;
 export const LEGACY_DEMO_APPLICATION_FORM_IDS = ["DEMO-APP-FORM-02", "DEMO-APP-FORM-01", "DEMO-APP-FORM-DRAFT"] as const;
 export const LEGACY_DEMO_APPLICATION_SUBMISSION_IDS = ["DEMO-APP-SUB-001", "DEMO-APP-SUB-002"] as const;
 export const LEGACY_DEMO_APPLICATION_EVENT_IDS = ["DEMO-APP-EVENT-01", "DEMO-APP-EVENT-00"] as const;
@@ -30,6 +30,8 @@ export function demoApplicationForms(): ApplicationForm[] {
         { id: "ops-second-review", type: "yes_no", prompt: "Would you ask a teammate for a second review when needed?", helpText: "This is a workflow question, not an evaluation.", required: true, options: [] },
       ],
       settings: { ...baseSettings, introMessage: "Fictional community-operations exercise. Keep answers general and do not include personal or member-specific details." },
+      source: "dashboard_builder",
+      sourceMetadata: {},
       isDemo: true,
       createdBy: "DEMO-SYSTEM",
       createdAt: at("2026-02-02T16:00:00.000Z"),
@@ -51,6 +53,8 @@ export function demoApplicationForms(): ApplicationForm[] {
         { id: "events-hours", type: "number", prompt: "For this fictional exercise, how many planning blocks would you schedule?", helpText: "Use a whole number from 1 to 4.", required: true, options: [], min: 1, max: 4 },
       ],
       settings: { ...baseSettings, introMessage: "This synthetic event-planning exercise does not record real availability or commitments." },
+      source: "dashboard_builder",
+      sourceMetadata: {},
       isDemo: true,
       createdBy: "DEMO-SYSTEM",
       createdAt: at("2026-03-14T15:00:00.000Z"),
@@ -71,6 +75,8 @@ export function demoApplicationForms(): ApplicationForm[] {
         { id: "kb-link-check", type: "yes_no", prompt: "Would you verify that links and section headings still work before proposing an update?", helpText: "Choose yes or no.", required: true, options: [] },
       ],
       settings: { ...baseSettings, introMessage: "Fictional documentation exercise about clarity, navigation, and maintenance." },
+      source: "dashboard_builder",
+      sourceMetadata: {},
       isDemo: true,
       createdBy: "DEMO-SYSTEM",
       createdAt: at("2025-12-05T14:00:00.000Z"),
@@ -91,6 +97,8 @@ export function demoApplicationForms(): ApplicationForm[] {
         { id: "qa-detail", type: "short_text", prompt: "What one detail helps another tester reproduce an issue?", helpText: "Keep the example fictional.", required: true, options: [], maxLength: 240 },
       ],
       settings: { ...baseSettings, introMessage: "This is an unpublished synthetic draft used to demonstrate form editing." },
+      source: "dashboard_builder",
+      sourceMetadata: {},
       isDemo: true,
       createdBy: "DEMO-SYSTEM",
       createdAt: at("2026-09-06T15:00:00.000Z"),
@@ -110,6 +118,8 @@ function snapshotOf(form: ApplicationForm): ApplicationSubmission["formSnapshot"
     description: form.description,
     questions: form.questions,
     settings: form.settings,
+    source: form.source,
+    sourceMetadata: form.sourceMetadata,
   })) as ApplicationSubmission["formSnapshot"];
 }
 
@@ -131,6 +141,8 @@ export function demoApplicationSubmissions(): ApplicationSubmission[] {
     formId: input.form.id,
     formVersion: input.form.versionLabel,
     formSnapshot: snapshotOf(input.form),
+    source: "custom_website",
+    sourceMetadata: {},
     applicantStaffId: input.staffId,
     applicantName: `Synthetic Applicant ${input.applicantNumber}`,
     applicantEmail: `demo-applicant-${input.applicantNumber.toLowerCase()}@example.invalid`,

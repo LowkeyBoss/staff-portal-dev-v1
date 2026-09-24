@@ -4,6 +4,7 @@ import { usePathname } from "next/navigation";
 import { LogOut, PanelLeftClose, PanelLeftOpen, Settings, X } from "lucide-react";
 import { NAV_GROUPS } from "@/config/navigation";
 import { ROLE_META } from "@/lib/permissions";
+import { sidebarFooterRoleLabel } from "@/lib/sidebar-role-label";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/providers/auth-provider";
 import { useT } from "@/providers/theme-provider";
@@ -91,7 +92,7 @@ export function Sidebar({ collapsed, onToggleCollapsed, mobileOpen, onCloseMobil
         {!compact && (
           <div className="min-w-0 flex-1 pl-1">
             <p className="truncate text-sm font-semibold text-fg">{user.displayName}</p>
-            <p className="flex items-center gap-1.5 truncate text-xs text-muted"><RoleIcon role={user.role} className="h-3.5 w-3.5 shrink-0" style={{ color: ROLE_META[user.role].hex }} /><span className="truncate">{ROLE_META[user.role].label}</span></p>
+            <p className="flex items-center gap-1.5 truncate text-xs text-muted"><RoleIcon role={user.role} className="h-3.5 w-3.5 shrink-0" style={{ color: ROLE_META[user.role].hex }} /><span className="truncate">{sidebarFooterRoleLabel(user.role, ROLE_META[user.role].label)}</span></p>
           </div>
         )}
         {!compact && (

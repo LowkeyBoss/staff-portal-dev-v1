@@ -1,6 +1,8 @@
 "use client";
 
+import { useId, useState } from "react";
 import type { ApplicationProfileHistoryItem } from "@/lib/applications";
+import { applicationSourceLabel } from "@/lib/application-sources";
 import type { ApplicationHistoryViewState } from "@/lib/application-history-state";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -76,28 +78,52 @@ function AccessState({ icon: Icon, title, description, onRetry }: { icon: typeof
   );
 }
 
-function ApplicationHistoryCard({ item }: { item: ApplicationProfileHistoryItem }) {
+export function ApplicationHistoryCard({ item }: { item: ApplicationProfileHistoryItem }) {
+  const [expanded, setExpanded] = useState(false);
+  const answersId = useId();
+  const formSourceVersion = sourceMetadataText(item.formSourceMetadata, "sourceVersion");
+  const responseSourceVersion = sourceMetadataText(item.sourceMetadata, "sourceVersion");
+  const formSourceId = sourceMetadataText(item.formSourceMetadata, "sourceId");
+  const responseSourceId = sourceMetadataText(item.sourceMetadata, "sourceId");
   return (
     <article className="rounded-2xl border border-border bg-surface-2/35 p-4 sm:p-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h3 className="font-semibold text-fg">{item.formTitle}</h3>
-          <p className="mt-1 text-xs text-muted">Version {item.formVersion} · submitted {formatDate(item.submittedAt, "long")}</p>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="font-semibold text-fg">{item.formTitle}</h3>
+            <Badge tone="neutral" size="sm">Form · {applicationSourceLabel(item.formSource)}</Badge>
+            <Badge tone="info" size="sm">Response · {applicationSourceLabel(item.source)}</Badge>
+            <Badge tone={item.status === "accepted" ? "success" : item.status === "declined" ? "danger" : item.status === "new" ? "info" : "neutral"}>{STATUS_LABEL[item.status]}</Badge>
+            {item.isDemo && <Badge tone="warning" size="sm">Synthetic demo</Badge>}
+          </div>
+          <p className="mt-1 text-xs text-muted">Version {item.formVersion}{formSourceVersion ? ` · original form version ${formSourceVersion}` : ""}{responseSourceVersion ? ` · response source version ${responseSourceVersion}` : ""} · submitted {formatDate(item.submittedAt, "long")} · {item.responseCount} {item.responseCount === 1 ? "response" : "responses"}{formSourceId ? ` · original form record ${formSourceId}` : ""}{responseSourceId ? ` · response record ${responseSourceId}` : ""}</p>
         </div>
-        <div className="flex items-center gap-2">
-          <Badge tone={item.status === "accepted" ? "success" : item.status === "declined" ? "danger" : item.status === "new" ? "info" : "neutral"}>{STATUS_LABEL[item.status]}</Badge>
-          {item.isDemo && <Badge tone="warning" size="sm">Synthetic demo</Badge>}
-        </div>
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          onClick={() => setExpanded((value) => !value)}
+          aria-expanded={expanded}
+          aria-controls={answersId}
+          className="shrink-0"
+        >
+          {expanded ? "Hide answers" : "View answers"}
+        </Button>
       </div>
       {item.isDemo && <p className="mt-3 rounded-lg border border-amber-500/25 bg-amber-500/8 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">Fictional synthetic sample data only. This is not a real staff application or employment history.</p>}
-      <div className="mt-4 space-y-3 border-t border-border pt-4">
+      {expanded && <div id={answersId} className="mt-4 space-y-3 border-t border-border pt-4" aria-label={`Answers for ${item.formTitle}, version ${item.formVersion}`}>
         {item.answers.map((answer) => <div key={answer.questionId}>
           <p className="text-xs font-medium text-muted">{answer.prompt}</p>
           <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-6 text-fg">{renderAnswer(answer.answer)}</p>
         </div>)}
-      </div>
+      </div>}
     </article>
   );
+}
+
+function sourceMetadataText(metadata: ApplicationProfileHistoryItem["sourceMetadata"], key: string): string | null {
+  const value = metadata?.[key];
+  return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
 function renderAnswer(value: unknown): string {

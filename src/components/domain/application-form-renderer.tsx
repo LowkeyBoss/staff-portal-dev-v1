@@ -3,8 +3,9 @@
 import { useState, type FormEvent } from "react";
 import type { ApplicationQuestion, ApplicationSubmitInput } from "@/lib/applications";
 import { validateApplicationAnswers } from "@/lib/applications";
-import { Field } from "@/components/ui/form";
+import { Field, inputClasses } from "@/components/ui/form";
 import { Button } from "@/components/ui/button";
+import { SelectMenu } from "@/components/ui/select-menu";
 import { cn } from "@/lib/utils";
 
 export interface RenderableApplicationForm {
@@ -51,7 +52,7 @@ export function ApplicationFormRenderer({
     await onSubmit({ applicantName: applicantName.trim(), applicantEmail: applicantEmail.trim(), answers, companyWebsite: trap });
   };
 
-  const textClass = "w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-sm text-fg placeholder:text-subtle focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/15 disabled:opacity-60";
+  const textClass = inputClasses(false, "py-2.5");
 
   return (
     <form onSubmit={(event) => void submit(event)} noValidate className="space-y-5">
@@ -105,7 +106,7 @@ function QuestionControl({ question, number, value, error, disabled, onChange }:
   onChange(value: unknown): void;
 }) {
   const id = `application-question-${question.id}`;
-  const textClass = "w-full rounded-xl border border-border bg-surface px-3 py-2.5 text-sm text-fg placeholder:text-subtle focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/15 disabled:opacity-60";
+  const textClass = inputClasses(!!error, "py-2.5");
   const errorId = `${id}-error`;
   const describedBy = [question.helpText ? `${id}-help` : null, error ? errorId : null].filter(Boolean).join(" ") || undefined;
 
@@ -120,9 +121,9 @@ function QuestionControl({ question, number, value, error, disabled, onChange }:
         </div>
       </div>
       {question.type === "short_text" ? (
-        <input id={id} value={typeof value === "string" ? value : ""} onChange={(event) => onChange(event.target.value)} maxLength={question.maxLength ?? 12000} minLength={question.minLength} className={textClass} aria-invalid={!!error} aria-describedby={describedBy} disabled={disabled} />
+        <input id={id} value={typeof value === "string" ? value : ""} onChange={(event) => onChange(event.target.value)} maxLength={question.maxLength ?? 12000} minLength={question.minLength} placeholder={question.placeholder} className={textClass} aria-invalid={!!error} aria-describedby={describedBy} disabled={disabled} />
       ) : question.type === "long_text" ? (
-        <textarea id={id} value={typeof value === "string" ? value : ""} onChange={(event) => onChange(event.target.value)} rows={5} maxLength={question.maxLength ?? 12000} minLength={question.minLength} className={textClass} aria-invalid={!!error} aria-describedby={describedBy} disabled={disabled} />
+        <textarea id={id} value={typeof value === "string" ? value : ""} onChange={(event) => onChange(event.target.value)} rows={5} maxLength={question.maxLength ?? 12000} minLength={question.minLength} placeholder={question.placeholder} className={cn(textClass, "min-h-28 resize-y")} aria-invalid={!!error} aria-describedby={describedBy} disabled={disabled} />
       ) : question.type === "single_choice" ? (
         <div className="grid gap-2 sm:grid-cols-2">
           {question.options.map((option) => (
@@ -132,6 +133,17 @@ function QuestionControl({ question, number, value, error, disabled, onChange }:
             </label>
           ))}
         </div>
+      ) : question.type === "select" ? (
+        <SelectMenu
+          id={id}
+          value={typeof value === "string" ? value : ""}
+          onChange={onChange}
+          options={question.options.map((option) => ({ value: option.id, label: option.label, description: option.description }))}
+          placeholder={question.placeholder?.trim() || "Select an option"}
+          ariaLabel={question.prompt}
+          invalid={!!error}
+          disabled={disabled}
+        />
       ) : question.type === "multiple_choice" ? (
         <div className="grid gap-2 sm:grid-cols-2">
           {question.options.map((option) => {

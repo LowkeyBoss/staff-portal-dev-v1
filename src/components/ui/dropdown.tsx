@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import { ShellLink } from "@/components/layout/shell-link";
 import { FloatingPanel } from "./popover";
 import { moveFocusFromOverlayTrigger } from "./overlay-manager";
+import { MENU_CONTENT_CLASS, MENU_GROUP_CLASS, MENU_OPTION_CLASS } from "./menu-styles";
 
 const Ctx = createContext<{ close(restoreFocus?: boolean): void } | null>(null);
 
@@ -87,7 +88,7 @@ export function Dropdown({
       </div>
       <FloatingPanel open={open} anchor={anchor} panelRef={panel} width={width} draggable={draggable} onClose={close} onEscape={() => close(true)} title={title} fit={fit} static={isStatic}>
         <Ctx.Provider value={{ close }}>
-          <div role="menu" onKeyDown={onMenuKeyDown} className={cn("overscroll-contain p-1.5", !fit && "max-h-[min(60vh,420px)] overflow-y-auto", menuClassName)}>
+          <div role="menu" onKeyDown={onMenuKeyDown} className={cn(MENU_CONTENT_CLASS, !fit && "max-h-[min(60vh,420px)] overflow-y-auto", menuClassName)}>
             {children}
           </div>
         </Ctx.Provider>
@@ -99,7 +100,7 @@ export function Dropdown({
 export function DropdownItem({ icon: Icon, children, onSelect, href, danger, disabled, active, trailing, keepOpen }: { icon?: LucideIcon; children: ReactNode; onSelect?(): void; href?: string; danger?: boolean; disabled?: boolean; active?: boolean; trailing?: ReactNode; keepOpen?: boolean }) {
   const ctx = useContext(Ctx);
   const cls = cn(
-    "flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60",
+    MENU_OPTION_CLASS,
     disabled ? "cursor-not-allowed opacity-45" : danger ? "text-danger hover:bg-danger/10" : "text-fg hover:bg-surface-2",
     active && "bg-accent/10 text-accent",
   );
@@ -135,7 +136,7 @@ export function DropdownItem({ icon: Icon, children, onSelect, href, danger, dis
 }
 
 export function DropdownLabel({ children, className }: { children: ReactNode; className?: string }) {
-  return <p className={cn("px-3 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wider text-subtle", className)}>{children}</p>;
+  return <p className={cn(MENU_GROUP_CLASS, className)}>{children}</p>;
 }
 export function DropdownSeparator({ className }: { className?: string }) {
   return <div className={cn("my-1.5 h-px bg-border", className)} role="separator" />;

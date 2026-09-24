@@ -1,6 +1,21 @@
 import type { StaffApplicationSettings } from "@/lib/types";
 
-export type ApplicationQuestionType = "short_text" | "long_text" | "single_choice" | "multiple_choice" | "yes_no" | "date" | "number";
+export const APPLICATION_SOURCE_NAMES = ["dashboard_builder", "google_forms", "custom_website", "legacy"] as const;
+export type KnownApplicationSource = (typeof APPLICATION_SOURCE_NAMES)[number];
+/** Open-string source IDs preserve future integrations without locking the schema to an enum. */
+export type ApplicationSource = KnownApplicationSource | (string & {});
+
+export interface ApplicationSourceMetadata extends Record<string, unknown> {
+  sourceId?: string | null;
+  sourceVersion?: string | null;
+  sourceUrl?: string | null;
+  importedAt?: string | null;
+  importMetadata?: Record<string, unknown> | null;
+  /** Verbatim source payload, retained separately from the canonical form/answer representation. */
+  originalSnapshot?: unknown;
+}
+
+export type ApplicationQuestionType = "short_text" | "long_text" | "single_choice" | "select" | "multiple_choice" | "yes_no" | "date" | "number";
 export type ApplicationFormStatus = "draft" | "published" | "archived";
 export type ApplicationSubmissionStatus = "new" | "reviewing" | "shortlisted" | "declined" | "accepted" | "withdrawn";
 
@@ -16,6 +31,7 @@ export interface ApplicationQuestion {
   type: ApplicationQuestionType;
   prompt: string;
   helpText: string;
+  placeholder?: string;
   required: boolean;
   options: ApplicationOption[];
   minLength?: number;
@@ -41,6 +57,9 @@ export interface ApplicationForm {
   status: ApplicationFormStatus;
   questions: ApplicationQuestion[];
   settings: ApplicationFormSettings;
+  /** Origin system for this form definition; imported snapshots remain attached verbatim. */
+  source: ApplicationSource;
+  sourceMetadata: ApplicationSourceMetadata;
   isDemo: boolean;
   createdBy: string | null;
   createdAt: string;
@@ -73,11 +92,16 @@ export interface ApplicationManagerSnapshot {
   statusHistory: ApplicationStatusEvent[];
 }
 
+export type ApplicationFormSnapshot = Pick<ApplicationForm, "id" | "historyKey" | "versionLabel" | "title" | "description" | "questions" | "settings" | "source" | "sourceMetadata">;
+
 export interface ApplicationSubmission {
   id: string;
   formId: string;
   formVersion: string;
-  formSnapshot: Pick<ApplicationForm, "id" | "historyKey" | "versionLabel" | "title" | "description" | "questions" | "settings">;
+  formSnapshot: ApplicationFormSnapshot;
+  /** Origin of the response record; independent from the source of its form definition. */
+  source: ApplicationSource;
+  sourceMetadata: ApplicationSourceMetadata;
   applicantStaffId: string | null;
   applicantName: string;
   applicantEmail: string;
@@ -102,7 +126,13 @@ export interface ApplicationProfileHistoryItem {
   formId: string;
   formTitle: string;
   formVersion: string;
+  /** Source of the form definition and the separate source of this response record. */
+  formSource: ApplicationSource;
+  formSourceMetadata: ApplicationSourceMetadata;
+  source: ApplicationSource;
+  sourceMetadata: ApplicationSourceMetadata;
   submittedAt: string;
+  responseCount: number;
   status: ApplicationSubmissionStatus;
   isDemo: boolean;
   answers: Array<{ questionId: string; prompt: string; type: ApplicationQuestionType; answer: unknown }>;
@@ -128,10 +158,11 @@ export const DEFAULT_APPLICATION_FORM_SETTINGS: ApplicationFormSettings = {
 };
 
 export const APPLICATION_QUESTION_TYPES: Array<{ value: ApplicationQuestionType; label: string }> = [
-  { value: "short_text", label: "Short answer" },
-  { value: "long_text", label: "Long answer" },
-  { value: "single_choice", label: "Single choice" },
-  { value: "multiple_choice", label: "Multiple choice" },
+  { value: "short_text", label: "Short response" },
+  { value: "long_text", label: "Long response" },
+  { value: "single_choice", label: "Single choice (radio)" },
+  { value: "select", label: "Select list" },
+  { value: "multiple_choice", label: "Checkboxes (multi-select)" },
   { value: "yes_no", label: "Yes / no" },
   { value: "date", label: "Date" },
   { value: "number", label: "Number" },
@@ -168,6 +199,7 @@ export function validateApplicationAnswers(
         break;
       }
       case "single_choice":
+      case "select":
         if (typeof value !== "string" || !question.options.some((option) => option.id === value)) errors[question.id] = "Choose one of the listed options.";
         break;
       case "multiple_choice": {

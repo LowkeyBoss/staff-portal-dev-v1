@@ -38,7 +38,7 @@ test("application-fixture migration preserves manual work and explicit opt-outs 
 
   const migratedStore = loader()("src/services/mock/store.ts");
   const migrated = migratedStore.getState();
-  assert.equal(migrated.applicationSeedVersion, 2);
+  assert.equal(migrated.applicationSeedVersion, 3);
   assert.deepEqual(migrated.applicationForms.filter((form) => form.createdBy === "DEMO-SYSTEM").map((form) => form.id), [
     "DEMO-APP-SEED-FORM-OPS-14", "DEMO-APP-SEED-FORM-EVENTS-12", "DEMO-APP-SEED-FORM-KNOWLEDGE-20", "DEMO-APP-SEED-FORM-QA-09",
   ]);

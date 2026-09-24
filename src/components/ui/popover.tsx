@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { GripHorizontal, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { OverlayParent, useOverlayLayer } from "@/components/ui/overlay-manager";
+import { MENU_PANEL_CLASS } from "./menu-styles";
 
 export interface AnchoredPos {
   top: number;
@@ -226,7 +227,7 @@ export function FloatingPanel({
       <div
         ref={ref}
         data-overlay-kind="popover"
-        className={cn("fixed overflow-hidden rounded-2xl border border-border-strong bg-surface shadow-pop", !moved && "animate-scale-in", className)}
+        className={cn("fixed", MENU_PANEL_CLASS, !moved && "animate-scale-in", className)}
         style={{
           zIndex: overlayZIndex || 100,
           top: Math.max(MARGIN, pos.top + fitNudge) + offset.y,

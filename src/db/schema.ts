@@ -565,6 +565,9 @@ export const applicationForms = pgTable(
     status: text("status").notNull().default("draft"),
     questions: jsonb("questions").notNull().default([]),
     settings: jsonb("settings").notNull().default({}),
+    /** Open string rather than enum so external/future sources remain importable. */
+    source: text("source").notNull().default("dashboard_builder"),
+    sourceMetadata: jsonb("source_metadata").notNull().default({}),
     isDemo: boolean("is_demo").notNull().default(false),
     createdBy: text("created_by"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -645,6 +648,9 @@ export const applicationSubmissions = pgTable(
     applicantName: text("applicant_name").notNull(),
     applicantEmail: text("applicant_email").notNull(),
     answers: jsonb("answers").notNull(),
+    /** Response origin is independent of the form-definition origin in form_snapshot. */
+    source: text("source").notNull().default("custom_website"),
+    sourceMetadata: jsonb("source_metadata").notNull().default({}),
     /** new | reviewing | shortlisted | declined | accepted | withdrawn */
     status: text("status").notNull().default("new"),
     isDemo: boolean("is_demo").notNull().default(false),
