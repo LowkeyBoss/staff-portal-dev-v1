@@ -13,13 +13,16 @@ import type {
   AnalyticsService, AnnouncementService, ApplicationsService, AuditService, AuthService, CalendarService, DashboardService,
   ChangelogService, DocumentsAdminService, EvaluationService, HandbookService, MentorshipService, ModerationService, NotificationService,
   LoginHistoryService, PermissionsService, RecordsService, RequestService, ResourceService, SearchService, SessionService, SettingsService,
-  StaffService, SuggestionService, TeamService, TrainingService, UploadService,
+  StaffHistoryAdminService, StaffRecordsAdminService, StaffService, SuggestionService, TeamService, TrainingService, UploadService,
 } from "./types";
 import { apiPermissionsService } from "./api/permissions";
 import { apiAuditService } from "./api/audit";
 import { unavailableService } from "./unavailable";
 import { apiAuthService } from "./api/auth";
-import { apiChangelogService, apiEvaluationService, apiMentorshipService, apiRecordsService, apiStaffService, apiTrainingService } from "./api/staff";
+import {
+  apiChangelogService, apiEvaluationService, apiMentorshipService, apiRecordsService, apiStaffHistoryService, apiStaffRecordsService,
+  apiStaffService, apiTrainingService,
+} from "./api/staff";
 import { apiSettingsService } from "./api/settings";
 import { apiDocumentsAdminService, apiHandbookService, apiResourceService } from "./api/documents";
 import { apiCalendarService } from "./api/calendar";
@@ -39,6 +42,8 @@ import { mockAnalyticsService, mockAuditService, mockMentorshipService, mockPerm
 import { mockLoginHistoryService } from "./mock/security";
 import { mockChangelogService } from "./mock/changelog";
 import { mockSettingsService, mockUploadService } from "./mock/settings";
+import { mockStaffHistoryService } from "./mock/staff-history";
+import { mockStaffRecordsService } from "./mock/records";
 import { mockTeamService } from "./mock/teams";
 import { resetState, subscribe } from "./mock/store";
 
@@ -75,6 +80,13 @@ export const teamService: TeamService = IS_PRODUCTION ? unavailableService<TeamS
 export const applicationsService: ApplicationsService = IS_PRODUCTION ? apiApplicationsService : mockApplicationsService;
 export const recordsService: RecordsService = IS_PRODUCTION ? apiRecordsService : unavailableService<RecordsService>("recordsService");
 export const changelogService: ChangelogService = IS_PRODUCTION ? apiChangelogService : mockChangelogService;
+/**
+ * Staff Records — the formal disciplinary/administrative file. Authorized staff
+ * only; both implementations enforce the Global Permissions Manager.
+ */
+export const staffRecordsService: StaffRecordsAdminService = IS_PRODUCTION ? apiStaffRecordsService : mockStaffRecordsService;
+/** Staff History — the chronological profile timeline (always newest → oldest). */
+export const staffHistoryService: StaffHistoryAdminService = IS_PRODUCTION ? apiStaffHistoryService : mockStaffHistoryService;
 
 /** Notifies listeners whenever data changes (would map to websockets/polling with a real API). */
 export const subscribeToChanges: typeof subscribe = IS_PRODUCTION ? () => () => undefined : subscribe;

@@ -458,6 +458,15 @@ export interface Mentorship {
 /** Administrative record: warning, concern or private note. */
 export type StaffRecordKind = "warning" | "concern" | "note";
 export type StaffRecordStatus = "open" | "resolved";
+/**
+ * Formal staff record (warnings, concerns and administrative actions).
+ *
+ * `kind` and `severity` are the legacy warning-ladder columns kept for the
+ * existing acknowledgements pipeline; the richer `recordType` / `severityLevel`
+ * pair is what the Staff Records tool writes and reads. `normalizeStaffRecord()`
+ * in `@/lib/staff-records` reconciles rows created before the richer fields
+ * existed, so older records keep rendering correctly.
+ */
 export interface StaffRecord {
   id: string;
   staffId: string;
@@ -472,20 +481,69 @@ export interface StaffRecord {
   resolutionNote: string | null;
   acknowledgedAt: string | null;
   reviewAt: string | null;
+  /** Specific record type, e.g. `written_warning` or `performance_concern`. */
+  recordType?: string | null;
+  /** Five-point staff-management severity scale. */
+  severityLevel?: string | null;
+  /** Free-text reason/category chosen by the author. */
+  reasonCategory?: string | null;
+  /** When the incident or decision happened (may pre-date the row). */
+  occurredAt?: string | null;
+  /** Whether the stored time-of-day is meaningful. */
+  occurredHasTime?: boolean;
+  /** Review/follow-up date. */
+  followUpAt?: string | null;
+  /** Internal-only notes, never shown outside the authorized tool. */
+  internalNotes?: string | null;
+  /** Structured references (documents, tickets, audit ids). */
+  attachments?: Array<{ id: string; label: string; reference: string; note?: string | null; addedAt: string; addedBy?: string | null }> | null;
+  updatedAt?: string | null;
+  updatedBy?: string | null;
+  resolvedBy?: string | null;
+  archivedAt?: string | null;
+  archivedBy?: string | null;
 }
 
-export type ChangelogCategory = "added" | "changed" | "fixed" | "removed" | "security" | "deprecated";
+/**
+ * Semantic change categories. The changelog is ordered chronologically; these
+ * classify each change inside that single timeline (see `@/lib/changelog.ts`).
+ */
+export type ChangelogCategory = "added" | "changed" | "improved" | "fixed" | "security" | "deprecated" | "removed" | "infrastructure";
+/**
+ * One change in the development log.
+ *
+ * `version` is optional metadata: the dashboard evolves continuously, so an entry
+ * only carries a build identifier when one is genuinely meaningful, and none is
+ * ever invented. `occurredAt` / `timePrecision` carry the authoritative moment —
+ * `timePrecision: "date"` means only the date is known and the UI must not show
+ * a time.
+ */
 export interface ChangelogEntry {
   id: string;
-  version: string;
+  version: string | null;
   title: string;
   summary: string;
-  sections: Array<{ category: ChangelogCategory; items: string[] }>;
+  sections: Array<{ category: ChangelogCategory | string; items: string[] }>;
   status: "draft" | "published" | "archived";
   releasedAt: string | null;
   createdBy: string | null;
   createdAt: string;
   updatedAt: string;
+  /** Semantic category for a single-change entry. */
+  category?: ChangelogCategory | null;
+  /** Long-form description of a single change. */
+  description?: string;
+  /** Authoritative moment the change happened. */
+  occurredAt?: string | null;
+  /** "datetime" when the time is known, "date" when only the day is. */
+  timePrecision?: "date" | "datetime";
+  /** Product area / system this change belongs to. */
+  area?: string | null;
+  /** "user" (written by a person) or "system" (recorded automatically). */
+  source?: "user" | "system";
+  /** Display name of the author, when known. */
+  authorName?: string | null;
+  createdByName?: string | null;
 }
 
 export type WarningSeverity = "verbal" | "documented" | "final";

@@ -3,15 +3,19 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { ArrowLeft, Clock, Crown, Flag, Globe, Hash, Heart, Mail, Pencil, ShieldCheck, Ticket, Zap } from "lucide-react";
-import type { Evaluation, HistoryEventType, StaffRecord } from "@/lib/types";
+import type { Evaluation, HistoryEvent, HistoryEventType, StaffRecord } from "@/lib/types";
+import { IS_PRODUCTION } from "@/config/app.config";
+import { mergeHistorySources, type StaffHistoryEntry } from "@/lib/staff-history";
+import { recordTypeFromLegacy, severityFromLegacyWarning } from "@/lib/staff-records";
 import type { IconName } from "@/config/icons";
 import { rankVars } from "@/config/ranks";
 import { ROLE_META, STANDING_META, canManageRole, roleRank, standingMeta, standingScoreLabel } from "@/lib/permissions";
 import { formatDate, formatRelative, localTime, pluralize } from "@/lib/utils";
-import { evaluationService, recordsService, settingsService, staffService, teamService, trainingService } from "@/services";
+import { evaluationService, recordsService, settingsService, staffHistoryService, staffRecordsService, staffService, teamService, trainingService } from "@/services";
 import { useAsync } from "@/hooks/use-async";
 import { useStaffDirectory } from "@/hooks/use-staff";
 import { useAuth, useCurrentUser } from "@/providers/auth-provider";
+import { useTheme } from "@/providers/theme-provider";
 import { useToast } from "@/components/ui/toast";
 import { Avatar } from "@/components/ui/avatar";
 import { Card, CardHeader } from "@/components/ui/card";
@@ -24,8 +28,8 @@ import { SelectMenu } from "@/components/ui/select-menu";
 import { Modal } from "@/components/ui/modal";
 import { LineChart } from "@/components/ui/charts";
 import { ProgressBar, RadialProgress } from "@/components/ui/progress";
-import { Timeline, type TimelineEntry } from "@/components/ui/timeline";
 import { Badge } from "@/components/ui/badge";
+import { StaffHistoryTimeline } from "@/components/domain/staff-history-timeline";
 import { RoleBadge, StandingBadge, StatusBadge, ToneChip } from "./badges";
 import { EvaluationCard, EvaluationDetailModal } from "./evaluation-card";
 import { IconText } from "@/components/ui/icon";
@@ -85,19 +89,40 @@ export const RELATIONSHIP_LABELS: Record<string, string> = {
 function RecordsTab({ staffId, records, canSeeAll, canWrite, onChanged }: { staffId: string; records: StaffRecord[]; canSeeAll: boolean; canWrite: boolean; onChanged(): void }) {
   const toast = useToast();
   const [creating, setCreating] = useState(false);
+  /**
+   * Records written from a profile go through the same Staff Records service the
+   * management tool uses, so they carry a type and severity level too. The legacy
+   * warnings service is only used when a member is looking at their own file in
+   * production (it is the surface that allows self-acknowledgement).
+   */
   const create = async (input: { kind: "warning" | "concern" | "note"; severity: "verbal" | "documented" | "final" | null; title: string; body: string; reviewAt: string | null }) => {
-    await recordsService.create({ staffId, ...input });
+    if (canSeeAll || !IS_PRODUCTION) {
+      await staffRecordsService.create({
+        staffId,
+        recordType: recordTypeFromLegacy(input.kind, input.severity),
+        severityLevel: severityFromLegacyWarning(input.severity),
+        title: input.title,
+        body: input.body,
+        followUpAt: input.reviewAt,
+        occurredAt: new Date().toISOString(),
+        occurredHasTime: true,
+      });
+    } else {
+      await recordsService.create({ staffId, ...input });
+    }
     setCreating(false);
     onChanged();
     toast.success("Record saved");
   };
   const resolve = async (id: string, note: string) => {
-    await recordsService.resolve(id, note);
+    if (canSeeAll || !IS_PRODUCTION) await staffRecordsService.resolve(id, note);
+    else await recordsService.resolve(id, note);
     onChanged();
     toast.success("Record resolved");
   };
   const acknowledge = async (id: string) => {
-    await recordsService.acknowledge(id);
+    if (canSeeAll || !IS_PRODUCTION) await staffRecordsService.acknowledge(id);
+    else await recordsService.acknowledge(id);
     onChanged();
     toast.success("Acknowledged");
   };
@@ -208,11 +233,16 @@ function RecordForm({ onClose, onSave }: { onClose(): void; onSave(input: { kind
 
 export function StaffProfileView({ staffId, backHref }: { staffId: string; backHref?: string }) {
   const me = useCurrentUser();
+  const { appearance } = useTheme();
   const { can, readOnly } = useAuth();
   const toast = useToast();
   const { get } = useStaffDirectory();
   const isSelf = me.id === staffId;
   const canSeeEvaluations = isSelf || can("view:team_evaluations");
+  const canSeeAllRecords = can("view:staff_records") && !readOnly;
+  const canSeeHistory = isSelf || can("view:staff_history");
+  // Follows the viewer's 12/24-hour preference wherever the portal shows a clock.
+  const hourFormat: "12h" | "24h" = appearance.timeFormat === "24h" ? "24h" : "12h";
   const canSeeScore = isSelf || can("view:team_standings");
   const canSeeSensitive = isSelf || can("view:sensitive_info");
   const [tab, setTab] = useState<Tab>("overview");
@@ -221,19 +251,29 @@ export function StaffProfileView({ staffId, backHref }: { staffId: string; backH
   const { data, loading, error, reload, setData } = useAsync(async () => {
     const staff = await staffService.getById(staffId);
     if (!staff) return null;
-    const [evaluations, tracks, progress, history, links, records] = await Promise.all([
+    const [evaluations, tracks, progress, legacyHistory, links, records, managedHistory] = await Promise.all([
       canSeeEvaluations ? evaluationService.listForStaff(staffId) : Promise.resolve([] as Evaluation[]),
       trainingService.getTracks(),
       // Viewing another member's module detail needs a wider permission; the
       // profile still renders with a neutral training state instead of failing.
       trainingService.getProgress(staffId).catch(() => []),
-      staffService.getHistory(staffId),
+      staffService.getHistory(staffId).catch(() => [] as HistoryEvent[]),
       settingsService.listLinks(staffId),
-      recordsService.list(staffId).catch(() => []),
+      // Staff Records are sensitive: without the permission the call fails
+      // closed and the tab stays empty rather than leaking the file.
+      (canSeeAllRecords || !IS_PRODUCTION
+        ? staffRecordsService.list({ staffId })
+        : recordsService.list(staffId)).catch(() => [] as StaffRecord[]),
+      canSeeHistory
+        ? staffHistoryService.list({ staffId }).catch(() => [] as StaffHistoryEntry[])
+        : Promise.resolve([] as StaffHistoryEntry[]),
     ]);
     const team = await teamService.getForStaff(staffId).catch(() => null);
+    // One ordering rule for the whole product: newest → oldest, by the stored
+    // event moment, with a deterministic tiebreak. Insertion order is ignored.
+    const history = mergeHistorySources(managedHistory, legacyHistory);
     return { staff, evaluations, tracks, progress, history, links, records, team };
-  }, [staffId, canSeeEvaluations]);
+  }, [staffId, canSeeEvaluations, canSeeAllRecords, canSeeHistory]);
 
   const acknowledge = async (id: string) => {
     const updated = await evaluationService.acknowledge(id);
@@ -249,6 +289,9 @@ export function StaffProfileView({ staffId, backHref }: { staffId: string; backH
   if (!data) return <EmptyState emoji="" title="Staff member not found" description="They may have left the team or the link is out of date." action={<LinkButton href="/dashboard/directory" variant="primary">Back to directory</LinkButton>} />;
 
   const { staff, evaluations, progress, history, links, team } = data;
+  const historyEmptyLabel = isSelf
+    ? "Your promotions, milestones and recognition will appear here."
+    : "Promotions, milestones and recognition recorded for this member will appear here.";
   const standing = standingMeta(staff.standing);
   const role = ROLE_META[staff.role];
   const completedEvals = evaluations.filter((e) => e.status === "completed");
@@ -448,19 +491,22 @@ export function StaffProfileView({ staffId, backHref }: { staffId: string; backH
         </div>
       )}
 
-      {tab === "records" && <RecordsTab staffId={staffId} records={data.records} canSeeAll={can("view:staff_records")} canWrite={can("manage:staff_records") && !readOnly} onChanged={reload} />}
+      {tab === "records" && <RecordsTab staffId={staffId} records={data.records} canSeeAll={canSeeAllRecords} canWrite={can("manage:staff_records") && !readOnly} onChanged={reload} />}
 
       {tab === "history" && (
         history.length === 0 ? (
-          <EmptyState emoji="" title="No history yet" description="Promotions, standing changes and milestones will appear here." />
+          <EmptyState emoji="" title="No history yet" description={historyEmptyLabel} />
         ) : (
           <Card>
-            <Timeline
-              groupByYear
-              entries={history.map((h) => {
-                const meta = HISTORY_META[h.type];
-                return { id: h.id, date: h.date, icon: meta.icon, color: meta.hex, title: `${meta.label} · ${historyTitle(h.type, h.from, h.to)}`, description: h.note, meta: h.actorId ? <span className="text-xs text-subtle">by {get(h.actorId)?.displayName ?? "Administration"}</span> : null } satisfies TimelineEntry;
-              })}
+            <div className="mb-4 flex flex-wrap items-center gap-2">
+              <h2 className="text-sm font-semibold text-fg">Timeline</h2>
+              <span className="text-xs text-subtle">Newest first · {history.length} event{history.length === 1 ? "" : "s"}</span>
+            </div>
+            <StaffHistoryTimeline
+              entries={history}
+              timeFormat={hourFormat}
+              actorName={(id) => get(id ?? "")?.displayName ?? "Administration"}
+              empty={<EmptyState emoji="" title="No history yet" description={historyEmptyLabel} />}
             />
           </Card>
         )

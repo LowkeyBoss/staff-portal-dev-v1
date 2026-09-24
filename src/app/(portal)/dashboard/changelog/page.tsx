@@ -1,8 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Archive, BookOpen, ChevronDown, History, MinusCircle, Pencil, Plus, PlusCircle, RefreshCw, ShieldCheck, Sparkles, Trash2, Wrench } from "lucide-react";
-import type { ChangelogCategory, ChangelogEntry } from "@/lib/types";
+import {
+  Archive, BookOpen, ChevronDown, Clock, History, MinusCircle, Pencil, Plus, PlusCircle, RefreshCw, ShieldCheck, Sparkles,
+  Trash2, Wrench, Layers,
+} from "lucide-react";
+import type { IconName } from "@/config/icons";
+import type { ChangelogEntry } from "@/lib/types";
+import {
+  CHANGELOG_CATEGORIES, categoryMeta, changelogMoment, compareChangelogNewestFirst, groupChangelogByDay, isChangelogCategory,
+  matchesChangelogQuery, normalizeChangelogEntry, type ChangelogCategory, type ChangelogTimelineEntry,
+} from "@/lib/changelog";
 import { DASHBOARD_VERSION } from "@/config/app.config";
 import { changelogService } from "@/services";
 import { useAuth } from "@/providers/auth-provider";
@@ -11,11 +19,13 @@ import { Card, PageHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/form";
 import { SelectMenu } from "@/components/ui/select-menu";
-import { Modal, ConfirmDialog } from "@/components/ui/modal";
+import { ConfirmDialog, Modal, ModalActions, ModalSection } from "@/components/ui/modal";
 import { Badge, type BadgeTone } from "@/components/ui/badge";
+import { MetaIcon } from "@/components/ui/icon";
 import { EmptyState, ErrorState, Skeleton } from "@/components/ui/feedback";
-import { cn } from "@/lib/utils";
+import { SearchInput, FilterChips, Pagination } from "@/components/ui/controls";
 import { RequirePermission } from "@/components/domain/require-permission";
+import { cn } from "@/lib/utils";
 
 /**
  * The one historical fact set that is actually known. Recorded verbatim here
@@ -43,11 +53,7 @@ const V2_INITIAL: ChangelogEntry = {
   updatedAt: "",
 };
 
-/**
- * Improvement pass shipped on top of the V2 launch. Only user-facing changes
- * that are actually complete are listed; implementation and security internals
- * deliberately stay out of the public changelog.
- */
+/** Improvement pass shipped on top of the V2 launch. */
 const V2_1: ChangelogEntry = {
   id: "builtin-v2-1-0",
   version: "2.1.0",
@@ -79,35 +85,38 @@ const V2_1: ChangelogEntry = {
   updatedAt: "",
 };
 
-/** Built-in entries, newest first. The first is the current release. */
+/**
+ * Legacy release entries. Neither has a recorded release time, so both keep
+ * `timePrecision: "date"` and the timeline shows the day without inventing one.
+ */
 const BUILT_IN: ChangelogEntry[] = [V2_1, V2_INITIAL];
 
-const CATEGORY_META: Record<ChangelogCategory, { label: string; tone: BadgeTone; icon: typeof PlusCircle }> = {
-  added: { label: "Added", tone: "success", icon: PlusCircle },
-  changed: { label: "Changed", tone: "info", icon: RefreshCw },
-  fixed: { label: "Fixed", tone: "accent", icon: Wrench },
-  removed: { label: "Removed", tone: "warning", icon: MinusCircle },
-  security: { label: "Security", tone: "danger", icon: ShieldCheck },
-  deprecated: { label: "Deprecated", tone: "neutral", icon: Archive },
+/** Semantic category → shared icon registry key (configurable in one place). */
+const CATEGORY_ICON: Record<string, IconName> = {
+  added: "changeAdded",
+  changed: "changeChanged",
+  improved: "changeImproved",
+  fixed: "changeFixed",
+  security: "changeSecurity",
+  deprecated: "changeDeprecated",
+  removed: "changeRemoved",
+  infrastructure: "changeInfrastructure",
+};
+const CATEGORY_TONE: Record<string, BadgeTone> = {
+  added: "success",
+  changed: "info",
+  improved: "accent",
+  fixed: "violet",
+  security: "danger",
+  deprecated: "warning",
+  removed: "warning",
+  infrastructure: "neutral",
 };
 
-const CATEGORIES = Object.keys(CATEGORY_META) as ChangelogCategory[];
+/** Entries rendered per page — keeps very long logs responsive. */
+const PAGE_SIZE = 40;
 
-function changeCount(entry: ChangelogEntry): number {
-  return entry.sections.reduce((n, s) => n + s.items.length, 0);
-}
-
-/**
- * Portal changelogs (Phase 4I). Readable by every authenticated member.
- * Versions expand and collapse; management (drafts, publishing, removal) is
- * limited to manage:changelog holders via the server.
- *
- * History policy: entries exist only when someone actually writes one. Gaps in
- * the record are visible as gaps; nothing is back-filled or invented.
- */
 export default function ChangelogPage() {
-  // Matches the permission the navigation entry is registered under, so a
-  // direct URL cannot reach a page the sidebar would hide.
   return (
     <RequirePermission permission="view:dashboard">
       <ChangelogView />
@@ -118,27 +127,26 @@ export default function ChangelogPage() {
 function ChangelogView() {
   const { can } = useAuth();
   const manage = can("manage:changelog");
-  const [entries, setEntries] = useState<ChangelogEntry[] | null>(null);
+  const toast = useToast();
+
+  const [remote, setRemote] = useState<ChangelogEntry[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [open, setOpen] = useState<Set<string>>(new Set([BUILT_IN[0]!.id]));
+  const [query, setQuery] = useState("");
+  const [category, setCategory] = useState<ChangelogCategory | "all">("all");
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [page, setPage] = useState(1);
   const [editor, setEditor] = useState<ChangelogEntry | "new" | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<ChangelogEntry | null>(null);
-  const toast = useToast();
 
   const reload = useCallback(() => {
     changelogService.list()
       .then((rows) => {
-        setEntries(rows);
+        setRemote(rows);
         setError(null);
-        setOpen((prev) => {
-          const next = new Set(prev);
-          next.add(BUILT_IN[0]!.id);
-          return next;
-        });
       })
       .catch((err) => {
         setError(err instanceof Error ? err.message : "Unable to load the changelog.");
-        setEntries((prev) => prev ?? []);
+        setRemote((prev) => prev ?? []);
       });
   }, []);
 
@@ -146,20 +154,65 @@ function ChangelogView() {
     reload();
   }, [reload]);
 
-  const published = useMemo(() => (entries ?? []).filter((e) => e.status === "published"), [entries]);
-  const drafts = useMemo(() => (entries ?? []).filter((e) => e.status !== "published"), [entries]);
-  const loading = !entries;
+  /** Built-in history + recorded changes, merged and sorted newest → oldest. */
+  const all = useMemo(() => {
+    const rows = [...BUILT_IN, ...(remote ?? [])];
+    const unique = new Map<string, ChangelogEntry>();
+    for (const row of rows) unique.set(row.id, row);
+    return [...unique.values()].sort(compareChangelogNewestFirst).map(normalizeChangelogEntry);
+  }, [remote]);
+
+  const visible = useMemo(() => {
+    const published = all.filter((entry) => manage || entry.status === "published");
+    return published.filter((entry) => {
+      if (category !== "all" && entry.category !== category) return false;
+      return matchesChangelogQuery(entry, query);
+    });
+  }, [all, manage, category, query]);
+
+  const drafts = useMemo(() => (remote ?? []).filter((entry) => entry.status !== "published"), [remote]);
+
+  // A filter change must never leave the reader on an empty page.
+  useEffect(() => {
+    setPage(1);
+  }, [query, category]);
+
+  const pageCount = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
+  const currentPage = Math.min(page, pageCount);
+  const pageItems = useMemo(
+    () => visible.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE),
+    [visible, currentPage],
+  );
+  const days = useMemo(() => groupChangelogByDay(pageItems), [pageItems]);
+
+  const counts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const entry of all) {
+      const key = entry.category ?? "changed";
+      map.set(key, (map.get(key) ?? 0) + 1);
+    }
+    return map;
+  }, [all]);
+
+  const toggle = (id: string) => setExpanded((prev) => {
+    const next = new Set(prev);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    return next;
+  });
+
+  const loading = !remote;
 
   return (
     <div>
       <PageHeader
         eyebrow="Portal"
         title="Changelog"
-        description="What changed in the staff portal, release by release. The record starts when tracking started — periods before it have no entries, and gaps are left rather than filled in."
+        description="A chronological log of how the staff portal evolves — newest change first. Versions are recorded when they're meaningful; otherwise a change simply stands on its own date."
         actions={
           <>
             <Badge tone="accent" dot="bg-accent" className="px-3 py-1 text-[13px]">Current version {DASHBOARD_VERSION}</Badge>
-            {manage && <Button leftIcon={<Plus className="h-4 w-4" />} onClick={() => setEditor("new")}>New entry</Button>}
+            {manage && <Button leftIcon={<Plus className="h-4 w-4" />} onClick={() => setEditor("new")}>Record change</Button>}
           </>
         }
       />
@@ -170,25 +223,78 @@ function ChangelogView() {
         </div>
       )}
 
+      <Card className="mb-5">
+        <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,260px)]">
+          <SearchInput value={query} onChange={setQuery} placeholder="Search changes, versions, areas…" ariaLabel="Search the changelog" />
+          <SelectMenu
+            value={category}
+            onChange={(value) => setCategory(value as ChangelogCategory | "all")}
+            ariaLabel="Filter by category"
+            options={[
+              { value: "all", label: `All categories (${all.length})` },
+              ...CHANGELOG_CATEGORIES.map((c) => ({ value: c.id, label: `${c.label} (${counts.get(c.id) ?? 0})`, icon: CATEGORY_ICON[c.id], description: c.description })),
+            ]}
+          />
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <FilterChips
+            ariaLabel="Quick category filters"
+            value={category}
+            onChange={(value) => setCategory(value as ChangelogCategory | "all")}
+            options={[{ value: "all", label: "Everything" }, ...CHANGELOG_CATEGORIES.filter((c) => (counts.get(c.id) ?? 0) > 0).map((c) => ({ value: c.id, label: c.label }))]}
+          />
+        </div>
+      </Card>
+
       {loading ? (
         <div className="space-y-4">
           {[0, 1, 2].map((i) => (
             <Card key={i} className="overflow-hidden" aria-busy>
               <div className="flex items-center gap-3 p-4 sm:p-5">
-                <Skeleton className="h-10 w-20 rounded-lg" />
+                <Skeleton className="h-9 w-9 rounded-xl" />
                 <div className="flex-1 space-y-2">
                   <Skeleton className="h-4 w-2/3" />
                   <Skeleton className="h-3 w-1/3" />
                 </div>
-                <Skeleton className="h-5 w-5 rounded-full" />
               </div>
             </Card>
           ))}
         </div>
+      ) : visible.length === 0 ? (
+        <EmptyState
+          icon={History}
+          title="No changes match"
+          description={query || category !== "all" ? "Try a different search or clear the filters." : "Nothing has been recorded yet. When something changes it appears here, newest first."}
+        />
       ) : (
         <div className="space-y-6">
+          {days.map((day) => (
+            <section key={day.key} aria-label={day.key === "unknown" ? "Undated changes" : `Changes on ${day.at ?? ""}`}>
+              <DateSeparator at={day.at} count={day.entries.length} />
+              <ol className="relative space-y-3 before:absolute before:bottom-4 before:left-[15px] before:top-4 before:w-px before:bg-border">
+                {day.entries.map((entry) => (
+                  <ChangeRow
+                    key={entry.id}
+                    entry={entry}
+                    expanded={expanded.has(entry.id)}
+                    onToggle={() => toggle(entry.id)}
+                    manage={manage}
+                    builtIn={entry.id.startsWith("builtin-")}
+                    onEdit={() => setEditor(entry)}
+                    onDelete={() => setConfirmDelete(entry)}
+                    onChanged={reload}
+                  />
+                ))}
+              </ol>
+            </section>
+          ))}
+
+          {pageCount > 1 && (
+            <Pagination page={currentPage} pageCount={pageCount} onChange={setPage} className="justify-center" />
+          )}
+
           {/* Known context: what is and isn't recorded before tracking started. */}
-          <Card padding="sm" className="overflow-hidden">
+          <Card padding="sm">
             <div className="flex items-start gap-3 p-4">
               <span className="mt-0.5 grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-accent/12 text-accent"><BookOpen className="h-5 w-5" /></span>
               <div className="min-w-0 flex-1">
@@ -197,73 +303,48 @@ function ChangelogView() {
                   <Badge tone="neutral" size="sm">February 2026 – June 2026</Badge>
                 </div>
                 <p className="mt-1 text-[13px] leading-6 text-muted">
-                  The original dashboard was created around February 2026 and remained active until around June 2026, when
-                  V2 launched. Its release-by-release history was not carried over, so there are no entries for that period —
-                  and none are reconstructed. Releases use three-part version numbers (MAJOR.MINOR.PATCH): a major bump
-                  marks a new dashboard generation, minor adds visible features, patch fixes problems.
+                  The original dashboard was created around February 2026 and remained active until around June 2026, when V2
+                  launched. Its release-by-release history was not carried over, so there are no entries for that period — and
+                  none are reconstructed. Entries without a recorded time show their date only; the portal never invents a
+                  timestamp it does not have.
                 </p>
               </div>
             </div>
           </Card>
-
-          {/* Version timeline */}
-          <ol className="relative space-y-5 before:absolute before:bottom-6 before:left-[15px] before:top-6 before:w-px before:bg-border" aria-label="Release timeline">
-            {BUILT_IN.map((entry, i) => (
-              <TimelineNode key={entry.id} current={i === 0}>
-                <EntryCard
-                  entry={entry}
-                  expanded={open.has(entry.id)}
-                  onToggle={() => toggle(open, setOpen, entry.id)}
-                  manage={false}
-                  builtIn
-                  onEdit={() => undefined}
-                  onDelete={() => undefined}
-                  onChanged={reload}
-                />
-              </TimelineNode>
-            ))}
-            {published.map((entry) => (
-              <TimelineNode key={entry.id}>
-                <EntryCard
-                  entry={entry}
-                  expanded={open.has(entry.id)}
-                  onToggle={() => toggle(open, setOpen, entry.id)}
-                  manage={manage}
-                  onEdit={() => setEditor(entry)}
-                  onDelete={() => setConfirmDelete(entry)}
-                  onChanged={reload}
-                />
-              </TimelineNode>
-            ))}
-          </ol>
-
-          {published.length === 0 && (
-            <div className="rounded-2xl border border-dashed border-border-strong px-6 py-10 text-center">
-              <p className="text-sm font-medium text-fg">No other releases recorded yet</p>
-              <p className="mx-auto mt-1 max-w-sm text-[13px] text-muted">
-                {manage ? "Create an entry for the next release — record only what actually changed." : "When a release is published it will appear here for the whole team."}
-              </p>
-            </div>
-          )}
 
           {manage && drafts.length > 0 && (
             <section aria-label="Drafts and archived entries">
               <h2 className="mb-3 text-xs font-semibold uppercase tracking-[0.14em] text-subtle">Drafts &amp; archived ({drafts.length})</h2>
               <div className="space-y-3">
                 {drafts.map((entry) => (
-                  <EntryCard key={entry.id} entry={entry} expanded={open.has(entry.id)} onToggle={() => toggle(open, setOpen, entry.id)} manage={manage} onEdit={() => setEditor(entry)} onDelete={() => setConfirmDelete(entry)} onChanged={reload} />
+                  <ChangeRow
+                    key={entry.id}
+                    entry={normalizeChangelogEntry(entry)}
+                    expanded={expanded.has(entry.id)}
+                    onToggle={() => toggle(entry.id)}
+                    manage={manage}
+                    onEdit={() => setEditor(entry)}
+                    onDelete={() => setConfirmDelete(entry)}
+                    onChanged={reload}
+                  />
                 ))}
               </div>
             </section>
           )}
-
-          {entries.length === 0 && !manage && published.length === 0 && (
-            <EmptyState icon={History} title="No releases recorded yet" description="When a release is published it will appear here for the whole team." />
-          )}
         </div>
       )}
 
-      {editor && <EntryEditor entry={editor === "new" ? null : editor} onClose={() => setEditor(null)} onSaved={() => { setEditor(null); reload(); toast.success("Changelog saved"); }} />}
+      {editor && (
+        <ChangeEditor
+          entry={editor === "new" ? null : editor}
+          onClose={() => setEditor(null)}
+          onSaved={() => {
+            setEditor(null);
+            reload();
+            toast.success("Change recorded");
+          }}
+        />
+      )}
       <ConfirmDialog
         open={!!confirmDelete}
         onClose={() => setConfirmDelete(null)}
@@ -274,40 +355,54 @@ function ChangelogView() {
           reload();
           toast.success("Entry removed");
         }}
-        title={`Remove v${confirmDelete?.version ?? ""}?`}
+        title={confirmDelete ? `Remove “${confirmDelete.title}”?` : "Remove entry?"}
         description="This permanently removes the entry. The removal is recorded in the audit log."
         confirmLabel="Remove entry"
         tone="danger"
-      />
+      >
+        {confirmDelete?.title ?? ""}
+      </ConfirmDialog>
     </div>
   );
 }
 
-function toggle(open: Set<string>, setOpen: (next: Set<string>) => void, id: string) {
-  const next = new Set(open);
-  if (next.has(id)) next.delete(id); else next.add(id);
-  setOpen(next);
-}
+/* ------------------------------------------------------------------ */
+/*  Timeline pieces                                                    */
+/* ------------------------------------------------------------------ */
 
-function TimelineNode({ current, children }: { current?: boolean; children: React.ReactNode }) {
+function DateSeparator({ at, count }: { at: string | null; count: number }) {
+  if (!at) {
+    return (
+      <div className="mb-3 flex items-center gap-3">
+        <h2 className="text-xs font-semibold uppercase tracking-[0.14em] text-subtle">Date not recorded</h2>
+        <span className="text-[11px] text-subtle">{count} change{count === 1 ? "" : "s"}</span>
+      </div>
+    );
+  }
+  const date = new Date(at);
+  const today = new Date();
+  const sameDay = date.toDateString() === today.toDateString();
   return (
-    <li className="relative pl-10">
-      <span
-        className={cn(
-          "absolute left-0 top-5 grid h-8 w-8 place-items-center rounded-full border bg-surface",
-          current ? "border-accent/40 text-accent shadow-glow" : "border-border text-subtle",
-        )}
-        aria-hidden
-      >
-        {current ? <Sparkles className="h-4 w-4" /> : <span className="h-2 w-2 rounded-full bg-border-strong" />}
+    <div className="mb-3 flex items-center gap-3">
+      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-xl border border-border bg-surface-2 text-subtle" aria-hidden>
+        <Clock className="h-4 w-4" />
       </span>
-      {children}
-    </li>
+      <div className="min-w-0">
+        <h2 className="text-sm font-semibold text-fg">
+          {date.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" })}
+          {sameDay && <span className="ml-2 text-xs font-medium text-accent">Today</span>}
+        </h2>
+        <p className="text-xs text-subtle">{count} change{count === 1 ? "" : "s"}</p>
+      </div>
+      <span className="ml-auto hidden h-px flex-1 bg-border sm:block" aria-hidden />
+    </div>
   );
 }
 
-function EntryCard({ entry, expanded, onToggle, manage, onEdit, onDelete, onChanged, builtIn }: {
-  entry: ChangelogEntry;
+function ChangeRow({
+  entry, expanded, onToggle, manage, builtIn, onEdit, onDelete, onChanged,
+}: {
+  entry: ChangelogTimelineEntry;
   expanded: boolean;
   onToggle(): void;
   manage: boolean;
@@ -317,7 +412,12 @@ function EntryCard({ entry, expanded, onToggle, manage, onEdit, onDelete, onChan
   onChanged(): void;
 }) {
   const toast = useToast();
-  const changes = changeCount(entry);
+  const meta = categoryMeta(entry.category);
+  const icon = CATEGORY_ICON[meta.id] ?? "changeChanged";
+  const { at, precision } = changelogMoment(entry);
+  const items = (entry.sections ?? []).flatMap((section) => section.items);
+  const hasBody = !!entry.description || items.length > 0;
+
   const publish = async (status: "published" | "archived" | "draft") => {
     try {
       await changelogService.update(entry.id, { status });
@@ -329,108 +429,139 @@ function EntryCard({ entry, expanded, onToggle, manage, onEdit, onDelete, onChan
   };
 
   return (
-    <Card className={cn("overflow-hidden", entry.id === BUILT_IN[0]!.id && "border-accent/30")}>
-      <button
-        type="button"
-        onClick={onToggle}
-        aria-expanded={expanded}
-        aria-controls={`cl-body-${entry.id}`}
-        className="flex w-full items-start gap-3 p-4 text-left transition hover:bg-surface-2/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/60 sm:p-5"
+    <li className="relative pl-10">
+      <span
+        className="absolute left-0 top-4 grid h-8 w-8 place-items-center rounded-full border border-border bg-surface"
+        style={{ color: `var(--${meta.id === "added" ? "success" : meta.id === "fixed" ? "accent" : meta.id === "security" ? "danger" : "accent"})` }}
+        aria-hidden
       >
-        <span className={cn(
-          "shrink-0 rounded-lg border px-2 py-1 font-mono text-xs font-bold",
-          entry.id === BUILT_IN[0]!.id ? "border-accent/30 bg-accent/10 text-accent" : "border-border bg-surface-2 text-fg",
-        )}>
-          v{entry.version}
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="flex flex-wrap items-center gap-2">
-            <span className="text-[15px] font-semibold text-fg">{entry.title}</span>
-            {entry.id === BUILT_IN[0]!.id && <Badge tone="accent" size="sm" dot="bg-accent">Current</Badge>}
-            {builtIn && <Badge tone="neutral" size="sm">Built-in</Badge>}
-            {entry.status === "draft" && <Badge tone="warning" size="sm">Draft</Badge>}
-            {entry.status === "archived" && <Badge tone="neutral" size="sm">Archived</Badge>}
-          </span>
-          <span className="mt-0.5 block text-xs text-subtle">
-            {entry.releasedAt ? `Released ${formatChangelogDate(entry.releasedAt)}` : entry.id === BUILT_IN[0]!.id ? "Current release" : "Unreleased"}
-            {changes > 0 && <> · {changes} change{changes === 1 ? "" : "s"}</>}
-          </span>
-          {entry.summary && !expanded && <span className="mt-1.5 block truncate text-[13px] text-muted">{entry.summary}</span>}
-        </span>
-        <ChevronDown className={cn("mt-1 h-4 w-4 shrink-0 text-subtle transition-transform duration-200 motion-reduce:transition-none", expanded && "rotate-180")} aria-hidden />
-      </button>
-
-      {/* Smooth expand: animates the row track, not the content height. */}
-      <div id={`cl-body-${entry.id}`} className={cn("grid transition-[grid-template-rows] duration-300 ease-out motion-reduce:transition-none", expanded ? "grid-rows-[1fr]" : "grid-rows-[0fr]")}>
-        <div className="overflow-hidden">
-          <div className="border-t border-border px-4 pb-4 pt-4 sm:px-5 sm:pb-5">
-            {entry.summary && <p className="mb-4 max-w-3xl text-sm leading-6 text-muted">{entry.summary}</p>}
-            <div className="grid gap-3 sm:grid-cols-2">
-              {entry.sections.map((section, i) => {
-                const meta = CATEGORY_META[section.category] ?? CATEGORY_META.changed;
-                const Icon = meta.icon;
-                return (
-                  <section key={i} className="rounded-xl border border-border bg-surface-2/50 p-3" aria-label={meta.label}>
-                    <div className="flex items-center gap-2">
-                      <Badge tone={meta.tone} size="sm">
-                        <Icon className="h-3 w-3" aria-hidden />
-                        {meta.label}
-                      </Badge>
-                      <span className="text-[11px] text-subtle">{section.items.length} item{section.items.length === 1 ? "" : "s"}</span>
-                    </div>
-                    <ul className="mt-2.5 list-disc space-y-1.5 pl-4 text-sm leading-6 text-muted marker:text-subtle">
-                      {section.items.map((item, j) => <li key={j}>{item}</li>)}
-                    </ul>
-                  </section>
-                );
-              })}
-            </div>
-            {manage && (
-              <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-border pt-3">
-                <Button size="xs" variant="ghost" leftIcon={<Pencil className="h-3.5 w-3.5" />} onClick={onEdit}>Edit</Button>
-                {entry.status !== "published" && <Button size="xs" variant="primary" onClick={() => void publish("published")}>Publish</Button>}
-                {entry.status === "published" && <Button size="xs" variant="secondary" onClick={() => void publish("archived")}>Archive</Button>}
-                {entry.status === "archived" && <Button size="xs" variant="secondary" leftIcon={<Archive className="h-3.5 w-3.5" />} onClick={() => void publish("draft")}>Back to draft</Button>}
-                <Button size="xs" variant="danger" leftIcon={<Trash2 className="h-3.5 w-3.5" />} onClick={onDelete}>Remove</Button>
-              </div>
+        <MetaIcon name={icon} className="h-4 w-4" />
+      </span>
+      <Card className={cn("overflow-hidden", entry.source === "system" && "border-accent/20")} padding="none">
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={expanded}
+          aria-controls={`cl-body-${entry.id}`}
+          className="flex w-full items-start gap-3 p-4 text-left transition hover:bg-surface-2/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/60"
+        >
+          <span className="min-w-0 flex-1">
+            <span className="flex flex-wrap items-center gap-2">
+              <Badge tone={CATEGORY_TONE[meta.id] ?? "info"} size="sm">
+                <MetaIcon name={icon} className="h-3 w-3" />
+                {meta.label}
+              </Badge>
+              <span className="text-[15px] font-semibold text-fg">{entry.title}</span>
+              {entry.version && <span className="rounded-md border border-border bg-surface-2 px-1.5 py-0.5 font-mono text-[11px] text-muted">v{entry.version}</span>}
+              {builtIn && <Badge tone="neutral" size="sm">Built-in</Badge>}
+              {entry.status === "draft" && <Badge tone="warning" size="sm">Draft</Badge>}
+              {entry.status === "archived" && <Badge tone="neutral" size="sm">Archived</Badge>}
+            </span>
+            <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-subtle">
+              {/* Time only when it is genuinely known — never a fabricated midnight. */}
+              {at ? (
+                <time dateTime={at}>
+                  {precision === "datetime"
+                    ? new Date(at).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })
+                    : new Date(at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+                </time>
+              ) : (
+                <span>Date not recorded</span>
+              )}
+              {entry.area ? (<><span aria-hidden>·</span><span>{entry.area}</span></>) : null}
+              {entry.authorName ? (<><span aria-hidden>·</span><span>{entry.authorName}</span></>) : null}
+              {entry.source === "system" ? (<><span aria-hidden>·</span><span>Recorded automatically</span></>) : null}
+            </span>
+            {entry.summary && !expanded && <span className="mt-1.5 block truncate text-[13px] text-muted">{entry.summary}</span>}
+            {!entry.summary && entry.description && !expanded && (
+              <span className="mt-1.5 block truncate text-[13px] text-muted">{entry.description}</span>
             )}
+          </span>
+          {hasBody && (
+            <ChevronDown className={cn("mt-1 h-4 w-4 shrink-0 text-subtle transition-transform duration-200 motion-reduce:transition-none", expanded && "rotate-180")} aria-hidden />
+          )}
+        </button>
+
+        <div
+          id={`cl-body-${entry.id}`}
+          className={cn("grid transition-[grid-template-rows] duration-300 ease-out motion-reduce:transition-none", expanded ? "grid-rows-[1fr]" : "grid-rows-[0fr]")}
+        >
+          <div className="overflow-hidden">
+            <div className="border-t border-border px-4 pb-4 pt-4">
+              {entry.summary && <p className="mb-3 max-w-3xl text-sm leading-6 text-muted">{entry.summary}</p>}
+              {entry.description && (
+                <div className="max-w-3xl whitespace-pre-wrap text-sm leading-6 text-muted">{entry.description}</div>
+              )}
+              {items.length > 0 && (
+                <ul className="mt-3 list-disc space-y-1.5 pl-4 text-sm leading-6 text-muted marker:text-subtle">
+                  {items.map((item, index) => <li key={index}>{item}</li>)}
+                </ul>
+              )}
+              {(entry.sections ?? []).filter((section) => section.items.length > 0).length > 1 && (
+                <div className="mt-4 flex flex-wrap gap-2">
+                  {(entry.sections ?? []).map((section, index) => (
+                    <Badge key={index} tone={CATEGORY_TONE[section.category] ?? "info"} size="sm">{categoryMeta(section.category).label}</Badge>
+                  ))}
+                </div>
+              )}
+              {manage && !builtIn && (
+                <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-border pt-3">
+                  <Button size="xs" variant="ghost" leftIcon={<Pencil className="h-3.5 w-3.5" />} onClick={onEdit}>Edit</Button>
+                  {entry.status !== "published" && <Button size="xs" variant="primary" onClick={() => void publish("published")}>Publish</Button>}
+                  {entry.status === "published" && <Button size="xs" variant="secondary" onClick={() => void publish("archived")}>Archive</Button>}
+                  {entry.status === "archived" && <Button size="xs" variant="secondary" leftIcon={<Archive className="h-3.5 w-3.5" />} onClick={() => void publish("draft")}>Back to draft</Button>}
+                  <Button size="xs" variant="danger" leftIcon={<Trash2 className="h-3.5 w-3.5" />} onClick={onDelete}>Remove</Button>
+                </div>
+              )}
+            </div>
           </div>
         </div>
-      </div>
-    </Card>
+      </Card>
+    </li>
   );
 }
 
-function formatChangelogDate(value: string): string {
-  const d = new Date(value);
-  if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
-}
+/* ------------------------------------------------------------------ */
+/*  Editor                                                             */
+/* ------------------------------------------------------------------ */
 
-function EntryEditor({ entry, onClose, onSaved }: { entry: ChangelogEntry | null; onClose(): void; onSaved(): void }) {
-  const [version, setVersion] = useState(entry?.version ?? "");
+function ChangeEditor({ entry, onClose, onSaved }: { entry: ChangelogEntry | null; onClose(): void; onSaved(): void }) {
   const [title, setTitle] = useState(entry?.title ?? "");
-  const [summary, setSummary] = useState(entry?.summary ?? "");
-  const [releasedAt, setReleasedAt] = useState(entry?.releasedAt?.slice(0, 10) ?? "");
+  const [category, setCategory] = useState<string>(entry?.category ?? "added");
+  const [description, setDescription] = useState(entry?.description ?? entry?.summary ?? "");
+  const [area, setArea] = useState(entry?.area ?? "");
+  const [version, setVersion] = useState(entry?.version ?? "");
+  const [occurredAt, setOccurredAt] = useState(entry?.occurredAt?.slice(0, 10) ?? new Date().toISOString().slice(0, 10));
   const [status, setStatus] = useState<"draft" | "published">(entry?.status === "published" ? "published" : "draft");
   const [sections, setSections] = useState<Array<{ category: ChangelogCategory; items: string }>>(
-    entry?.sections.map((s) => ({ category: s.category, items: s.items.join("\n") })) ?? [{ category: "added", items: "" }],
+    entry?.sections.length
+      ? entry.sections.map((s) => ({ category: isChangelogCategory(s.category) ? s.category : "changed", items: s.items.join("\n") }))
+      : [],
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submit = async () => {
     setError(null);
-    if (!/^\d+\.\d+\.\d+$/.test(version.trim())) return setError("Version must be semantic, for example 2.1.0.");
-    if (title.trim().length < 3) return setError("Give the release a short title.");
+    if (title.trim().length < 3) return setError("Give the change a short title.");
+    if (version.trim() && !/^\d+\.\d+\.\d+$/.test(version.trim())) return setError("Version must be semantic, for example 2.1.0.");
+    if (!description.trim() && !sections.some((s) => s.items.trim())) return setError("Describe the change, or add at least one section.");
     const cleaned = sections
       .map((s) => ({ category: s.category, items: s.items.split("\n").map((i) => i.trim()).filter(Boolean).slice(0, 20) }))
       .filter((s) => s.items.length > 0);
-    if (!cleaned.length) return setError("Add at least one section with at least one change.");
     setBusy(true);
     try {
-      const payload = { version: version.trim(), title: title.trim(), summary: summary.trim(), sections: cleaned, status, releasedAt: releasedAt || null };
+      const payload = {
+        version: version.trim() || null,
+        title: title.trim(),
+        summary: "",
+        category: isChangelogCategory(category) ? category : undefined,
+        description: description.trim(),
+        area: area.trim() || null,
+        occurredAt: occurredAt || null,
+        sections: cleaned,
+        status,
+      };
       if (entry) await changelogService.update(entry.id, payload);
       else await changelogService.create(payload);
       onSaved();
@@ -441,44 +572,101 @@ function EntryEditor({ entry, onClose, onSaved }: { entry: ChangelogEntry | null
   };
 
   return (
-    <Modal open onClose={onClose} title={entry ? `Edit v${entry.version}` : "New changelog entry"} description="Record only what actually changed. Unknown history stays unknown." size="lg"
-      footer={<>
-        <Button variant="ghost" onClick={onClose}>Cancel</Button>
-        <Button type="submit" form="changelog-form" loading={busy}>{entry ? "Save entry" : status === "published" ? "Publish entry" : "Save draft"}</Button>
-      </>}>
-      <form id="changelog-form" onSubmit={submit} noValidate className="space-y-4">
-        {error && <p role="alert" className="rounded-xl border border-danger/30 bg-danger/8 px-3 py-2 text-sm text-danger">{error}</p>}
-        <div className="grid gap-4 sm:grid-cols-3">
-          <Field label="Version" htmlFor="cl-v" required hint="e.g. 2.1.0"><Input id="cl-v" value={version} onChange={(e) => setVersion(e.target.value)} placeholder="2.1.0" /></Field>
-          <Field label="Title" htmlFor="cl-t" required className="sm:col-span-2"><Input id="cl-t" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Short release title" /></Field>
-        </div>
-        <Field label="Summary" htmlFor="cl-s" hint="One or two sentences shown when the entry is collapsed."><Textarea id="cl-s" rows={2} value={summary} onChange={(e) => setSummary(e.target.value)} /></Field>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Release date" htmlFor="cl-d" hint="Leave empty for an unreleased draft."><Input id="cl-d" type="date" value={releasedAt} onChange={(e) => setReleasedAt(e.target.value)} /></Field>
-          <Field label="Visibility" htmlFor="cl-st" hint={entry?.status === "published" ? "Published entries are visible to everyone." : "Drafts are only visible to changelog managers."}>
-            {entry?.status === "published"
-              ? <Input id="cl-st" value="Published" disabled />
-              : <SelectMenu ariaLabel="Visibility" id="cl-st" value={status} onChange={(v: string) => setStatus(v as "draft" | "published")} options={[{ value: "draft", label: "Draft (managers only)" }, { value: "published", label: "Published (everyone)" }]} />}
+    <Modal
+      open
+      onClose={onClose}
+      size="lg"
+      icon={History}
+      eyebrow={entry ? "Edit change" : "Record a change"}
+      title={entry ? "Edit changelog entry" : "Record a change"}
+      description="The dashboard evolves continuously: record what changed and when. A version number is optional metadata, not a requirement."
+      footer={
+        <ModalActions>
+          <Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button>
+          <Button loading={busy} onClick={() => void submit()}>{entry ? "Save entry" : status === "published" ? "Record change" : "Save draft"}</Button>
+        </ModalActions>
+      }
+    >
+      <div className="space-y-5">
+        {error && <p role="alert" className="rounded-xl border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger">{error}</p>}
+
+        <ModalSection title="Change">
+          <Field label="Title" htmlFor="cl-title" required>
+            <Input id="cl-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Short summary of the change" />
           </Field>
-        </div>
-        <div className="space-y-3">
-          {sections.map((section, i) => (
-            <div key={i} className="rounded-xl border border-border bg-surface-2/40 p-3">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Category" required>
+              <SelectMenu
+                ariaLabel="Change category"
+                value={category}
+                onChange={setCategory}
+                options={CHANGELOG_CATEGORIES.map((c) => ({ value: c.id, label: c.label, description: c.description, icon: CATEGORY_ICON[c.id] }))}
+              />
+            </Field>
+            <Field label="Area / system" htmlFor="cl-area" hint="Optional — e.g. Staff Records, Design system.">
+              <Input id="cl-area" value={area} onChange={(e) => setArea(e.target.value)} placeholder="Optional" />
+            </Field>
+          </div>
+          <Field label="Description" htmlFor="cl-description" hint="Supports paragraphs. Shown when the entry is expanded.">
+            <Textarea id="cl-description" rows={5} value={description} onChange={(e) => setDescription(e.target.value)} />
+          </Field>
+        </ModalSection>
+
+        <ModalSection title="When it happened" description="Recorded automatically when left on today's date. A date-only entry never shows a time.">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Date" htmlFor="cl-date">
+              <Input id="cl-date" type="date" value={occurredAt} onChange={(e) => setOccurredAt(e.target.value)} />
+            </Field>
+            <Field label="Version (optional)" htmlFor="cl-version" hint="Leave empty when there is no meaningful build number.">
+              <Input id="cl-version" value={version} onChange={(e) => setVersion(e.target.value)} placeholder="e.g. 2.2.0" />
+            </Field>
+          </div>
+          {!entry && (
+            <Field label="Visibility">
+              <SelectMenu
+                ariaLabel="Visibility"
+                value={status}
+                onChange={(value) => setStatus(value as "draft" | "published")}
+                options={[{ value: "draft", label: "Draft (managers only)" }, { value: "published", label: "Published (everyone)" }]}
+              />
+            </Field>
+          )}
+        </ModalSection>
+
+        <ModalSection title="Legacy sections" description="Optional — only for grouping a batch of bullet changes under semantic headings.">
+          {sections.map((section, index) => (
+            <div key={index} className="rounded-xl border border-border bg-surface-2/40 p-3">
               <div className="flex items-end gap-2">
-                <Field label={`Section ${i + 1}`} htmlFor={`cl-cat-${i}`}>
-                  <SelectMenu ariaLabel={`Category for section ${i + 1}`} id={`cl-cat-${i}`} value={section.category} onChange={(v: string) => setSections((prev) => prev.map((s, j) => (j === i ? { ...s, category: v as ChangelogCategory } : s)))}
-                    options={CATEGORIES.map((c) => ({ value: c, label: CATEGORY_META[c].label }))} />
+                <Field label={`Section ${index + 1}`}>
+                  <SelectMenu
+                    ariaLabel={`Category for section ${index + 1}`}
+                    value={section.category}
+                    onChange={(value) => setSections((prev) => prev.map((s, j) => (j === index ? { ...s, category: value as ChangelogCategory } : s)))}
+                    options={CHANGELOG_CATEGORIES.map((c) => ({ value: c.id, label: c.label }))}
+                  />
                 </Field>
-                {sections.length > 1 && <Button type="button" variant="ghost" size="sm" className="mb-0.5" onClick={() => setSections((prev) => prev.filter((_, j) => j !== i))}>Remove</Button>}
+                <Button type="button" variant="ghost" size="sm" onClick={() => setSections((prev) => prev.filter((_, j) => j !== index))}>Remove</Button>
               </div>
-              <Field label="Changes (one per line)" htmlFor={`cl-items-${i}`} className="mt-2">
-                <Textarea id={`cl-items-${i}`} rows={3} value={section.items} onChange={(e) => setSections((prev) => prev.map((s, j) => (j === i ? { ...s, items: e.target.value } : s)))} placeholder={"New: staff records\nFixed: sidebar overlap on tablets"} />
+              <Field label="Changes (one per line)" className="mt-2">
+                <Textarea
+                  rows={3}
+                  value={section.items}
+                  onChange={(e) => setSections((prev) => prev.map((s, j) => (j === index ? { ...s, items: e.target.value } : s)))}
+                />
               </Field>
             </div>
           ))}
-          <Button type="button" variant="secondary" size="sm" leftIcon={<Plus className="h-3.5 w-3.5" />} onClick={() => setSections((prev) => [...prev, { category: "changed", items: "" }])}>Add section</Button>
-        </div>
-      </form>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            leftIcon={<Plus className="h-3.5 w-3.5" />}
+            onClick={() => setSections((prev) => [...prev, { category: "changed", items: "" }])}
+          >
+            Add section
+          </Button>
+        </ModalSection>
+      </div>
     </Modal>
   );
 }

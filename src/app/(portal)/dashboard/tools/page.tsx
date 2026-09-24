@@ -4,8 +4,8 @@ import Link from "next/link";
 import { useState } from "react";
 import type { LucideIcon } from "lucide-react";
 import {
-  ArrowRight, BookMarked, CalendarCog, ClipboardList, Download, FileSearch, FileStack, Fingerprint, KeyRound, Library, Lock, Palette, RefreshCw, ScrollText, ShieldCheck,
-  Network, Sparkles, Timer, UserRoundCog, Users, Wrench,
+  ArrowRight, BookMarked, CalendarCog, ClipboardList, Download, FileLock2, FileSearch, FileStack, Fingerprint, History as HistoryIcon,
+  KeyRound, Library, Lock, Palette, RefreshCw, ScrollText, ShieldCheck, Network, Sparkles, Timer, UserRoundCog, Users, Wrench,
 } from "lucide-react";
 import { APP_CONFIG, IS_PRODUCTION } from "@/config/app.config";
 import type { Permission } from "@/lib/permissions";
@@ -43,6 +43,8 @@ const TOOLS: Tool[] = [
   { id: "resource-manager", title: "Resource Manager", description: "Write and maintain the resource library. Publish what you author; invite collaborators to help.", icon: Library, href: "/dashboard/tools/resources", permission: "view:resource_manager", group: "Documentation", accent: "#34d399" },
   { id: "article-manager", title: "Article Manager", description: "Cross-library oversight: search every document, review flagged conflicts and administer lifecycle.", icon: FileStack, href: "/dashboard/tools/articles", permission: "view:article_manager", group: "Documentation", accent: "#60a5fa" },
   { id: "calendar-manager", title: "Calendar Manager", description: "Create and maintain the events on the Staff Calendar — meetings, evaluations, server events and more.", icon: CalendarCog, href: "/dashboard/tools/calendar", permission: "view:calendar_manager", group: "Documentation", accent: "#22d3ee" },
+  { id: "staff-records", title: "Staff Records", description: "Formal warnings, concerns and administrative actions: file, edit, resolve and archive the sensitive staff record with full search, filtering and sorting.", icon: FileLock2, href: "/dashboard/tools/staff-records", permission: "view:staff_records", group: "Governance", accent: "#fb7185" },
+  { id: "staff-history", title: "Staff History", description: "Write and curate any member's history timeline — applications, promotions, awards and departures — with a live profile preview, always newest first.", icon: HistoryIcon, href: "/dashboard/tools/staff-history", permission: "view:staff_history", group: "Governance", accent: "#22d3ee" },
   { id: "teams", title: "Team Manager", description: "Create, rename, archive or delete teams. Assign mentors, add members and transfer people between teams.", icon: Network, href: "/dashboard/tools/teams", permission: "manage:teams", group: "Team operations", accent: "#60a5fa", badge: "Owner" },
   { id: "applications", title: "Staff Applications", description: "Open or close public staff applications and set the message members see while they're closed.", icon: ClipboardList, href: "/dashboard/tools/applications", permission: "view:application_forms", group: "Team operations", accent: "#34d399" },
   { id: "sweep", title: "Evaluation Sweep", description: "Check every quarter that has closed and flag mentors who missed a scheduled evaluation.", icon: Timer, action: "sweep", permission: "manage:evaluations", group: "Team operations", accent: "#fbbf24" },

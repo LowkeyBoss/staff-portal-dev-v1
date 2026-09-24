@@ -4,12 +4,13 @@ import type {
   TrainingTrack, WarningSeverity,
 } from "@/lib/types";
 import type {
-  ChangelogService, EvaluationService, MentorshipService, NewStaffInput, RecordsService, StaffFilters, StaffService,
-  TeamAnalytics, TrainingService,
+  ChangelogService, EvaluationService, MentorshipService, NewStaffInput, RecordsService, StaffFilters, StaffHistoryAdminService,
+  StaffRecordsAdminService, StaffService, TeamAnalytics, TrainingService,
 } from "../types";
 import { governanceRequest } from "./permissions";
 import { ALL_MODULES, TRAINING_TRACKS } from "@/data/training";
 import type { Role } from "@/lib/types";
+import type { StaffHistoryEntry } from "@/lib/staff-history";
 
 /**
  * Production adapters for staff data (Phase 4B-4E). Every read and write hits a
@@ -204,12 +205,87 @@ export const apiRecordsService: RecordsService = {
   },
 };
 
+/**
+ * Staff Records (production). Every call is permission-guarded by the route; the
+ * client simply renders whatever the server returns — hidden buttons are never
+ * the authorization boundary.
+ */
+export const apiStaffRecordsService: StaffRecordsAdminService = {
+  async list(options) {
+    const params = new URLSearchParams();
+    if (options?.staffId) params.set("staffId", options.staffId);
+    if (options?.includeArchived) params.set("includeArchived", "true");
+    const { records } = await governanceRequest<{ records: StaffRecord[] }>(`/staff-records${params.size ? `?${params}` : ""}`);
+    return records;
+  },
+  async create(input) {
+    const { record } = await governanceRequest<{ record: StaffRecord }>("/staff-records", { method: "POST", body: JSON.stringify(input) });
+    return record;
+  },
+  async update(id, patch) {
+    const { record } = await governanceRequest<{ record: StaffRecord }>("/staff-records", { method: "PATCH", body: JSON.stringify({ action: "update", id, ...patch }) });
+    return record;
+  },
+  async resolve(id, resolutionNote) {
+    const { record } = await governanceRequest<{ record: StaffRecord }>("/staff-records", { method: "PATCH", body: JSON.stringify({ action: "resolve", id, resolutionNote }) });
+    return record;
+  },
+  async archive(id) {
+    const { record } = await governanceRequest<{ record: StaffRecord }>("/staff-records", { method: "PATCH", body: JSON.stringify({ action: "archive", id }) });
+    return record;
+  },
+  async unarchive(id) {
+    const { record } = await governanceRequest<{ record: StaffRecord }>("/staff-records", { method: "PATCH", body: JSON.stringify({ action: "unarchive", id }) });
+    return record;
+  },
+  async acknowledge(id) {
+    const { record } = await governanceRequest<{ record: StaffRecord }>("/staff-records", { method: "PATCH", body: JSON.stringify({ action: "acknowledge", id }) });
+    return record;
+  },
+  async remove(id) {
+    await governanceRequest(`/staff-records?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
+};
+
+/** Staff History (production). The route returns the authoritative newest-first order. */
+export const apiStaffHistoryService: StaffHistoryAdminService = {
+  async list(options) {
+    const params = new URLSearchParams();
+    if (options?.staffId) params.set("staffId", options.staffId);
+    if (options?.includeArchived) params.set("includeArchived", "true");
+    const { entries } = await governanceRequest<{ entries: StaffHistoryEntry[] }>(`/staff-history${params.size ? `?${params}` : ""}`);
+    return entries;
+  },
+  async create(input) {
+    const { entry } = await governanceRequest<{ entry: StaffHistoryEntry }>("/staff-history", { method: "POST", body: JSON.stringify(input) });
+    return entry;
+  },
+  async update(id, patch) {
+    const { entry } = await governanceRequest<{ entry: StaffHistoryEntry }>("/staff-history", { method: "PATCH", body: JSON.stringify({ id, ...patch }) });
+    return entry;
+  },
+  async archive(id) {
+    const { entry } = await governanceRequest<{ entry: StaffHistoryEntry }>("/staff-history", { method: "PATCH", body: JSON.stringify({ action: "archive", id }) });
+    return entry;
+  },
+  async unarchive(id) {
+    const { entry } = await governanceRequest<{ entry: StaffHistoryEntry }>("/staff-history", { method: "PATCH", body: JSON.stringify({ action: "unarchive", id }) });
+    return entry;
+  },
+  async remove(id) {
+    await governanceRequest(`/staff-history?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
+};
+
 export const apiChangelogService: ChangelogService = {
   async list() {
     const { entries } = await governanceRequest<{ entries: ChangelogEntry[] }>("/changelogs");
     return entries;
   },
-  async create(input: { version: string; title: string; summary: string; sections: Array<{ category: ChangelogCategory; items: string[] }>; status: "draft" | "published"; releasedAt?: string | null }) {
+  async create(input: {
+    version?: string | null; title: string; summary?: string; sections?: Array<{ category: ChangelogCategory; items: string[] }>;
+    category?: ChangelogCategory; description?: string; occurredAt?: string | null; area?: string | null; status?: "draft" | "published";
+  }) {
     const { entry } = await governanceRequest<{ entry: ChangelogEntry }>("/changelogs", { method: "POST", body: JSON.stringify(input) });
     return entry;
   },
