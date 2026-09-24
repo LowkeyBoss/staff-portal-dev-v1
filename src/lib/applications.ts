@@ -98,6 +98,8 @@ export interface ApplicationPublicState {
 
 export interface ApplicationProfileHistoryItem {
   submissionId: string;
+  /** Exact immutable form definition referenced by this response snapshot. */
+  formId: string;
   formTitle: string;
   formVersion: string;
   submittedAt: string;

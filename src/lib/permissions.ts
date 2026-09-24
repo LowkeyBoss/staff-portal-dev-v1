@@ -183,7 +183,15 @@ export type Permission =
   | "view:tools"
   | "view:teams"
   | "manage:teams"
-  | "manage:applications"
+  | "view:application_forms"
+  | "create:application_forms"
+  | "edit:application_forms"
+  | "publish:application_forms"
+  | "manage:application_availability"
+  | "manage:application_versions"
+  | "restore:application_versions"
+  | "view:application_submissions"
+  | "manage:application_submissions"
   | "view:staff_applications"
   | "view:staff_applications_bypass"
   | "team:edit_profile"
@@ -219,7 +227,12 @@ const ADMIN: Permission[] = [
   "view:calendar_manager", "manage:calendar_events",
   "view:staff_applications_bypass",
 ];
-const OWNER: Permission[] = [...ADMIN, "view:ip_details", "view:login_history", "manage:staff_records", "manage:changelog", "manage:animated_backgrounds", "manage:admins", "manage:permissions", "manage:portal", "manage:teams", "manage:applications"];
+const OWNER: Permission[] = [
+  ...ADMIN, "view:ip_details", "view:login_history", "manage:staff_records", "manage:changelog", "manage:animated_backgrounds", "manage:admins", "manage:permissions", "manage:portal", "manage:teams",
+  "view:application_forms", "create:application_forms", "edit:application_forms", "publish:application_forms",
+  "manage:application_availability", "manage:application_versions", "restore:application_versions",
+  "view:application_submissions", "manage:application_submissions",
+];
 
 export const ROLE_PERMISSIONS: Record<Role, ReadonlySet<Permission>> = {
   junior_mod: new Set(BASE),
@@ -250,7 +263,7 @@ export const PERMISSION_KEYS: readonly Permission[] = [...new Set(OWNER)];
  */
 export const SENSITIVE_PERMISSIONS: readonly Permission[] = ["view:ip_details", "view:login_history"];
 
-export const OWNER_ONLY: readonly Permission[] = ["manage:permissions", "manage:admins", "manage:portal", "manage:teams", "manage:applications"];
+export const OWNER_ONLY: readonly Permission[] = ["manage:permissions", "manage:admins", "manage:portal", "manage:teams"];
 export function isPermission(value: unknown): value is Permission {
   return typeof value === "string" && PERMISSION_KEYS.includes(value as Permission);
 }

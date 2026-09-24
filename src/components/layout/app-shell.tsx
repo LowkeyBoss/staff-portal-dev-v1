@@ -23,6 +23,7 @@ import { MobileNav } from "./mobile-nav";
 import { GlobalSearch } from "./global-search";
 import { SessionGuard } from "./session-guard";
 import { PasswordChangeGate } from "./password-gate";
+import { ImpersonationViewportIndicator } from "./impersonation-viewport-indicator";
 
 /** Breadcrumb + live URL strip (off by default, toggle in Appearance settings). */
 function UrlBar({ pathname }: { pathname: string }) {
@@ -198,7 +199,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     // the top bar) and the shell stays perfectly stable between navigations.
     // The impersonation outline frames the ENTIRE dashboard from the outside and
     // sits on a non-blocking layer (pointer-events pass through the frame itself).
-    <div className={cn("h-screen overflow-hidden supports-[height:100dvh]:h-dvh", impersonating && "impersonating-outline")}>
+    <div className="h-screen overflow-hidden supports-[height:100dvh]:h-dvh">
       <AmbientBackground />
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-xl focus:bg-surface focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:shadow-pop">
         Skip to content
@@ -235,6 +236,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           Signed in as {realUser.displayName}. {impersonating ? `Impersonating ${impersonating.displayName} in read-only mode.` : ""}
         </p>
       )}
+      <ImpersonationViewportIndicator active={!!impersonating} />
     </div>
   );
 }

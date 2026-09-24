@@ -4,14 +4,14 @@ import { createApplicationForm, duplicateApplicationForm, getApplicationManagerS
 
 export const dynamic = "force-dynamic";
 
-/** Manager-only application configuration; responses live on a separate guarded endpoint. */
+/** Form/settings projection only; submission PII is served by its separately guarded endpoint. */
 export const GET = protectedEndpoint(async (request) => {
-  await authorize(request, "manage:applications");
-  return NextResponse.json(await getApplicationManagerSnapshot());
+  const auth = await authorize(request);
+  return NextResponse.json(await getApplicationManagerSnapshot(auth));
 });
 
 export const POST = protectedEndpoint(async (request) => {
-  const auth = await authorize(request, "manage:applications", { mutation: true });
+  const auth = await authorize(request, undefined, { mutation: true });
   const body = await jsonObject(request, DOCUMENT_MAX_BODY_BYTES);
   if (body.action === "create-form") return NextResponse.json(await createApplicationForm(auth, body));
   if (body.action === "duplicate-form") {
@@ -23,7 +23,7 @@ export const POST = protectedEndpoint(async (request) => {
 });
 
 export const PATCH = protectedEndpoint(async (request) => {
-  const auth = await authorize(request, "manage:applications", { mutation: true });
+  const auth = await authorize(request, undefined, { mutation: true });
   const body = await jsonObject(request, DOCUMENT_MAX_BODY_BYTES);
   if (body.action === "settings") return NextResponse.json(await updateApplicationSettings(auth, body));
   if (body.action === "save-form") {

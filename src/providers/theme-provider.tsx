@@ -5,7 +5,9 @@ import { APP_CONFIG, IS_PRODUCTION } from "@/config/app.config";
 import { ACCENTS, customAccent, findAccent, isGradientAccent, type AccentDef } from "@/config/accents";
 import { CUSTOM_PALETTE_ID, findPalette } from "@/config/themes";
 import { DEFAULT_EFFECTS, findBackground } from "@/config/backgrounds";
-import { DEFAULT_APPEARANCE, type AppearanceSettings } from "@/lib/types";
+import type { AppearanceSettings } from "@/lib/types";
+import { normalizeAppearance } from "@/lib/appearance";
+export { normalizeAppearance } from "@/lib/appearance";
 import { translate } from "@/lib/i18n";
 import { darken, isHex, lighten, readableAccent, shiftHue } from "@/lib/color";
 import { setTimeFormatPreference } from "@/lib/utils";
@@ -71,21 +73,6 @@ export function accentVars(def: AccentDef, dark: boolean): Record<string, string
     "--accent-3": readableAccent(shiftHue(def.from, 40), dark),
     "--accent-4": readableAccent(shiftHue(def.to, -40), dark),
   };
-}
-
-/**
- * One-way migration for persisted appearance settings:
- * - top/bottom sidebar orientations were removed — stored values collapse to "left".
- * - New fields (animatedBackground, linkPreview) merge over saved state so
- *   settings written before they existed don't lose their defaults.
- */
-export function normalizeAppearance(raw: Partial<AppearanceSettings> | null | undefined): AppearanceSettings {
-  const base: AppearanceSettings = { ...DEFAULT_APPEARANCE, ...(raw ?? {}) };
-  if (base.sidebarOrientation !== "right") base.sidebarOrientation = "left";
-  base.animatedBackground = { ...DEFAULT_APPEARANCE.animatedBackground, ...(base.animatedBackground ?? {}) };
-  if (typeof base.linkPreview !== "boolean") base.linkPreview = DEFAULT_APPEARANCE.linkPreview;
-  base.backToTop = { ...DEFAULT_APPEARANCE.backToTop, ...(base.backToTop ?? {}) };
-  return base;
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {

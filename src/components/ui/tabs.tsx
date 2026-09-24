@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, type KeyboardEvent } from "react";
+import { useId, useRef, type KeyboardEvent } from "react";
 import type { LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -11,7 +11,9 @@ export interface TabItem<T extends string = string> {
   count?: number;
 }
 
-export function Tabs<T extends string>({ items, value, onChange, variant = "underline", className, ariaLabel }: { items: TabItem<T>[]; value: T; onChange(v: T): void; variant?: "underline" | "pills"; className?: string; ariaLabel?: string }) {
+export function Tabs<T extends string>({ items, value, onChange, variant = "underline", className, ariaLabel, idPrefix, panelId }: { items: TabItem<T>[]; value: T; onChange(v: T): void; variant?: "underline" | "pills"; className?: string; ariaLabel?: string; idPrefix?: string; panelId?: string }) {
+  const generatedId = useId();
+  const baseId = idPrefix ?? generatedId;
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
 
   const onKeyDown = (e: KeyboardEvent, index: number) => {
@@ -37,8 +39,10 @@ export function Tabs<T extends string>({ items, value, onChange, variant = "unde
             ref={(el) => {
               refs.current[i] = el;
             }}
+            id={`${baseId}-tab-${item.value}`}
             role="tab"
             type="button"
+            aria-controls={panelId}
             aria-selected={active}
             tabIndex={active ? 0 : -1}
             onClick={() => onChange(item.value)}

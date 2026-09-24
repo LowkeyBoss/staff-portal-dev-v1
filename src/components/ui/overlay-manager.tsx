@@ -3,6 +3,23 @@
 import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 
 export type OverlayKind = "dialog" | "popover" | "search" | "critical";
+/**
+ * Dashboard stacking contract:
+ * - Managed dialogs, popovers and search layers stay at or below 1,000,000,000.
+ * - The body-portalled impersonation viewport indicator reserves the browser's
+ *   maximum practical CSS z-index (2,147,483,647), so it frames even active UI.
+ * Keep new interactive overlays inside this manager rather than inventing
+ * higher component-local z-index values.
+ */
+export const MAX_INTERACTIVE_OVERLAY_Z_INDEX = 1_000_000_000;
+export const IMPERSONATION_INDICATOR_Z_INDEX = 2_147_483_647;
+
+/** Pure layer-order policy, shared by every managed portal and verified in tests. */
+export function computeOverlayZIndex(rootOrder: number, depth: number, sequence: number, requested?: number): number {
+  const fallback = 1000 + rootOrder * 1_000_000 + depth * 10_000 + sequence;
+  return Math.min(MAX_INTERACTIVE_OVERLAY_Z_INDEX, Number.isFinite(requested) ? requested! : fallback);
+}
+
 type OverlayEntry = {
   id: string;
   kind: OverlayKind;
@@ -154,7 +171,7 @@ function refreshZIndices() {
       }
       entry.depth = 0;
     }
-    const zIndex = entry.requestedZIndex ?? 1000 + entry.rootOrder * 1_000_000 + entry.depth * 10_000 + entry.sequence;
+    const zIndex = computeOverlayZIndex(entry.rootOrder, entry.depth, entry.sequence, entry.requestedZIndex);
     if (entry.zIndex !== zIndex) {
       entry.zIndex = zIndex;
       entry.onZIndexChange(zIndex);
@@ -185,6 +202,10 @@ function register(entry: Omit<OverlayEntry, "sequence" | "zIndex" | "rootOrder" 
 
 function unregister(id: string) {
   entries.delete(id);
+  if (entries.size === 0) {
+    rootOrder = 0;
+    sequence = 0;
+  }
   refreshZIndices();
   removeListenersIfIdle();
 }

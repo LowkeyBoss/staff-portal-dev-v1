@@ -550,21 +550,13 @@ export interface AppearanceSettings {
   parallax: boolean;
   /** Where the persistent navigation lives. Default "left" (the original layout). */
   sidebarOrientation: "left" | "right";
-  /**
-   * Browser hover-preview behaviour for internal navigation. When enabled, shell
-   * navigation renders real anchors (the browser may show the destination URL).
-   * When disabled (default) it uses button navigation, so the app itself does
-   * not expose route destinations. Browsers still draw their own UI; only what
-   * the app controls is affected.
-   */
-  linkPreview: boolean;
   /** Motion and effects level. "enabled" is the default; "reduced" honors prefers-reduced-motion. */
   effects: "enabled" | "reduced" | "disabled";
   /** Multiplier for decorative effects (ambient background glow and drift). 1 = normal. */
   effectsIntensity: number;
   scrollbars: "hidden" | "default" | "accent";
   density: "comfortable" | "compact";
-  /** Show the browser-style URL/breadcrumb bar under the top navigation. */
+  /** Show the in-app breadcrumb/location strip under the top navigation; unrelated to native browser status chrome. */
   urlBar: boolean;
   reduceMotion: boolean;
   confirmDestructive: boolean;
@@ -590,7 +582,6 @@ export const DEFAULT_APPEARANCE: AppearanceSettings = {
   vignette: false,
   parallax: false,
   sidebarOrientation: "left",
-  linkPreview: false,
   effects: "enabled",
   effectsIntensity: 1,
   scrollbars: "accent",

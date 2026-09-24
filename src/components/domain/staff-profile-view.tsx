@@ -255,7 +255,7 @@ export function StaffProfileView({ staffId, backHref }: { staffId: string; backH
   const canManage = !isSelf && can("manage:staff") && canManageRole(me.role, staff.role);
 
   const recordsVisible = isSelf || can("view:staff_records");
-  const applicationsVisible = isSelf || can("view:staff_applications");
+  const applicationsVisible = isSelf || can("view:staff_applications") || can("view:staff_applications_bypass");
   const tabs: TabItem<Tab>[] = [
     { value: "overview", label: "Overview" },
     ...(canSeeEvaluations ? [{ value: "evaluations" as const, label: "Evaluations", count: completedEvals.length }] : []),

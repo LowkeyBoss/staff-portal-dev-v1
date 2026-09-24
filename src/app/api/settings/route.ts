@@ -11,12 +11,14 @@ import { writeAudit } from "@/server/auth";
 
 export const dynamic = "force-dynamic";
 
-const APPEARANCE_KEYS = new Set(["backgroundId", "backgroundImage", "blur", "opacity", "saturation", "speed", "scrim", "effectsIntensity", "vignette", "parallax", "sidebarOrientation", "linkPreview", "animatedBackground", "effects", "scrollbars", "density", "urlBar", "reduceMotion", "confirmDestructive", "compactTables", "timeFormat", "weekStartsOn", "autoMarkAnnouncementsRead", "avatarShape", "backToTop"]);
+const APPEARANCE_KEYS = new Set(["backgroundId", "backgroundImage", "blur", "opacity", "saturation", "speed", "scrim", "effectsIntensity", "vignette", "parallax", "sidebarOrientation", "animatedBackground", "effects", "scrollbars", "density", "urlBar", "reduceMotion", "confirmDestructive", "compactTables", "timeFormat", "weekStartsOn", "autoMarkAnnouncementsRead", "avatarShape", "backToTop"]);
 
 function sanitizeAppearance(value: unknown): typeof DEFAULT_APPEARANCE | null {
   if (value === undefined) return null;
   if (!value || typeof value !== "object") throw new AccessError(400, "invalid_input", "Invalid appearance settings.");
-  const input = value as Record<string, unknown>;
+  const input = { ...(value as Record<string, unknown>) };
+  // Retire the old fake browser-status toggle without breaking older clients.
+  delete input.linkPreview;
   // Strict allowlist: unknown keys, wrong types and invalid enum values are
   // rejected outright so nothing is ever silently mutated.
   for (const key of Object.keys(input)) {
@@ -49,8 +51,6 @@ function sanitizeAppearance(value: unknown): typeof DEFAULT_APPEARANCE | null {
   // Top/bottom orientations were removed; migrate any legacy value to "left".
   const sidebarRaw = pickEnum("sidebarOrientation", ["left", "right", "top", "bottom"] as const);
   if (sidebarRaw) clean.sidebarOrientation = sidebarRaw === "top" || sidebarRaw === "bottom" ? "left" : sidebarRaw;
-  const linkPreview = pickBool("linkPreview");
-  if (linkPreview !== undefined) clean.linkPreview = linkPreview;
   if ("animatedBackground" in input) {
     const ab = input.animatedBackground;
     if (!ab || typeof ab !== "object") throw new AccessError(400, "invalid_input", "Invalid animated background settings.");

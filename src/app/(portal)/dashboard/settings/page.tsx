@@ -12,7 +12,7 @@ import { BACKGROUNDS, BACKGROUND_GROUPS } from "@/config/backgrounds";
 import { isHex } from "@/lib/color";
 import { cn, formatClock, formatDate, formatRelative } from "@/lib/utils";
 import { setSessionMedia, getSessionMedia } from "@/lib/media-session";
-import { authService, sessionService, settingsService, uploadService } from "@/services";
+import { applicationsService, authService, sessionService, settingsService, uploadService } from "@/services";
 import { useAsync } from "@/hooks/use-async";
 import { useLocalStorageState } from "@/hooks/use-misc";
 import { useMinuteClock } from "@/hooks/use-clock";
@@ -21,12 +21,13 @@ import { useTheme, useLanguage, useT, accentVars, type ThemeMode } from "@/provi
 import { useToast } from "@/components/ui/toast";
 import { Card, CardHeader, PageHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Tabs } from "@/components/ui/tabs";
 import { Field, Input, Switch, Textarea } from "@/components/ui/form";
 import { SelectMenu, type SelectOption } from "@/components/ui/select-menu";
 import { IconText } from "@/components/ui/icon";
 import { Badge } from "@/components/ui/badge";
 import { ConfirmDialog } from "@/components/ui/modal";
-import { EmptyState, SkeletonList } from "@/components/ui/feedback";
+import { EmptyState, ErrorState, SkeletonList } from "@/components/ui/feedback";
 import { AccountStatusBadge, RoleBadge, ToneChip } from "@/components/domain/badges";
 import { ProfileMedia } from "@/components/domain/profile-media";
 import { TimezoneSelect } from "@/components/domain/timezone-select";
@@ -87,6 +88,26 @@ function Settings() {
 /*  Account                                                            */
 /* ------------------------------------------------------------------ */
 function AccountSection() {
+  const [accountTab, setAccountTab] = useState<"profile" | "privacy">("profile");
+  return (
+    <div className="space-y-5">
+      <Tabs<"profile" | "privacy">
+        value={accountTab}
+        onChange={setAccountTab}
+        variant="pills"
+        ariaLabel="Account settings sections"
+        idPrefix="account-settings"
+        panelId="account-settings-panel"
+        items={[{ value: "profile", label: "Profile", icon: User }, { value: "privacy", label: "Privacy", icon: ShieldCheck }]}
+      />
+      <div id="account-settings-panel" role="tabpanel" aria-labelledby={`account-settings-tab-${accountTab}`} tabIndex={0}>
+        {accountTab === "profile" ? <AccountProfileSection /> : <AccountPrivacySection />}
+      </div>
+    </div>
+  );
+}
+
+function AccountProfileSection() {
   const { user, realUser, readOnly, updateProfile } = useAuth();
   const toast = useToast();
   const [displayName, setDisplayName] = useState(user?.displayName ?? "");
@@ -162,6 +183,55 @@ function AccountSection() {
 
       <LanguageCard />
     </form>
+  );
+}
+
+function AccountPrivacySection() {
+  const { readOnly } = useAuth();
+  const toast = useToast();
+  const privacy = useAsync(() => applicationsService.getPrivacy(), [], { enabled: !readOnly });
+  const [saving, setSaving] = useState(false);
+
+  const save = async (showHistory: boolean) => {
+    setSaving(true);
+    try {
+      const next = await applicationsService.setPrivacy(showHistory);
+      privacy.setData(next);
+      toast.success(showHistory ? "Application history shared" : "Application history hidden", showHistory
+        ? "Authorized staff can view linked snapshots when they also have application-history permission."
+        : "Your application history is private again, except for separately authorized and audited bypass access.");
+    } catch (error) {
+      toast.error("Unable to update privacy", error instanceof Error ? error.message : undefined);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Card>
+      <CardHeader title="Application history privacy" description="Choose whether linked application snapshots may be viewed from your staff profile." icon={ShieldCheck} action={readOnly ? <Badge tone="warning">Read-only while impersonating</Badge> : undefined} />
+      {readOnly
+        ? <p className="rounded-lg border border-amber-500/25 bg-amber-500/8 px-3 py-3 text-sm leading-6 text-amber-900 dark:text-amber-200" role="status">Privacy controls apply only to your own account. They are hidden during impersonation; no target profile’s privacy setting is displayed.</p>
+        : privacy.loading && !privacy.data
+          ? <p className="text-sm text-muted" role="status" aria-live="polite">Loading your privacy setting…</p>
+          : privacy.error && !privacy.data
+            ? <ErrorState compact title="Privacy setting unavailable" description={privacy.error} onRetry={privacy.reload} />
+            : privacy.data
+              ? <div className="space-y-4">
+                <div className="rounded-xl border border-border bg-surface-2/60 p-4">
+                  <Switch
+                    checked={privacy.data.showHistory}
+                    onChange={(value) => void save(value)}
+                    disabled={saving || !privacy.data.editable}
+                    label="Let authorized staff view my application history"
+                    description="This applies only to linked application snapshots. You can change it at any time."
+                  />
+                </div>
+                <p className="text-xs leading-5 text-muted">Application-history responses remain private by default. Sharing still requires the separate view permission; a privacy-bypass permission is independently granted and audited. Your own history remains available to you.</p>
+                {privacy.error && <ErrorState compact title="Couldn’t refresh privacy settings" description={privacy.error} onRetry={privacy.reload} />}
+              </div>
+              : <ErrorState compact title="Privacy setting unavailable" description="The privacy setting could not be loaded." onRetry={privacy.reload} />}
+    </Card>
   );
 }
 
@@ -295,12 +365,6 @@ function AppearanceSection() {
         </div>
         <div className="mt-4 grid gap-3 border-t border-border pt-4">
           <Switch checked={appearance.urlBar} onChange={(v) => setAppearance({ urlBar: v })} label="Show URL / breadcrumb bar" description="Displays the current route and breadcrumb trail under the top navigation. Off by default." />
-          <Switch
-            checked={appearance.linkPreview}
-            onChange={(v) => { setAppearance({ linkPreview: v }); toast.success(v ? "Link previews enabled" : "Link previews disabled"); }}
-            label="Link destination previews"
-            description="When enabled, navigation items are rendered as real links so the browser can show the destination URL while hovering. When disabled (default), the portal navigates without advertising route destinations. Browsers still control their own status bar and tab previews — this only covers what the portal itself renders."
-          />
           <Switch checked={appearance.compactTables} onChange={(v) => setAppearance({ compactTables: v })} label="Compact tables" description="Reduce row height in data tables." />
           <Switch checked={appearance.confirmDestructive} onChange={(v) => setAppearance({ confirmDestructive: v })} label="Confirm destructive actions" description="Always ask before removing staff, denying requests or clearing data." />
           <Switch checked={appearance.autoMarkAnnouncementsRead} onChange={(v) => setAppearance({ autoMarkAnnouncementsRead: v })} label="Auto-mark announcements read" description="Mark announcements as read when you expand them." />

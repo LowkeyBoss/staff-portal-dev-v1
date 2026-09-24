@@ -14,7 +14,7 @@ export interface PermissionSnapshot {
   catalog: PermissionGroup[];
 }
 export class ApiError extends Error {
-  constructor(public status: number, message: string) { super(message); }
+  constructor(public status: number, message: string, public code?: string) { super(message); this.name = "ApiError"; }
 }
 export async function governanceRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${APP_CONFIG.api.baseUrl}${path}`, { ...init, credentials: "same-origin", cache: "no-store", headers: { "Content-Type": "application/json", ...init?.headers } });

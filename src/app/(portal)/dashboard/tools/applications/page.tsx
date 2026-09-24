@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Archive, ArrowDown, ArrowUp, Check, ClipboardList, Clock3, DoorClosed, DoorOpen, ExternalLink,
   Eye, FilePlus2, FileText, History, LoaderCircle, MessageSquareText, Pencil, Plus, RotateCcw,
@@ -12,7 +12,7 @@ import { APPLICATION_QUESTION_TYPES, DEFAULT_APPLICATION_FORM_SETTINGS, type App
 import { applicationsService } from "@/services";
 import { useAsync } from "@/hooks/use-async";
 import { useStaffDirectory } from "@/hooks/use-staff";
-import { useCurrentUser } from "@/providers/auth-provider";
+import { useAuth, useCurrentUser } from "@/providers/auth-provider";
 import { useToast } from "@/components/ui/toast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -38,7 +38,7 @@ const STATUS_META: Record<ApplicationSubmissionStatus, { label: string; tone: "n
 
 export default function ApplicationsToolPage() {
   return (
-    <RequirePermission permission="manage:applications">
+    <RequirePermission permission="view:application_forms">
       <ToolPage title="Staff Applications" description="Manage immutable form versions, publish the public application form, and review protected submissions." icon={ClipboardList}>
         <Applications />
       </ToolPage>
@@ -47,8 +47,18 @@ export default function ApplicationsToolPage() {
 }
 
 function Applications() {
+  const { can, readOnly } = useAuth();
+  const canManageAvailability = !readOnly && can("manage:application_availability");
+  const canCreateForms = !readOnly && can("create:application_forms");
+  const canEditForms = !readOnly && can("edit:application_forms");
+  const canPublishForms = !readOnly && can("publish:application_forms");
+  const canManageVersions = !readOnly && can("manage:application_versions");
+  const canRestoreVersions = !readOnly && can("restore:application_versions");
+  const canViewSubmissions = !readOnly && can("view:application_submissions");
+  const canManageSubmissions = !readOnly && can("manage:application_submissions");
   const { data, loading, error, reload, setData } = useAsync(() => applicationsService.get(), [], { key: "applications:manager" });
   const [tab, setTab] = useState<"availability" | "forms" | "submissions">("availability");
+  const visibleTab = tab === "submissions" && !canViewSubmissions ? "availability" : tab;
   const [editing, setEditing] = useState<ApplicationForm | null>(null);
   const [preview, setPreview] = useState<ApplicationForm | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
@@ -65,19 +75,38 @@ function Applications() {
   const [query, setQuery] = useState("");
   const [selectedSubmission, setSelectedSubmission] = useState<string | null>(null);
 
+  const submissionsRequest = useRef(0);
   const loadSubmissions = useCallback(async (q: string) => {
+    if (!canViewSubmissions) return;
+    const requestId = ++submissionsRequest.current;
     setSubmissionsLoading(true);
     setSubmissionsError(null);
-    try { setSubmissions(await applicationsService.listSubmissions(q)); }
-    catch (error) { setSubmissionsError(error instanceof Error ? error.message : "Could not load submissions."); }
-    finally { setSubmissionsLoading(false); }
-  }, []);
+    try {
+      const result = await applicationsService.listSubmissions(q);
+      if (requestId === submissionsRequest.current) setSubmissions(result);
+    } catch (error) {
+      if (requestId === submissionsRequest.current) setSubmissionsError(error instanceof Error ? error.message : "Could not load submissions.");
+    } finally {
+      if (requestId === submissionsRequest.current) setSubmissionsLoading(false);
+    }
+  }, [canViewSubmissions]);
 
   useEffect(() => {
-    if (tab !== "submissions") return;
+    if (visibleTab !== "submissions" || !canViewSubmissions) return;
     const timer = window.setTimeout(() => void loadSubmissions(query), query ? 220 : 0);
     return () => window.clearTimeout(timer);
-  }, [tab, query, loadSubmissions]);
+  }, [visibleTab, query, loadSubmissions, canViewSubmissions]);
+
+  useEffect(() => {
+    if (canViewSubmissions) return;
+    // Revoke sensitive UI state as soon as the effective permission disappears.
+    submissionsRequest.current += 1;
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setSubmissions([]);
+    setSubmissionsError(null);
+    setSubmissionsLoading(false);
+    setSelectedSubmission(null);
+  }, [canViewSubmissions]);
 
   const updateSnapshot = async (operation: () => Promise<Awaited<ReturnType<typeof applicationsService.get>>>, success: string) => {
     setBusy(true);
@@ -169,20 +198,23 @@ function Applications() {
             <p className="mt-1 text-sm text-muted">{activeForm ? `${activeForm.title} · version ${activeForm.versionLabel}` : "Publish a form version and select it before opening submissions."}</p>
             <p className="mt-1 text-xs text-subtle">Last updated by {get(data.settings.updatedBy)?.displayName ?? "a manager"} · {formatRelative(data.settings.updatedAt)}</p>
           </div>
-          <Button variant={open ? "danger" : "primary"} loading={busy} disabled={!open && !activeForm} onClick={() => void updateAvailability({ open: !open })} leftIcon={open ? <DoorClosed className="h-4 w-4" /> : <DoorOpen className="h-4 w-4" />}>
-            {open ? "Close applications" : "Open applications"}
-          </Button>
+          {canManageAvailability
+            ? <Button variant={open ? "danger" : "primary"} loading={busy} disabled={!open && !activeForm} onClick={() => void updateAvailability({ open: !open })} leftIcon={open ? <DoorClosed className="h-4 w-4" /> : <DoorOpen className="h-4 w-4" />}>
+              {open ? "Close applications" : "Open applications"}
+            </Button>
+            : <Badge tone="neutral">Availability read-only</Badge>}
         </div>
       </Card>
 
-      <Tabs<"availability" | "forms" | "submissions"> value={tab} onChange={setTab} ariaLabel="Staff application management" variant="pills" items={[
+      <Tabs<"availability" | "forms" | "submissions"> value={visibleTab} onChange={setTab} ariaLabel="Staff application management" variant="pills" items={[
         { value: "availability", label: "Availability", icon: DoorOpen },
         { value: "forms", label: "Form versions", icon: FileText, count: data.forms.length },
-        { value: "submissions", label: "Submissions", icon: Users },
+        ...(canViewSubmissions ? [{ value: "submissions" as const, label: "Submissions", icon: Users }] : []),
       ]} />
 
-      {tab === "availability" && <AvailabilityPanel
+      {visibleTab === "availability" && <AvailabilityPanel
         snapshot={data}
+        canManage={canManageAvailability}
         forms={publishedForms}
         open={open}
         activeForm={activeForm}
@@ -196,12 +228,28 @@ function Applications() {
         onPreview={() => activeForm && setPreview(activeForm)}
       />}
 
-      {tab === "forms" && <FormsPanel forms={data.forms} busy={busy} onCreate={() => setCreateOpen(true)} onEdit={setEditing} onPreview={setPreview} onDuplicate={setDuplicateSource} onTransition={onTransition} />}
+      {visibleTab === "forms" && <FormsPanel
+        forms={data.forms}
+        activeFormId={data.settings.activeFormId}
+        busy={busy}
+        canCreate={canCreateForms}
+        canEdit={canEditForms}
+        canPublish={canPublishForms}
+        canDuplicate={canManageVersions}
+        canRestore={canRestoreVersions}
+        canManageAvailability={canManageAvailability}
+        onCreate={() => setCreateOpen(true)}
+        onEdit={setEditing}
+        onPreview={setPreview}
+        onDuplicate={setDuplicateSource}
+        onTransition={onTransition}
+      />}
 
-      {tab === "submissions" && <SubmissionsPanel
+      {visibleTab === "submissions" && canViewSubmissions && <SubmissionsPanel
         submissions={submissions}
         loading={submissionsLoading}
         error={submissionsError}
+        canManage={canManageSubmissions}
         query={query}
         selectedId={selectedSubmission}
         onQuery={setQuery}
@@ -210,26 +258,27 @@ function Applications() {
         onUpdate={updateSubmission}
       />}
 
-      {tab === "availability" && <StatusHistory events={data.statusHistory} forms={data.forms} getName={(id) => id === "DEMO-SYSTEM" ? "Demo system" : get(id)?.displayName ?? "Manager"} />}
+      {visibleTab === "availability" && <StatusHistory events={data.statusHistory} forms={data.forms} getName={(id) => id === "DEMO-SYSTEM" ? "Demo system" : get(id)?.displayName ?? "Manager"} />}
 
-      <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Create a form version" description="Version labels are assigned manually and remain attached to historical submissions." size="md">
+      <Modal open={createOpen && canCreateForms} onClose={() => setCreateOpen(false)} title="Create a form version" description="Version labels are assigned manually and remain attached to historical submissions." size="md">
         <CreateDraftForm busy={busy} onCancel={() => setCreateOpen(false)} onCreate={(input) => void createDraft(input)} />
       </Modal>
-      <Modal open={!!editing} onClose={() => setEditing(null)} title={editing ? `Edit draft · ${editing.versionLabel}` : "Edit form draft"} description="Draft changes stay unpublished until an authorized manager publishes this version." size="xl">
+      <Modal open={!!editing && canEditForms} onClose={() => setEditing(null)} title={editing ? `Edit draft · ${editing.versionLabel}` : "Edit form draft"} description="Draft changes stay unpublished until an authorized manager publishes this version." size="xl">
         {editing && <ApplicationFormBuilder key={editing.id} form={editing} busy={busy} onCancel={() => setEditing(null)} onPreview={() => setPreview(editing)} onSave={(input) => void saveDraft(editing, input)} />}
       </Modal>
       <Modal open={!!preview} onClose={() => setPreview(null)} title={preview ? `Preview · ${preview.title}` : "Application preview"} description={preview ? `Manual version ${preview.versionLabel} · preview only` : undefined} size="lg">
         {preview && <ApplicationFormRenderer key={preview.id} form={preview} submitLabel="Preview only" onSubmit={() => toast.info("Preview only", "This preview does not submit or store a response.")} />}
       </Modal>
-      <Modal open={!!duplicateSource} onClose={() => setDuplicateSource(null)} title="Duplicate form version" description="The source version remains unchanged. A new immutable version label is required when you publish." size="sm">
+      <Modal open={!!duplicateSource && canManageVersions} onClose={() => setDuplicateSource(null)} title="Duplicate form version" description="The source version remains unchanged. A new immutable version label is required when you publish." size="sm">
         {duplicateSource && <DuplicateFormDialog busy={busy} source={duplicateSource} onCancel={() => setDuplicateSource(null)} onDuplicate={(version) => void duplicateDraft(duplicateSource, version)} />}
       </Modal>
     </div>
   );
 }
 
-function AvailabilityPanel({ snapshot, forms, open, activeForm, message, openDate, busy, setMessage, setOpenDate, onSave, onChangeActive, onPreview }: {
+function AvailabilityPanel({ snapshot, forms, open, activeForm, message, openDate, busy, canManage, setMessage, setOpenDate, onSave, onChangeActive, onPreview }: {
   snapshot: Awaited<ReturnType<typeof applicationsService.get>>;
+  canManage: boolean;
   forms: ApplicationForm[];
   open: boolean;
   activeForm: ApplicationForm | null;
@@ -247,21 +296,22 @@ function AvailabilityPanel({ snapshot, forms, open, activeForm, message, openDat
       <Card>
         <CardHeader title="Public form settings" description="The public endpoint reads the selected active published version from the backend." icon={ShieldCheck} />
         <div className="space-y-5">
+          {!canManage && <p className="rounded-lg border border-border bg-surface-2/40 px-3 py-2 text-xs text-muted" role="status">You can review these settings, but changing public availability requires a separate permission.</p>}
           <Field label="Active published version" htmlFor="applications-active-form" hint="Only published versions can be selected.">
-            <select id="applications-active-form" value={snapshot.settings.activeFormId ?? ""} onChange={(event) => onChangeActive(event.target.value)} className="w-full rounded-xl border border-border bg-surface-2 px-3.5 py-2.5 text-sm text-fg focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/20" disabled={!forms.length}>
+            <select id="applications-active-form" value={snapshot.settings.activeFormId ?? ""} onChange={(event) => onChangeActive(event.target.value)} className="w-full rounded-xl border border-border bg-surface-2 px-3.5 py-2.5 text-sm text-fg focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:cursor-not-allowed disabled:opacity-60" disabled={!forms.length || !canManage}>
               {!forms.length && <option value="">No published versions</option>}
               {forms.map((form) => <option key={form.id} value={form.id}>{form.title} · {form.versionLabel}</option>)}
             </select>
           </Field>
           <Field label="Closed message" htmlFor="application-closed-message" hint="Shown by the public API when submissions are disabled.">
-            <Textarea id="application-closed-message" rows={4} maxLength={1000} value={message} onChange={(event) => setMessage(event.target.value)} placeholder="Applications are currently closed." />
+            <Textarea id="application-closed-message" rows={4} maxLength={1000} value={message} onChange={(event) => setMessage(event.target.value)} placeholder="Applications are currently closed." disabled={!canManage} />
           </Field>
           <Field label="Reopening date (optional)" htmlFor="application-opens-at" hint="Displayed as a date on the public application page.">
-            <Input id="application-opens-at" type="date" value={openDate} onChange={(event) => setOpenDate(event.target.value)} />
+            <Input id="application-opens-at" type="date" value={openDate} onChange={(event) => setOpenDate(event.target.value)} disabled={!canManage} />
           </Field>
           <div className="flex flex-wrap justify-end gap-2">
             {activeForm && <Button variant="secondary" leftIcon={<Eye className="h-4 w-4" />} onClick={onPreview}>Preview active form</Button>}
-            <Button loading={busy} onClick={onSave}>Save settings</Button>
+            {canManage && <Button loading={busy} onClick={onSave}>Save settings</Button>}
           </div>
         </div>
       </Card>
@@ -285,9 +335,16 @@ function AvailabilityPanel({ snapshot, forms, open, activeForm, message, openDat
   );
 }
 
-function FormsPanel({ forms, busy, onCreate, onEdit, onPreview, onDuplicate, onTransition }: {
+function FormsPanel({ forms, activeFormId, busy, canCreate, canEdit, canPublish, canDuplicate, canRestore, canManageAvailability, onCreate, onEdit, onPreview, onDuplicate, onTransition }: {
   forms: ApplicationForm[];
+  activeFormId: string | null;
   busy: boolean;
+  canCreate: boolean;
+  canEdit: boolean;
+  canPublish: boolean;
+  canDuplicate: boolean;
+  canRestore: boolean;
+  canManageAvailability: boolean;
   onCreate(): void;
   onEdit(form: ApplicationForm): void;
   onPreview(form: ApplicationForm): void;
@@ -303,13 +360,27 @@ function FormsPanel({ forms, busy, onCreate, onEdit, onPreview, onDuplicate, onT
     <div className="space-y-5">
       <Card padding="sm" className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div><h2 className="text-base font-semibold text-fg">Form version history</h2><p className="mt-1 text-sm text-muted">Published versions are immutable. Duplicate one to create a new manual version for editing.</p></div>
-        <Button onClick={onCreate} leftIcon={<FilePlus2 className="h-4 w-4" />}>Create draft</Button>
+        {canCreate && <Button onClick={onCreate} leftIcon={<FilePlus2 className="h-4 w-4" />}>Create draft</Button>}
       </Card>
-      {!groups.length ? <Card><div className="py-8 text-center"><FileText className="mx-auto h-8 w-8 text-subtle" /><p className="mt-2 font-medium text-fg">No form versions yet</p><p className="mt-1 text-sm text-muted">Create a draft to start a new application form.</p></div></Card> : groups.map(([historyKey, versions]) => (
+      {!groups.length ? <Card><div className="py-8 text-center"><FileText className="mx-auto h-8 w-8 text-subtle" /><p className="mt-2 font-medium text-fg">No form versions yet</p><p className="mt-1 text-sm text-muted">There are no form versions available to review.</p></div></Card> : groups.map(([historyKey, versions]) => (
         <Card key={historyKey}>
           <CardHeader title={versions[0]?.title ?? "Untitled form"} description={`${versions.length} manually versioned ${versions.length === 1 ? "form" : "forms"} · history ${historyKey}`} icon={History} />
           <div className="space-y-3">
-            {versions.map((form) => <FormVersionRow key={form.id} form={form} busy={busy} onEdit={onEdit} onPreview={onPreview} onDuplicate={onDuplicate} onTransition={onTransition} />)}
+            {versions.map((form) => <FormVersionRow
+              key={form.id}
+              form={form}
+              active={form.id === activeFormId}
+              busy={busy}
+              canEdit={canEdit}
+              canPublish={canPublish}
+              canDuplicate={canDuplicate}
+              canRestore={canRestore}
+              canManageAvailability={canManageAvailability}
+              onEdit={onEdit}
+              onPreview={onPreview}
+              onDuplicate={onDuplicate}
+              onTransition={onTransition}
+            />)}
           </div>
         </Card>
       ))}
@@ -317,37 +388,44 @@ function FormsPanel({ forms, busy, onCreate, onEdit, onPreview, onDuplicate, onT
   );
 }
 
-function FormVersionRow({ form, busy, onEdit, onPreview, onDuplicate, onTransition }: {
+function FormVersionRow({ form, active, busy, canEdit, canPublish, canDuplicate, canRestore, canManageAvailability, onEdit, onPreview, onDuplicate, onTransition }: {
   form: ApplicationForm;
+  active: boolean;
   busy: boolean;
+  canEdit: boolean;
+  canPublish: boolean;
+  canDuplicate: boolean;
+  canRestore: boolean;
+  canManageAvailability: boolean;
   onEdit(form: ApplicationForm): void;
   onPreview(form: ApplicationForm): void;
   onDuplicate(form: ApplicationForm): void;
   onTransition(form: ApplicationForm, action: "publish" | "archive" | "restore" | "activate"): void;
 }) {
   const tone = form.status === "published" ? "success" : form.status === "draft" ? "warning" : "neutral";
+  const canArchive = canEdit && (!active || canManageAvailability);
   return (
     <div className="rounded-xl border border-border bg-surface-2/50 p-4">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
         <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2"><span className="font-semibold text-fg">Version {form.versionLabel}</span><Badge tone={tone}>{form.status}</Badge>{form.isDemo && !IS_PRODUCTION && <Badge tone="warning" size="sm">Demo</Badge>}</div>
+          <div className="flex flex-wrap items-center gap-2"><span className="font-semibold text-fg">Version {form.versionLabel}</span><Badge tone={tone}>{form.status}</Badge>{active && <Badge tone="info" size="sm">Active for new submissions</Badge>}{form.isDemo && <Badge tone="warning" size="sm">Synthetic demo</Badge>}</div>
           <p className="mt-1 text-sm text-muted">{form.title} · {form.questions.length} questions · updated {formatRelative(form.updatedAt)}</p>
           <p className="mt-1 line-clamp-2 text-xs text-subtle">{form.description || "No description."}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="ghost" size="sm" onClick={() => onPreview(form)} leftIcon={<Eye className="h-3.5 w-3.5" />}>Preview</Button>
           {form.status === "draft" && <>
-            <Button variant="secondary" size="sm" onClick={() => onEdit(form)} leftIcon={<Pencil className="h-3.5 w-3.5" />}>Edit draft</Button>
-            <Button variant="primary" size="sm" loading={busy} onClick={() => onTransition(form, "publish")} leftIcon={<Send className="h-3.5 w-3.5" />}>Publish</Button>
+            {canEdit && <Button variant="secondary" size="sm" onClick={() => onEdit(form)} leftIcon={<Pencil className="h-3.5 w-3.5" />}>Edit draft</Button>}
+            {canPublish && <Button variant="primary" size="sm" loading={busy} onClick={() => onTransition(form, "publish")} leftIcon={<Send className="h-3.5 w-3.5" />}>Publish</Button>}
           </>}
           {form.status === "published" && <>
-            <Button variant="secondary" size="sm" onClick={() => onDuplicate(form)} leftIcon={<FilePlus2 className="h-3.5 w-3.5" />}>Duplicate</Button>
-            <Button variant="ghost" size="sm" loading={busy} onClick={() => onTransition(form, "activate")}>Make active</Button>
-            <Button variant="ghost" size="sm" loading={busy} onClick={() => onTransition(form, "archive")} leftIcon={<Archive className="h-3.5 w-3.5" />}>Archive</Button>
+            {canDuplicate && <Button variant="secondary" size="sm" onClick={() => onDuplicate(form)} leftIcon={<FilePlus2 className="h-3.5 w-3.5" />}>Duplicate</Button>}
+            {canManageAvailability && !active && <Button variant="ghost" size="sm" loading={busy} onClick={() => onTransition(form, "activate")}>Make active</Button>}
+            {canArchive && <Button variant="ghost" size="sm" loading={busy} onClick={() => onTransition(form, "archive")} leftIcon={<Archive className="h-3.5 w-3.5" />}>Archive</Button>}
           </>}
           {form.status === "archived" && <>
-            <Button variant="secondary" size="sm" onClick={() => onDuplicate(form)} leftIcon={<FilePlus2 className="h-3.5 w-3.5" />}>Duplicate</Button>
-            <Button variant="secondary" size="sm" loading={busy} onClick={() => onTransition(form, "restore")} leftIcon={<RotateCcw className="h-3.5 w-3.5" />}>Restore</Button>
+            {canDuplicate && <Button variant="secondary" size="sm" onClick={() => onDuplicate(form)} leftIcon={<FilePlus2 className="h-3.5 w-3.5" />}>Duplicate</Button>}
+            {canRestore && <Button variant="secondary" size="sm" loading={busy} onClick={() => onTransition(form, "restore")} leftIcon={<RotateCcw className="h-3.5 w-3.5" />}>Restore</Button>}
           </>}
         </div>
       </div>
@@ -464,10 +542,11 @@ function QuestionEditor({ question, index, total, onChange, onMove, onRemove }: 
   );
 }
 
-function SubmissionsPanel({ submissions, loading, error, query, selectedId, onQuery, onSelect, onRetry, onUpdate }: {
+function SubmissionsPanel({ submissions, loading, error, query, selectedId, canManage, onQuery, onSelect, onRetry, onUpdate }: {
   submissions: ApplicationSubmission[];
   loading: boolean;
   error: string | null;
+  canManage: boolean;
   query: string;
   selectedId: string | null;
   onQuery(value: string): void;
@@ -479,18 +558,18 @@ function SubmissionsPanel({ submissions, loading, error, query, selectedId, onQu
     <div className="space-y-4">
       {!IS_PRODUCTION && <div className="rounded-xl border border-amber-500/30 bg-amber-500/8 px-4 py-3 text-sm text-amber-900 dark:text-amber-200"><strong>Synthetic sample responses.</strong> These fictional applicants are for workflow testing only.</div>}
       <Card padding="sm" className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div><h2 className="font-semibold text-fg">Application submissions</h2><p className="mt-1 text-sm text-muted">Response data is available only to authorized application managers and profile-history viewers.</p></div>
+        <div><h2 className="font-semibold text-fg">Application submissions</h2><p className="mt-1 text-sm text-muted">These applicant responses are visible to holders of the submissions-view permission. Review changes require a separate permission.</p></div>
         <div className="w-full sm:max-w-xs"><Input leftIcon={<Search className="h-4 w-4" />} type="search" value={query} onChange={(event) => onQuery(event.target.value)} placeholder="Search names or versions" aria-label="Search applications" /></div>
       </Card>
       {loading && !submissions.length ? <SkeletonCard lines={5} /> : error ? <Card><ErrorState onRetry={onRetry} title="Could not load submissions" description={error} /></Card> : !submissions.length ? <Card><div className="py-8 text-center"><MessageSquareText className="mx-auto h-8 w-8 text-subtle" /><p className="mt-2 font-medium text-fg">No matching submissions</p><p className="mt-1 text-sm text-muted">Submitted responses will appear here for authorized reviewers.</p></div></Card> : <div className="space-y-3">
-        {submissions.map((submission) => <SubmissionCard key={submission.id} submission={submission} expanded={selectedId === submission.id} onToggle={() => onSelect(selectedId === submission.id ? null : submission.id)} onUpdate={onUpdate} />)}
+        {submissions.map((submission) => <SubmissionCard key={submission.id} submission={submission} expanded={selectedId === submission.id} onToggle={() => onSelect(selectedId === submission.id ? null : submission.id)} onUpdate={onUpdate} canManage={canManage} />)}
       </div>}
       {loading && !!submissions.length && <p className="flex items-center justify-center gap-2 py-2 text-xs text-muted"><LoaderCircle className="h-3.5 w-3.5 animate-spin" />Refreshing submissions</p>}
     </div>
   );
 }
 
-function SubmissionCard({ submission, expanded, onToggle, onUpdate }: { submission: ApplicationSubmission; expanded: boolean; onToggle(): void; onUpdate(input: { id: string; status?: ApplicationSubmissionStatus; applicantStaffId?: string | null }): Promise<boolean> }) {
+function SubmissionCard({ submission, expanded, onToggle, onUpdate, canManage }: { submission: ApplicationSubmission; expanded: boolean; onToggle(): void; onUpdate(input: { id: string; status?: ApplicationSubmissionStatus; applicantStaffId?: string | null }): Promise<boolean>; canManage: boolean }) {
   const [statusOverride, setStatusOverride] = useState<ApplicationSubmissionStatus | null>(null);
   const [staffIdOverride, setStaffIdOverride] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -506,7 +585,7 @@ function SubmissionCard({ submission, expanded, onToggle, onUpdate }: { submissi
     <Card padding="none" className="overflow-hidden">
       <div className="flex flex-col gap-3 p-4 sm:flex-row sm:items-start sm:justify-between sm:p-5">
         <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2"><h3 className="font-semibold text-fg">{submission.applicantName}</h3><Badge tone={STATUS_META[submission.status].tone}>{STATUS_META[submission.status].label}</Badge>{submission.isDemo && !IS_PRODUCTION && <Badge tone="warning" size="sm">Sample data</Badge>}</div>
+          <div className="flex flex-wrap items-center gap-2"><h3 className="font-semibold text-fg">{submission.applicantName}</h3><Badge tone={STATUS_META[submission.status].tone}>{STATUS_META[submission.status].label}</Badge>{submission.isDemo && <Badge tone="warning" size="sm">Synthetic demo</Badge>}</div>
           <p className="mt-1 break-all text-sm text-muted">{submission.applicantEmail}</p>
           <p className="mt-1 text-xs text-subtle">{submission.formSnapshot.title} · {submission.formVersion} · submitted {formatDate(submission.submittedAt, "long")} · {submission.answers ? Object.keys(submission.answers).length : 0} answers</p>
         </div>
@@ -520,9 +599,11 @@ function SubmissionCard({ submission, expanded, onToggle, onUpdate }: { submissi
           </div>
           <div className="space-y-4 rounded-xl border border-border bg-surface p-4">
             <h4 className="font-semibold text-fg">Review & profile link</h4>
-            <Field label="Review status"><select value={status} onChange={(event) => setStatusOverride(event.target.value as ApplicationSubmissionStatus)} className="w-full rounded-xl border border-border bg-surface-2 px-3 py-2.5 text-sm text-fg focus:border-accent/60 focus:outline-none">{Object.entries(STATUS_META).map(([value, meta]) => <option key={value} value={value}>{meta.label}</option>)}</select></Field>
-            <Field label="Link to staff profile" hint="Linked members can view history only if they enable profile consent (or the viewer has an explicit bypass permission)."><StaffSelect value={staffId} onChange={setStaffIdOverride} includeNone noneLabel="Not linked" ariaLabel="Link applicant to staff profile" /></Field>
-            <Button className="w-full" loading={saving} onClick={() => void save()}>Save review</Button>
+            {canManage ? <>
+              <Field label="Review status"><select value={status} onChange={(event) => setStatusOverride(event.target.value as ApplicationSubmissionStatus)} className="w-full rounded-xl border border-border bg-surface-2 px-3 py-2.5 text-sm text-fg focus:border-accent/60 focus:outline-none">{Object.entries(STATUS_META).map(([value, meta]) => <option key={value} value={value}>{meta.label}</option>)}</select></Field>
+              <Field label="Link to staff profile" hint="Linked members can view history only if they enable profile consent (or the viewer has an explicit bypass permission)."><StaffSelect value={staffId} onChange={setStaffIdOverride} includeNone noneLabel="Not linked" ariaLabel="Link applicant to staff profile" /></Field>
+              <Button className="w-full" loading={saving} onClick={() => void save()}>Save review</Button>
+            </> : <p className="text-sm leading-6 text-muted" role="status">Read-only review. A separate permission is required to change status or profile links.</p>}
             {submission.updatedBy && <p className="text-[11px] text-subtle">Last updated {formatRelative(submission.updatedAt)}</p>}
           </div>
         </div>

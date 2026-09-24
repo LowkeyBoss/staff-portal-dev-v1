@@ -2,11 +2,12 @@ import type { StaffApplicationSettings } from "@/lib/types";
 import {
   DEFAULT_APPLICATION_FORM_SETTINGS, validateApplicationAnswers,
   type ApplicationForm, type ApplicationFormInput, type ApplicationManagerSnapshot,
-  type ApplicationProfileHistoryItem, type ApplicationQuestion, type ApplicationSubmission,
+  type ApplicationProfileHistoryItem, type ApplicationSubmission,
   type ApplicationSubmissionStatus, type ApplicationStatusEvent,
 } from "@/lib/applications";
 import type { ApplicationsService } from "../types";
 import { clone, commit, delay, findStaff, getState, nowIso, pushAudit, pushNotification } from "./store";
+import { presentApplicationAnswer } from "@/lib/application-history";
 import { demoActor, DemoAccessError, isDemoImpersonating, requireDemoNotImpersonating, requireDemoPermission } from "./security";
 
 const SUBMISSION_STATUSES = new Set<ApplicationSubmissionStatus>(["new", "reviewing", "shortlisted", "declined", "accepted", "withdrawn"]);
@@ -56,35 +57,29 @@ function notifyOwners(title: string, body: string, href: string) {
   getState().staff.filter((staff) => staff.role === "owner" && staff.account.status === "active").forEach((owner) => pushNotification(owner.id, "application", title, body, href));
 }
 
-function answerFor(question: ApplicationQuestion, value: unknown): unknown {
-  if (question.type === "yes_no" && typeof value === "boolean") return value ? "Yes" : "No";
-  if (question.type === "single_choice" && typeof value === "string") return question.options.find((option) => option.id === value)?.label ?? value;
-  if (question.type === "multiple_choice" && Array.isArray(value)) return value.map((answer) => question.options.find((option) => option.id === answer)?.label ?? answer);
-  return value ?? null;
-}
-
 function profileItems(staffId: string): ApplicationProfileHistoryItem[] {
   return getState().applicationSubmissions
     .filter((submission) => submission.applicantStaffId === staffId)
     .sort((a, b) => b.submittedAt.localeCompare(a.submittedAt))
     .map((submission) => ({
       submissionId: submission.id,
+      formId: submission.formId,
       formTitle: submission.formSnapshot.title,
       formVersion: submission.formVersion,
       submittedAt: submission.submittedAt,
       status: submission.status,
       isDemo: submission.isDemo,
-      answers: submission.formSnapshot.questions.map((question) => ({ questionId: question.id, prompt: question.prompt, type: question.type, answer: answerFor(question, submission.answers[question.id]) })),
+      answers: submission.formSnapshot.questions.map((question) => ({ questionId: question.id, prompt: question.prompt, type: question.type, answer: presentApplicationAnswer(question, submission.answers[question.id]) ?? null })),
     }));
 }
 
 function canViewHistory(staffId: string) {
-  if (isDemoImpersonating()) throw new DemoAccessError("Application history is unavailable during impersonation.");
+  if (isDemoImpersonating()) throw new DemoAccessError("Application history is unavailable during impersonation.", "impersonation_read_only");
   const actor = demoActor();
   const self = actor.id === staffId;
   if (!self) {
     if (!actor.permissions.includes("view:staff_applications")) throw new DemoAccessError("You do not have access to staff application history.");
-    if (!actor.permissions.includes("view:staff_applications_bypass") && !getState().applicationPrivacy[staffId]) throw new DemoAccessError("This staff member has not enabled application history on their profile.");
+    if (!actor.permissions.includes("view:staff_applications_bypass") && !getState().applicationPrivacy[staffId]) throw new DemoAccessError("This staff member has not enabled application history on their profile.", "privacy_restricted");
   }
   audit(actor.permissions.includes("view:staff_applications_bypass") && !self ? "application.history_viewed_bypass" : "application.history_viewed", "Viewed staff application history", staffId);
   commit();
@@ -93,13 +88,14 @@ function canViewHistory(staffId: string) {
 export const mockApplicationsService: ApplicationsService = {
   async get() {
     await delay(0.3);
-    requireDemoPermission("manage:applications");
+    requireDemoPermission("view:application_forms");
     return manager();
   },
 
   async set(patch: Partial<Pick<StaffApplicationSettings, "open" | "closedMessage" | "opensAt" | "activeFormId">>) {
     await delay(0.3);
-    requireDemoPermission("manage:applications");
+    requireDemoPermission("view:application_forms");
+    requireDemoPermission("manage:application_availability");
     const state = getState();
     const next = { ...state.applications, ...patch, updatedBy: demoActor().id, updatedAt: nowIso() };
     const selected = next.activeFormId ? state.applicationForms.find((form) => form.id === next.activeFormId && form.status === "published" && !form.archivedAt) : null;
@@ -118,7 +114,8 @@ export const mockApplicationsService: ApplicationsService = {
 
   async createForm(raw) {
     await delay(0.5);
-    requireDemoPermission("manage:applications");
+    requireDemoPermission("view:application_forms");
+    requireDemoPermission("create:application_forms");
     requireDemoNotImpersonating();
     const input = normalizeInput(raw);
     const form: ApplicationForm = { id: id("DEMO-APP-FORM"), historyKey: id("DEMO-APP-HISTORY"), ...input, status: "draft", isDemo: true, createdBy: demoActor().id, createdAt: nowIso(), updatedAt: nowIso(), publishedAt: null, archivedAt: null };
@@ -130,7 +127,8 @@ export const mockApplicationsService: ApplicationsService = {
 
   async saveForm(formId, raw) {
     await delay(0.45);
-    requireDemoPermission("manage:applications");
+    requireDemoPermission("view:application_forms");
+    requireDemoPermission("edit:application_forms");
     requireDemoNotImpersonating();
     const state = getState();
     const form = state.applicationForms.find((candidate) => candidate.id === formId);
@@ -147,7 +145,8 @@ export const mockApplicationsService: ApplicationsService = {
 
   async duplicateForm(formId, versionLabel) {
     await delay(0.4);
-    requireDemoPermission("manage:applications");
+    requireDemoPermission("view:application_forms");
+    requireDemoPermission("manage:application_versions");
     requireDemoNotImpersonating();
     const state = getState();
     const source = state.applicationForms.find((candidate) => candidate.id === formId);
@@ -164,7 +163,12 @@ export const mockApplicationsService: ApplicationsService = {
 
   async transitionForm(formId, action) {
     await delay(0.4);
-    requireDemoPermission("manage:applications");
+    requireDemoPermission("view:application_forms");
+    const permission = action === "publish" ? "publish:application_forms"
+      : action === "archive" ? "edit:application_forms"
+        : action === "restore" ? "restore:application_versions"
+          : "manage:application_availability";
+    requireDemoPermission(permission);
     requireDemoNotImpersonating();
     const state = getState();
     const form = state.applicationForms.find((candidate) => candidate.id === formId);
@@ -177,14 +181,12 @@ export const mockApplicationsService: ApplicationsService = {
       form.publishedAt = now;
       form.archivedAt = null;
       form.updatedAt = now;
-      state.applications.activeFormId = form.id;
-      state.applications.updatedBy = demoActor().id;
-      state.applications.updatedAt = now;
-      recordStatus(state.applications.open, form.id, "New demo form version published and selected.");
+      // Publishing does not silently change which version public applicants see.
       audit("application.form_published", `Published demo staff application form ${form.versionLabel}`, form.id);
       notifyOwners("Demo application form published", `Version ${form.versionLabel} is ready to use in the demo.`, "/dashboard/tools/applications");
     } else if (action === "archive") {
       if (form.status !== "published") throw new DemoAccessError("Only a published form can be archived.");
+      if (state.applications.activeFormId === form.id) requireDemoPermission("manage:application_availability");
       form.status = "archived";
       form.archivedAt = now;
       form.updatedAt = now;
@@ -218,14 +220,16 @@ export const mockApplicationsService: ApplicationsService = {
 
   async listSubmissions(query = "") {
     await delay(0.4);
-    requireDemoPermission("manage:applications");
+    if (isDemoImpersonating()) throw new DemoAccessError("Application submissions are unavailable during impersonation.", "impersonation_read_only");
+    requireDemoPermission("view:application_submissions");
     const q = query.trim().toLowerCase();
     return clone(getState().applicationSubmissions.filter((submission) => !q || `${submission.applicantName} ${submission.applicantEmail} ${submission.formVersion} ${submission.formSnapshot.title}`.toLowerCase().includes(q)).sort((a, b) => b.submittedAt.localeCompare(a.submittedAt)));
   },
 
   async updateSubmission(input) {
     await delay(0.4);
-    requireDemoPermission("manage:applications");
+    requireDemoPermission("view:application_submissions");
+    requireDemoPermission("manage:application_submissions");
     requireDemoNotImpersonating();
     const state = getState();
     const submission = state.applicationSubmissions.find((candidate) => candidate.id === input.id);
@@ -237,7 +241,7 @@ export const mockApplicationsService: ApplicationsService = {
       submission.status = input.status;
     }
     if (input.applicantStaffId !== undefined) {
-      if (input.applicantStaffId !== null) {
+      if (input.applicantStaffId !== null && input.applicantStaffId !== previousStaffId) {
         const member = findStaff(input.applicantStaffId);
         if (!member) throw new DemoAccessError("Staff member not found.");
         if (!member.email || member.email.trim().toLowerCase() !== submission.applicantEmail.trim().toLowerCase()) throw new DemoAccessError("Link this response only to a staff profile with a matching email address.");

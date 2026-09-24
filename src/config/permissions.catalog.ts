@@ -134,7 +134,22 @@ export const PERMISSION_CATALOG: PermissionGroup[] = [
       { id: "manage:teams", label: "Manage teams", description: "Create, rename, archive and delete teams; assign mentors and members.", kind: "do" },
       { id: "view:staff_applications", label: "View consenting staff application history", description: "View a person's application history only when they enable it in privacy settings. Senior Moderators and above have this by default.", kind: "view" },
       { id: "view:staff_applications_bypass", label: "Application history privacy bypass", description: "Admins and Owners may view staff application history without consent. Access is still audited and blocked during impersonation.", kind: "view" },
-      { id: "manage:applications", label: "Staff applications", description: "Manage form versions, public availability, submissions and review status.", kind: "do" },
+    ],
+  },
+  {
+    id: "applications",
+    label: "Staff applications",
+    description: "Separate access to form versions, public availability and response data. Application responses contain sensitive applicant information.",
+    items: [
+      { id: "view:application_forms", label: "View application forms", description: "Open the application manager and read form versions, public availability and history without viewing submitted response data.", kind: "view" },
+      { id: "create:application_forms", label: "Create application forms", description: "Create a new manual form version as an unpublished draft.", kind: "do" },
+      { id: "edit:application_forms", label: "Edit and archive application forms", description: "Save draft changes or archive a published form. Published versions remain immutable.", kind: "do" },
+      { id: "publish:application_forms", label: "Publish application forms", description: "Publish a validated draft version. Selecting it for public submissions still requires availability permission.", kind: "do" },
+      { id: "manage:application_availability", label: "Manage application availability", description: "Open or close public submissions, select the active published form, and change public availability messaging.", kind: "do" },
+      { id: "manage:application_versions", label: "Create form versions", description: "Duplicate an existing immutable version into a new draft within the same form history.", kind: "do" },
+      { id: "restore:application_versions", label: "Restore archived form versions", description: "Restore an archived published version without changing its immutable form or answer snapshots.", kind: "do" },
+      { id: "view:application_submissions", label: "View application submissions", description: "Read applicant names, email addresses, answers and review state. This is separate from viewing forms or consenting staff-profile history.", kind: "view" },
+      { id: "manage:application_submissions", label: "Manage application submissions", description: "Change review status and link or unlink a submission to a matching staff profile. Viewing permission is also required.", kind: "do" },
     ],
   },
   {

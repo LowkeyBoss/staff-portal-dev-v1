@@ -6,6 +6,7 @@ import {
   applicationFormEvents, applicationForms, applicationStatusEvents, applicationSubmissions, auditLogs,
   notifications, publicApplicationRateLimitHits, staffAccounts, staffApplicationPrivacy, staffApplicationSettings,
 } from "@/db/schema";
+import { presentApplicationAnswer } from "@/lib/application-history";
 import {
   DEFAULT_APPLICATION_FORM_SETTINGS,
   validateApplicationAnswers,
@@ -19,13 +20,18 @@ import {
   type ApplicationSubmissionStatus,
 } from "@/lib/applications";
 import type { StaffApplicationSettings } from "@/lib/types";
-import { AccessError, type Authorization } from "./authorization";
+import { AccessError, assertPermission, type Authorization } from "./authorization";
+import type { Permission } from "@/lib/permissions";
 import { newId } from "./staff-service";
 import { clientIp, getSecret } from "./auth";
 
 const SETTINGS_ID = "staff-applications";
 const STATUS_VALUES = new Set<ApplicationSubmissionStatus>(["new", "reviewing", "shortlisted", "declined", "accepted", "withdrawn"]);
 const QUESTION_TYPES = new Set<ApplicationQuestionType>(["short_text", "long_text", "single_choice", "multiple_choice", "yes_no", "date", "number"]);
+
+function requireApplicationPermissions(auth: Authorization, ...permissions: Permission[]) {
+  for (const permission of permissions) assertPermission(auth, permission);
+}
 type DbTransaction = Parameters<Parameters<ReturnType<typeof getDb>["transaction"]>[0]>[0];
 
 type FormRow = typeof applicationForms.$inferSelect;
@@ -219,7 +225,8 @@ async function getSettings() {
   return mapSettings(row);
 }
 
-export async function getApplicationManagerSnapshot() {
+export async function getApplicationManagerSnapshot(auth: Authorization) {
+  requireApplicationPermissions(auth, "view:application_forms");
   const db = getDb();
   const settingsRow = await ensureSettings();
   const [formRows, eventRows] = await Promise.all([
@@ -256,7 +263,9 @@ export async function getPublicApplicationState() {
   };
 }
 
-export async function listApplicationSubmissions(query = ""): Promise<ApplicationSubmission[]> {
+export async function listApplicationSubmissions(auth: Authorization, query = ""): Promise<ApplicationSubmission[]> {
+  if (auth.impersonating) throw new AccessError(403, "impersonation_read_only", "Application submissions are unavailable during impersonation.");
+  requireApplicationPermissions(auth, "view:application_submissions");
   const db = getDb();
   const trimmed = query.trim().slice(0, 120);
   const where = trimmed ? or(
@@ -269,6 +278,7 @@ export async function listApplicationSubmissions(query = ""): Promise<Applicatio
 }
 
 export async function createApplicationForm(auth: Authorization, raw: Record<string, unknown>) {
+  requireApplicationPermissions(auth, "view:application_forms", "create:application_forms");
   const input = sanitizeFormInput(raw);
   const now = new Date();
   const historyKey = newId();
@@ -283,10 +293,11 @@ export async function createApplicationForm(auth: Authorization, raw: Record<str
     await tx.insert(applicationFormEvents).values({ id: newId(), formId, action: "created", actorId: auth.actor.id, detail: { versionLabel: input.versionLabel }, createdAt: now });
     await auditTx(tx, auth, "application.form_created", `Created staff application form ${input.versionLabel}`, formId, { versionLabel: input.versionLabel });
   });
-  return getApplicationManagerSnapshot();
+  return getApplicationManagerSnapshot(auth);
 }
 
 export async function saveApplicationForm(auth: Authorization, id: string, raw: Record<string, unknown>) {
+  requireApplicationPermissions(auth, "view:application_forms", "edit:application_forms");
   const input = sanitizeFormInput(raw);
   const db = getDb();
   const [existing] = await db.select().from(applicationForms).where(eq(applicationForms.id, id)).limit(1);
@@ -312,10 +323,11 @@ export async function saveApplicationForm(auth: Authorization, id: string, raw: 
     if (isUniqueConstraintError(error)) throw new AccessError(409, "conflict", "That form version label already exists in this form history.");
     throw error;
   }
-  return getApplicationManagerSnapshot();
+  return getApplicationManagerSnapshot(auth);
 }
 
 export async function duplicateApplicationForm(auth: Authorization, id: string, versionLabelRaw: unknown) {
+  requireApplicationPermissions(auth, "view:application_forms", "manage:application_versions");
   const versionLabel = cleanText(versionLabelRaw, 32, "Version", true);
   if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,31}$/.test(versionLabel)) throw new AccessError(400, "invalid_input", "Use a short manual version label.");
   const db = getDb();
@@ -339,10 +351,17 @@ export async function duplicateApplicationForm(auth: Authorization, id: string, 
     if (isUniqueConstraintError(error)) throw new AccessError(409, "conflict", "That form version label already exists in this form history.");
     throw error;
   }
-  return getApplicationManagerSnapshot();
+  return getApplicationManagerSnapshot(auth);
 }
 
 export async function transitionApplicationForm(auth: Authorization, id: string, action: "publish" | "archive" | "restore" | "activate") {
+  const permission: Record<typeof action, Permission> = {
+    publish: "publish:application_forms",
+    archive: "edit:application_forms",
+    restore: "restore:application_versions",
+    activate: "manage:application_availability",
+  };
+  requireApplicationPermissions(auth, "view:application_forms", permission[action]);
   const db = getDb();
   await ensureSettings();
   const now = new Date();
@@ -356,13 +375,14 @@ export async function transitionApplicationForm(auth: Authorization, id: string,
     if (!settings) throw new AccessError(503, "unavailable", "Application settings are temporarily unavailable.");
     if (!formRow) throw new AccessError(404, "not_found", "Application form not found.");
     const form = mapApplicationForm(formRow);
+    if (action === "archive" && settings.activeFormId === id) requireApplicationPermissions(auth, "manage:application_availability");
 
     if (action === "publish") {
       if (form.status !== "draft") throw new AccessError(409, "conflict", "Only a draft can be published.");
       validateFormReady({ versionLabel: form.versionLabel, title: form.title, description: form.description, questions: form.questions, settings: form.settings });
+      // Publishing a version must not silently change public availability. Selecting
+      // it for new submissions is a separate capability-gated action.
       await tx.update(applicationForms).set({ status: "published", publishedAt: now, archivedAt: null, updatedAt: now }).where(eq(applicationForms.id, id));
-      await tx.update(staffApplicationSettings).set({ activeFormId: id, updatedBy: auth.actor.id, updatedAt: now }).where(eq(staffApplicationSettings.id, SETTINGS_ID));
-      await tx.insert(applicationStatusEvents).values({ id: newId(), open: settings.open, activeFormId: id, changedBy: auth.actor.id, changedAt: now, note: "New form version published and selected." });
       await tx.insert(applicationFormEvents).values({ id: newId(), formId: id, action: "published", actorId: auth.actor.id, detail: { versionLabel: form.versionLabel }, createdAt: now });
       await auditTx(tx, auth, "application.form_published", `Published staff application form ${form.versionLabel}`, id, { versionLabel: form.versionLabel });
       await notifyApplicationManagers(tx, "Staff application form published", `Version ${form.versionLabel} is ready to use.`, "/dashboard/tools/applications");
@@ -391,10 +411,11 @@ export async function transitionApplicationForm(auth: Authorization, id: string,
       await notifyApplicationManagers(tx, "Active staff application form changed", `Version ${form.versionLabel} is now selected for new submissions.`, "/dashboard/tools/applications");
     }
   });
-  return getApplicationManagerSnapshot();
+  return getApplicationManagerSnapshot(auth);
 }
 
 export async function updateApplicationSettings(auth: Authorization, raw: Record<string, unknown>) {
+  requireApplicationPermissions(auth, "view:application_forms", "manage:application_availability");
   const db = getDb();
   await ensureSettings();
   const patch: Partial<typeof staffApplicationSettings.$inferInsert> = { updatedBy: auth.actor.id, updatedAt: new Date() };
@@ -437,10 +458,11 @@ export async function updateApplicationSettings(auth: Authorization, raw: Record
     if (openChanged) await notifyApplicationManagers(tx, nextOpen ? "Staff applications opened" : "Staff applications closed", nextOpen ? "The public staff application form is accepting submissions." : "The public staff application form is now closed.", "/dashboard/tools/applications");
     else if (activeChanged) await notifyApplicationManagers(tx, "Active staff application form changed", "A different published version is now selected for new submissions.", "/dashboard/tools/applications");
   });
-  return getApplicationManagerSnapshot();
+  return getApplicationManagerSnapshot(auth);
 }
 
 export async function updateApplicationSubmission(auth: Authorization, raw: Record<string, unknown>) {
+  requireApplicationPermissions(auth, "view:application_submissions", "manage:application_submissions");
   const id = typeof raw.id === "string" ? raw.id.slice(0, 80) : "";
   if (!id) throw new AccessError(400, "invalid_input", "Choose an application submission.");
   const db = getDb();
@@ -455,6 +477,7 @@ export async function updateApplicationSubmission(auth: Authorization, raw: Reco
   }
   if (raw.applicantStaffId !== undefined) {
     if (raw.applicantStaffId === null || raw.applicantStaffId === "") patch.applicantStaffId = null;
+    else if (raw.applicantStaffId === existing.applicantStaffId) patch.applicantStaffId = existing.applicantStaffId;
     else if (typeof raw.applicantStaffId === "string" && raw.applicantStaffId.length <= 64) {
       const [member] = await db.select({ id: staffAccounts.id, email: staffAccounts.email }).from(staffAccounts).where(eq(staffAccounts.id, raw.applicantStaffId)).limit(1);
       if (!member) throw new AccessError(404, "not_found", "Staff member not found.");
@@ -474,7 +497,7 @@ export async function updateApplicationSubmission(auth: Authorization, raw: Reco
       await notifyTx(tx, updated.applicantStaffId, "application", "Application response linked", "A staff application response has been linked to your profile.", "/dashboard/profile");
     }
   });
-  return listApplicationSubmissions("");
+  return listApplicationSubmissions(auth, "");
 }
 
 export async function getApplicationProfileHistory(staffId: string) {
@@ -487,12 +510,13 @@ export async function getApplicationProfileHistory(staffId: string) {
     const answers = (row.answers ?? {}) as Record<string, unknown>;
     return {
       submissionId: row.id,
+      formId: row.formId,
       formTitle: snapshot?.title ?? "Staff application",
       formVersion: row.formVersion,
       submittedAt: row.submittedAt.toISOString(),
       status: row.status as ApplicationSubmissionStatus,
       isDemo: row.isDemo,
-      answers: questions.map((question) => ({ questionId: question.id, prompt: question.prompt, type: question.type, answer: answers[question.id] ?? null })),
+      answers: questions.map((question) => ({ questionId: question.id, prompt: question.prompt, type: question.type, answer: presentApplicationAnswer(question, answers[question.id]) ?? null })),
     };
   });
 }
@@ -629,7 +653,7 @@ export async function submitPublicApplication(request: Request, raw: Record<stri
 }
 
 export async function authorizeApplicationHistory(auth: Authorization, staffId: string) {
-  if (auth.impersonating) throw new AccessError(403, "forbidden", "Application history is unavailable during impersonation.");
+  if (auth.impersonating) throw new AccessError(403, "impersonation_read_only", "Application history is unavailable during impersonation.");
   const self = auth.actor.id === staffId;
   let access: "self" | "consent" | "bypass" = self ? "self" : "consent";
   if (!self) {

@@ -33,7 +33,10 @@ const LOGIN_ACTIONS = new Set([
 ]);
 
 export class DemoAccessError extends Error {
-  code = "forbidden";
+  constructor(message: string, public code = "forbidden") {
+    super(message);
+    this.name = "DemoAccessError";
+  }
 }
 
 /** The demo's effective identity: the signed-in seed account plus any rank override. */
@@ -56,7 +59,14 @@ function actor(): { id: string; role: Role; status: string } {
 
 function can(permission: Permission): boolean {
   const me = actor();
-  return evaluatePermission(me, permission, getState().overrides);
+  const overrides = getState().overrides;
+  const actorAllowed = evaluatePermission(me, permission, overrides);
+  if (!isDemoImpersonating()) return actorAllowed;
+  if (!permission.startsWith("view:") || permission === "view:impersonation" || permission === "view:ip_details") return false;
+  const targetId = typeof window === "undefined" ? null : window.localStorage.getItem(APP_CONFIG.storage.impersonation);
+  const target = targetId ? findStaff(targetId) : null;
+  if (!target) return false;
+  return actorAllowed && evaluatePermission({ id: target.id, role: target.role, status: target.account.status }, permission, overrides);
 }
 
 /**
@@ -87,8 +97,7 @@ export function requireDemoPermission(permission: Permission): void {
  */
 export function demoActor(): { id: string; role: Role; status: string; permissions: Permission[] } {
   const me = actor();
-  const overrides = getState().overrides;
-  return { ...me, permissions: PERMISSION_KEYS.filter((p) => evaluatePermission(me, p, overrides)) };
+  return { ...me, permissions: PERMISSION_KEYS.filter((permission) => can(permission)) };
 }
 
 /** Accounts within the caller's rank ceiling (plus their own account). */

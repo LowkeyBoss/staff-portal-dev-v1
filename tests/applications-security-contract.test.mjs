@@ -24,20 +24,86 @@ test("public applications use authoritative API data, explicit CORS and a shared
   assert.match(migration, /expires_at/);
 });
 
-test("response PII is manager-gated and profile history enforces consent, bypass audit and impersonation", async () => {
+test("forms, lifecycle actions, availability, and responses use separate authoritative server permissions", async () => {
+  const managerRoute = await read("src/app/api/applications/route.ts");
+  const managerPage = await read("src/app/(portal)/dashboard/tools/applications/page.tsx");
   const submissionsRoute = await read("src/app/api/applications/submissions/route.ts");
+  const service = await read("src/server/applications-service.ts");
+
+  assert.match(managerRoute, /getApplicationManagerSnapshot\(auth\)/);
+  assert.match(managerRoute, /createApplicationForm\(auth, body\)/);
+  assert.match(managerRoute, /saveApplicationForm\(auth, id, body\)/);
+  assert.match(managerRoute, /transitionApplicationForm\(auth, id, body\.action\)/);
+  assert.match(managerRoute, /authorize\(request, undefined, \{ mutation: true \}\)/);
+  assert.match(managerPage, /RequirePermission permission="view:application_forms"/);
+  for (const capability of ["manage:application_availability", "create:application_forms", "edit:application_forms", "publish:application_forms", "manage:application_versions", "restore:application_versions"]) {
+    assert.match(managerPage, new RegExp(`!readOnly && can\\("${capability}"\\)`), `${capability} must be disabled in impersonation UI`);
+  }
+  assert.match(managerPage, /const canViewSubmissions = !readOnly && can\("view:application_submissions"\)/);
+  assert.match(managerPage, /const canManageSubmissions = !readOnly && can\("manage:application_submissions"\)/);
+  assert.match(service, /getApplicationManagerSnapshot[\s\S]*?requireApplicationPermissions\(auth, "view:application_forms"\)/);
+  assert.match(service, /createApplicationForm[\s\S]*?requireApplicationPermissions\(auth, "view:application_forms", "create:application_forms"\)/);
+  assert.match(service, /saveApplicationForm[\s\S]*?requireApplicationPermissions\(auth, "view:application_forms", "edit:application_forms"\)/);
+  assert.match(service, /duplicateApplicationForm[\s\S]*?requireApplicationPermissions\(auth, "view:application_forms", "manage:application_versions"\)/);
+  assert.match(service, /publish: "publish:application_forms"/);
+  assert.match(service, /archive: "edit:application_forms"/);
+  assert.match(service, /restore: "restore:application_versions"/);
+  assert.match(service, /activate: "manage:application_availability"/);
+  assert.match(service, /if \(action === "archive" && settings\.activeFormId === id\) requireApplicationPermissions\(auth, "manage:application_availability"\)/);
+  assert.match(service, /updateApplicationSettings[\s\S]*?requireApplicationPermissions\(auth, "view:application_forms", "manage:application_availability"\)/);
+
+  assert.match(submissionsRoute, /listApplicationSubmissions\(auth, query\)/);
+  assert.match(submissionsRoute, /updateApplicationSubmission\(auth, body\)/);
+  assert.match(submissionsRoute, /authorize\(request, undefined, \{ mutation: true \}\)/);
+  assert.match(service, /listApplicationSubmissions[\s\S]*?requireApplicationPermissions\(auth, "view:application_submissions"\)/);
+  assert.match(service, /updateApplicationSubmission[\s\S]*?requireApplicationPermissions\(auth, "view:application_submissions", "manage:application_submissions"\)/);
+  assert.match(service, /if \(auth\.impersonating\) throw new AccessError\(403, "impersonation_read_only", "Application submissions are unavailable during impersonation\."\)/);
+  assert.doesNotMatch(submissionsRoute, /authorize\(request, "manage:applications"\)/, "legacy broad permission must not guard submission PII");
+});
+
+test("profile history checks impersonation, permission, and consent before querying answer snapshots", async () => {
   const profileRoute = await read("src/app/api/staff/[id]/applications/route.ts");
   const privacyRoute = await read("src/app/api/applications/privacy/route.ts");
   const service = await read("src/server/applications-service.ts");
 
-  assert.match(submissionsRoute, /authorize\(request, "manage:applications"\)/);
-  assert.match(profileRoute, /authorizeApplicationHistory\(auth, id\)/);
-  assert.match(profileRoute, /auth\.actor\.id !== id\) assertPermission\(auth, "view:directory"\)/);
-  assert.match(service, /auth\.impersonating/);
+  const authorizeAt = profileRoute.indexOf("await authorizeApplicationHistory(auth, id)");
+  const historyAt = profileRoute.indexOf("await getApplicationProfileHistory(id)");
+  const auditAt = profileRoute.indexOf("await recordApplicationHistoryRead(auth, id, access)");
+  assert.ok(authorizeAt >= 0 && historyAt > authorizeAt && auditAt > historyAt, "authorization must precede response reads, which must be audited");
+  assert.match(profileRoute, /if \(auth\.actor\.id !== id\) assertPermission\(auth, "view:directory"\)/);
+  assert.match(service, /authorizeApplicationHistory[\s\S]*?if \(auth\.impersonating\) throw new AccessError\(403, "impersonation_read_only"/);
   assert.match(service, /const bypass = auth\.permissions\.includes\("view:staff_applications_bypass"\)/);
   assert.match(service, /!auth\.permissions\.includes\("view:staff_applications"\) && !bypass/);
-  assert.match(service, /privacy_restricted/);
-  assert.match(service, /application\.history_viewed_bypass/);
-  assert.match(privacyRoute, /auth\.actor\.id/);
-  assert.doesNotMatch(privacyRoute, /body\.staffId|body\.targetId/);
+  assert.match(service, /if \(!privacy\.showHistory\) throw new AccessError\(403, "privacy_restricted"/);
+  assert.match(service, /const action = access === "bypass" \? "application\.history_viewed_bypass"/);
+  assert.match(service, /Reads are audited but never include names, emails or answers/);
+  assert.match(service, /getApplicationProfileHistory[\s\S]*?formId: row\.formId[\s\S]*?presentApplicationAnswer\(question, answers\[question\.id\]\)/);
+  const mockService = await read("src/services/mock/applications.ts");
+  assert.match(mockService, /formId: submission\.formId/);
+  assert.match(mockService, /presentApplicationAnswer\(question, submission\.answers\[question\.id\]\)/);
+
+  assert.match(privacyRoute, /authorize\(request, "view:profile"\)/);
+  assert.match(privacyRoute, /getOwnApplicationPrivacy\(auth\.actor\.id\)/);
+  assert.match(privacyRoute, /setOwnApplicationPrivacy\(auth\.actor\.id, body\.showHistory\)/);
+  assert.match(privacyRoute, /if \(auth\.impersonating\) return NextResponse\.json\(\{ showHistory: false, editable: false \}\)/);
+  assert.doesNotMatch(privacyRoute, /body\.staffId|body\.targetId|query.*staffId/i);
+});
+
+test("Global Permissions Manager and read-only permission views share the registered catalog", async () => {
+  const managerRoute = await read("src/app/api/permissions/route.ts");
+  const effectiveRoute = await read("src/app/api/permissions/effective/route.ts");
+  const managerPage = await read("src/app/(portal)/dashboard/tools/permissions/page.tsx");
+  const settingsPage = await read("src/app/(portal)/dashboard/settings/page.tsx");
+  const catalog = await read("src/config/permissions.catalog.ts");
+
+  assert.match(managerRoute, /authorize\(request, "manage:permissions"\)/);
+  assert.match(managerRoute, /!isPermission\(permission\)/);
+  assert.match(effectiveRoute, /PERMISSION_CATALOG/);
+  assert.match(managerPage, /PERMISSION_CATALOG\.map/);
+  assert.match(settingsPage, /permissionCatalog\.map/);
+  for (const permission of [
+    "view:application_forms", "create:application_forms", "edit:application_forms", "publish:application_forms",
+    "manage:application_availability", "manage:application_versions", "restore:application_versions",
+    "view:application_submissions", "manage:application_submissions", "view:staff_applications", "view:staff_applications_bypass",
+  ]) assert.ok(catalog.includes(`id: "${permission}"`), `${permission} must be available in the shared readable catalog`);
 });
