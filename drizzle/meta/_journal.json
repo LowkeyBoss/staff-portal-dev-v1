@@ -36,6 +36,13 @@
       "when": 1790216842697,
       "tag": "0004_application_source_provenance",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1790227945000,
+      "tag": "0005_staff_governance_log",
+      "breakpoints": true
     }
   ]
 }

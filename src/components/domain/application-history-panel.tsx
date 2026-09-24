@@ -1,11 +1,12 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useState } from "react";
 import type { ApplicationProfileHistoryItem } from "@/lib/applications";
 import { applicationSourceLabel } from "@/lib/application-sources";
 import type { ApplicationHistoryViewState } from "@/lib/application-history-state";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Modal } from "@/components/ui/modal";
 import { EmptyState, ErrorState, SkeletonCard } from "@/components/ui/feedback";
 import { formatDate } from "@/lib/utils";
 import { ClipboardList, LockKeyhole, ShieldCheck } from "lucide-react";
@@ -80,7 +81,6 @@ function AccessState({ icon: Icon, title, description, onRetry }: { icon: typeof
 
 export function ApplicationHistoryCard({ item }: { item: ApplicationProfileHistoryItem }) {
   const [expanded, setExpanded] = useState(false);
-  const answersId = useId();
   const formSourceVersion = sourceMetadataText(item.formSourceMetadata, "sourceVersion");
   const responseSourceVersion = sourceMetadataText(item.sourceMetadata, "sourceVersion");
   const formSourceId = sourceMetadataText(item.formSourceMetadata, "sourceId");
@@ -102,21 +102,22 @@ export function ApplicationHistoryCard({ item }: { item: ApplicationProfileHisto
           type="button"
           variant="secondary"
           size="sm"
-          onClick={() => setExpanded((value) => !value)}
-          aria-expanded={expanded}
-          aria-controls={answersId}
+          onClick={() => setExpanded(true)}
+          aria-haspopup="dialog"
           className="shrink-0"
         >
-          {expanded ? "Hide answers" : "View answers"}
+          View answers
         </Button>
       </div>
       {item.isDemo && <p className="mt-3 rounded-lg border border-amber-500/25 bg-amber-500/8 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">Fictional synthetic sample data only. This is not a real staff application or employment history.</p>}
-      {expanded && <div id={answersId} className="mt-4 space-y-3 border-t border-border pt-4" aria-label={`Answers for ${item.formTitle}, version ${item.formVersion}`}>
-        {item.answers.map((answer) => <div key={answer.questionId}>
-          <p className="text-xs font-medium text-muted">{answer.prompt}</p>
-          <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-6 text-fg">{renderAnswer(answer.answer)}</p>
-        </div>)}
-      </div>}
+      <Modal open={expanded} onClose={() => setExpanded(false)} title={`Historical application · ${item.formTitle}`} description={`Version ${item.formVersion} · submitted ${formatDate(item.submittedAt, "long")}`} size="lg">
+        <div className="space-y-3" aria-label={`Answers for ${item.formTitle}, version ${item.formVersion}`}>
+          {item.answers.map((answer) => <div key={answer.questionId}>
+            <p className="text-xs font-medium text-muted">{answer.prompt}</p>
+            <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-6 text-fg">{renderAnswer(answer.answer)}</p>
+          </div>)}
+        </div>
+      </Modal>
     </article>
   );
 }

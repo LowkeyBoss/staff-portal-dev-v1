@@ -62,9 +62,10 @@ test("history presentation is labeled, responsive, exact-versioned, and visibly 
   assert.match(panel, /Version \{item\.formVersion\}\{formSourceVersion \? `/);
   assert.match(panel, /Form · \{applicationSourceLabel\(item\.formSource\)\}/);
   assert.match(panel, /Response · \{applicationSourceLabel\(item\.source\)\}/);
-  assert.match(panel, /aria-expanded=\{expanded\}/);
+  assert.match(panel, /aria-haspopup="dialog"/);
+  assert.match(panel, /<Modal open=\{expanded\}/);
   assert.match(panel, /View answers/);
-  assert.match(panel, /setExpanded\(\(value\) => !value\)/);
+  assert.match(panel, /setExpanded\(true\)/);
   assert.match(panel, /key=\{answer\.questionId\}/);
   assert.match(panel, /Synthetic demo/);
   assert.match(panel, /not a real staff application or employment history/);

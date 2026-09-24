@@ -1,7 +1,9 @@
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, inArray } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/db";
-import { staffRecords } from "@/db/schema";
+import { staffAccounts, staffRecords } from "@/db/schema";
+import { isRole, roleRank } from "@/lib/permissions";
+import type { Role } from "@/lib/types";
 import { AccessError, authorize, jsonObject, protectedEndpoint } from "@/server/authorization";
 import { assertCeiling, assertStrictlyAbove, audit, loadAccount, newId, requireAnyPermission, requirePermission } from "@/server/staff-service";
 
@@ -15,10 +17,24 @@ export const dynamic = "force-dynamic";
 export const GET = protectedEndpoint(async (request) => {
   const auth = await authorize(request);
   const staffId = new URL(request.url).searchParams.get("staffId");
-  const selfOnly = staffId === auth.actor.id && !auth.permissions.includes("view:staff_records");
+  // The self-service warning/acknowledgement path never exposes administrative
+  // notes, even if an Admin holds the separate restricted-record view grant.
+  // Impersonation must not open the real actor's private self-service warnings.
+  const selfOnly = !auth.impersonating && staffId === auth.actor.id && auth.actor.rank !== "owner";
   if (!selfOnly) requirePermission(auth, "view:staff_records");
+  if (staffId && !selfOnly) {
+    const target = await loadAccount(staffId);
+    assertStrictlyAbove(auth, target, "read records for");
+  }
+  // A list without a selected member must apply the SAME ceiling; otherwise
+  // Admin could query legacy private notes for Owner through this older API.
+  const allowedIds = !staffId && auth.actor.rank !== "owner"
+    ? (await getDb().select({ id: staffAccounts.id, rank: staffAccounts.rank }).from(staffAccounts))
+      .filter((target) => isRole(auth.actor.rank) && isRole(target.rank) && roleRank(auth.actor.rank as Role) > roleRank(target.rank as Role))
+      .map((target) => target.id)
+    : null;
   const rows = await getDb().select().from(staffRecords)
-    .where(staffId ? eq(staffRecords.staffId, staffId.slice(0, 64)) : undefined)
+    .where(staffId ? eq(staffRecords.staffId, staffId) : allowedIds ? inArray(staffRecords.staffId, allowedIds) : undefined)
     .orderBy(desc(staffRecords.createdAt)).limit(500);
   const visible = selfOnly ? rows.filter((row) => row.kind === "warning") : rows;
   return NextResponse.json({

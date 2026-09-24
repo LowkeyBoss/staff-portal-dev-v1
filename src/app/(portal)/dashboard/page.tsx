@@ -42,7 +42,7 @@ function Dashboard() {
           <h1 className="mt-1 font-display text-3xl font-semibold tracking-tight text-fg sm:text-4xl">
             {getGreeting()}, {user.displayName.split(" ")[0]} <span className="inline-block animate-[float_6s_ease-in-out_infinite]"></span>
           </h1>
-          <p className="mt-2 text-sm text-muted sm:text-[15px]">Here's what's happening across the Pride Haven staff team.</p>
+          <p className="mt-2 text-sm text-muted sm:text-[15px]">Here&apos;s what&apos;s happening across the Pride Haven staff team.</p>
         </div>
         {IS_DEMO && <DemoBanner className="sm:max-w-sm" />}
       </header>

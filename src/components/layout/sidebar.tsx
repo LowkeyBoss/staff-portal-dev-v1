@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { LogOut, PanelLeftClose, PanelLeftOpen, Settings, X } from "lucide-react";
+import { LogOut, PanelLeftClose, PanelLeftOpen, Settings } from "lucide-react";
 import { NAV_GROUPS } from "@/config/navigation";
 import { ROLE_META } from "@/lib/permissions";
 import { sidebarFooterRoleLabel } from "@/lib/sidebar-role-label";
@@ -10,6 +10,8 @@ import { useAuth } from "@/providers/auth-provider";
 import { useT } from "@/providers/theme-provider";
 import { Avatar } from "@/components/ui/avatar";
 import { Logo, Wordmark } from "@/components/domain/logo";
+import { Modal } from "@/components/ui/modal";
+import { useMediaQuery } from "@/hooks/use-misc";
 import { RoleIcon } from "@/components/domain/badges";
 import { ShellLink } from "./shell-link";
 
@@ -39,6 +41,7 @@ export function Sidebar({ collapsed, onToggleCollapsed, mobileOpen, onCloseMobil
   const pathname = usePathname();
   const { user, can } = useAuth();
   const t = useT();
+  const isMobile = useMediaQuery("(max-width: 1023px)");
   if (!user) return null;
 
   const groups = NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => can(i.permission)) })).filter((g) => g.items.length > 0);
@@ -142,24 +145,13 @@ export function Sidebar({ collapsed, onToggleCollapsed, mobileOpen, onCloseMobil
         {footer(collapsed)}
       </aside>
 
-      {/* Mobile drawer */}
-      {mobileOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="Navigation menu">
-          <div className="absolute inset-0 animate-fade-in bg-black/55 backdrop-blur-sm" onClick={onCloseMobile} aria-hidden />
-          <aside className="absolute inset-y-0 left-0 flex w-[min(86vw,320px)] animate-slide-in-left flex-col border-r border-border bg-surface shadow-pop">
-            <div className={cn("flex h-16 items-center justify-between border-b border-border", RAIL_PAD(false))}>
-              <ShellLink href="/dashboard" className="rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60" onClick={onCloseMobile} aria-label="Pride Haven Staff Portal home">
-                <Wordmark />
-              </ShellLink>
-              <button type="button" onClick={onCloseMobile} className={cn(RAIL, "-mr-1 rounded-lg text-subtle transition hover:bg-surface-2 hover:text-fg")} aria-label="Close menu">
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-            {nav(false)}
-            {footer(false)}
-          </aside>
-        </div>
-      )}
+      {/* Navigation uses the same managed dialog layer as search, forms and confirmations. */}
+      <Modal open={mobileOpen && isMobile} onClose={onCloseMobile} placement="drawer-left" ariaLabel="Navigation menu"
+        title={<ShellLink href="/dashboard" className="rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60" onClick={onCloseMobile} aria-label="Pride Haven Staff Portal home"><Wordmark /></ShellLink>}
+        bodyClassName="!flex !flex-col !p-0">
+        {nav(false)}
+        {footer(false)}
+      </Modal>
     </>
   );
 }

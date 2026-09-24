@@ -82,6 +82,7 @@ function Audit() {
     const target = params.get("target");
     if (target && data) {
       const found = data.staff.find((s) => s.id === target);
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- Deep-linked audit targets initialize the editable search field after the staff list loads.
       setQuery(found?.displayName ?? target);
     }
   }, [params, data]);
@@ -102,6 +103,7 @@ function Audit() {
     });
   }, [data, debounced, severity, actorId, group]);
 
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- Changing a filter intentionally resets pagination to the first page.
   useEffect(() => setPage(1), [debounced, severity, actorId, group]);
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE));
   const shown = filtered.slice((page - 1) * PAGE, page * PAGE);

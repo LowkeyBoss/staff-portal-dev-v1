@@ -95,7 +95,8 @@ export function requireAnyPermission(auth: Authorization, ...permissions: Permis
 
 /** Staff history entry (chronological staff story, including rank changes). */
 export async function recordHistory(tx: { insert: ReturnType<typeof getDb>["insert"] }, staffId: string, type: string, from: string | null, to: string | null, note: string, actorId: string | null): Promise<void> {
-  await tx.insert(staffHistory).values({ id: newId(), staffId, type, fromRank: from, toRank: to, note, actorId, at: new Date() });
+  const now = new Date();
+  await tx.insert(staffHistory).values({ id: newId(), staffId, type, fromRank: from, toRank: to, note, actorId, at: now, createdAt: now, updatedAt: now });
 }
 
 export async function audit(auth: Authorization, action: string, summary: string, target: { id: string; displayName: string } | null, detail?: string | null, severity?: string): Promise<void> {

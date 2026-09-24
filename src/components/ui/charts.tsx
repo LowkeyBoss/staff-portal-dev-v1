@@ -153,17 +153,15 @@ export function DonutChart({ data, size = 160, stroke = 18, className, centerLab
   const total = data.reduce((n, d) => n + d.value, 0) || 1;
   const r = (size - stroke) / 2;
   const circ = 2 * Math.PI * r;
-  let offset = 0;
   return (
     <div className={cn("flex flex-wrap items-center gap-6", className)}>
       <div className="relative shrink-0" style={{ width: size, height: size }} role="img" aria-label="Donut chart">
         <svg width={size} height={size} className="-rotate-90">
           <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--surface-3)" strokeWidth={stroke} />
-          {data.map((d) => {
+          {data.map((d, index) => {
             const len = (d.value / total) * circ;
-            const el = <circle key={d.label} cx={size / 2} cy={size / 2} r={r} fill="none" stroke={d.color} strokeWidth={stroke} strokeDasharray={`${len} ${circ - len}`} strokeDashoffset={-offset} className="transition-all duration-700" />;
-            offset += len;
-            return el;
+            const preceding = data.slice(0, index).reduce((sum, item) => sum + item.value / total * circ, 0);
+            return <circle key={d.label} cx={size / 2} cy={size / 2} r={r} fill="none" stroke={d.color} strokeWidth={stroke} strokeDasharray={`${len} ${circ - len}`} strokeDashoffset={-preceding} className="transition-all duration-700" />;
           })}
         </svg>
         <div className="absolute inset-0 grid place-items-center text-center">

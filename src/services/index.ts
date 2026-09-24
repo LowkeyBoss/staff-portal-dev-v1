@@ -13,7 +13,7 @@ import type {
   AnalyticsService, AnnouncementService, ApplicationsService, AuditService, AuthService, CalendarService, DashboardService,
   ChangelogService, DocumentsAdminService, EvaluationService, HandbookService, MentorshipService, ModerationService, NotificationService,
   LoginHistoryService, PermissionsService, RecordsService, RequestService, ResourceService, SearchService, SessionService, SettingsService,
-  StaffService, SuggestionService, TeamService, TrainingService, UploadService,
+  StaffHistoryManagerService, StaffRecordsManagerService, StaffService, SuggestionService, TeamService, TrainingService, UploadService,
 } from "./types";
 import { apiPermissionsService } from "./api/permissions";
 import { apiAuditService } from "./api/audit";
@@ -24,6 +24,8 @@ import { apiSettingsService } from "./api/settings";
 import { apiDocumentsAdminService, apiHandbookService, apiResourceService } from "./api/documents";
 import { apiCalendarService } from "./api/calendar";
 import { apiNotificationService } from "./api/notifications";
+import { apiStaffHistoryManagerService, apiStaffRecordsManagerService } from "./api/staff-governance";
+import { mockStaffHistoryManagerService, mockStaffRecordsManagerService } from "./mock/staff-governance";
 import { apiApplicationsService } from "./api/applications";
 import { mockDocumentsAdminService } from "./mock/documents";
 import { mockApplicationsService } from "./mock/applications";
@@ -73,6 +75,8 @@ export const settingsService: SettingsService = IS_PRODUCTION ? apiSettingsServi
 export const uploadService: UploadService = IS_PRODUCTION ? unavailableService<UploadService>("uploadService") : mockUploadService;
 export const teamService: TeamService = IS_PRODUCTION ? unavailableService<TeamService>("teamService") : mockTeamService;
 export const applicationsService: ApplicationsService = IS_PRODUCTION ? apiApplicationsService : mockApplicationsService;
+export const staffRecordsManagerService: StaffRecordsManagerService = IS_PRODUCTION ? apiStaffRecordsManagerService : mockStaffRecordsManagerService;
+export const staffHistoryManagerService: StaffHistoryManagerService = IS_PRODUCTION ? apiStaffHistoryManagerService : mockStaffHistoryManagerService;
 export const recordsService: RecordsService = IS_PRODUCTION ? apiRecordsService : unavailableService<RecordsService>("recordsService");
 export const changelogService: ChangelogService = IS_PRODUCTION ? apiChangelogService : mockChangelogService;
 

@@ -62,7 +62,7 @@ function can(permission: Permission): boolean {
   const overrides = getState().overrides;
   const actorAllowed = evaluatePermission(me, permission, overrides);
   if (!isDemoImpersonating()) return actorAllowed;
-  if (!permission.startsWith("view:") || permission === "view:impersonation" || permission === "view:ip_details") return false;
+  if (!permission.startsWith("view:") || permission === "view:impersonation" || permission === "view:ip_details" || permission === "view:staff_records") return false;
   const targetId = typeof window === "undefined" ? null : window.localStorage.getItem(APP_CONFIG.storage.impersonation);
   const target = targetId ? findStaff(targetId) : null;
   if (!target) return false;

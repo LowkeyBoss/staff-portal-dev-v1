@@ -49,6 +49,7 @@ export function BackToTop() {
 
   useEffect(() => {
     if (!cfg.enabled) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- Disabling the control resets its scroll-derived visibility state.
       setVisible(false);
       return;
     }

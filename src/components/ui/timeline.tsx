@@ -8,20 +8,34 @@ export interface TimelineEntry {
   title: ReactNode;
   description?: ReactNode;
   date: string;
+  /** False for date-only events; never display an invented midnight time. */
+  showTime?: boolean;
   icon?: IconName;
   /** Optional hex used to tint the marker. */
   color?: string;
   meta?: ReactNode;
 }
 
+/** Date-only milestones are stored at UTC midnight solely as a sortable date.
+ * Formatting them in a negative local offset would display the PREVIOUS day. */
+export function timelineYear(entry: Pick<TimelineEntry, "date" | "showTime">): number {
+  const date = new Date(entry.date);
+  return entry.showTime === false ? date.getUTCFullYear() : date.getFullYear();
+}
+
+export function timelineDateLabel(entry: Pick<TimelineEntry, "date" | "showTime">): string {
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short", day: "numeric", year: "numeric",
+    ...(entry.showTime === false ? { timeZone: "UTC" } : entry.showTime ? { hour: "numeric", minute: "2-digit" } : {}),
+  }).format(new Date(entry.date));
+}
+
 export function Timeline({ entries, className, groupByYear }: { entries: TimelineEntry[]; className?: string; groupByYear?: boolean }) {
-  let lastYear: number | null = null;
   return (
     <ol className={cn("relative ml-4 border-l border-border-strong", className)}>
-      {entries.map((e) => {
-        const year = new Date(e.date).getFullYear();
-        const showYear = groupByYear && year !== lastYear;
-        lastYear = year;
+      {entries.map((e, index) => {
+        const year = timelineYear(e);
+        const showYear = groupByYear && (index === 0 || year !== timelineYear(entries[index - 1]!));
         const color = e.color ?? "var(--accent)";
         return (
           <li key={e.id} className="relative pb-7 pl-7 last:pb-0">
@@ -37,7 +51,7 @@ export function Timeline({ entries, className, groupByYear }: { entries: Timelin
               <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
                 <p className="text-sm font-semibold text-fg">{e.title}</p>
                 <time className="text-xs text-subtle" dateTime={e.date}>
-                  {new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" }).format(new Date(e.date))}
+                  {timelineDateLabel(e)}
                 </time>
               </div>
               {e.description && <div className="mt-1 text-sm leading-6 text-muted">{e.description}</div>}

@@ -13,6 +13,7 @@ function renderHistoryCard() {
   };
   const load = loader({ stubs: {
     "@/components/ui/badge": { Badge: element("span") },
+    "@/components/ui/modal": { Modal: ({ open, children }) => open ? children : null },
     "@/components/ui/button": { Button: element("button") },
     "@/components/ui/feedback": { EmptyState: element("div"), ErrorState: element("div"), SkeletonCard: element("div") },
     "@/lib/utils": { formatDate: (value) => value },
@@ -39,7 +40,7 @@ function renderHistoryCard() {
 
 test("profile history card starts collapsed and keeps original form and response provenance distinct", () => {
   const markup = renderHistoryCard();
-  assert.match(markup, /aria-expanded="false"/);
+  assert.match(markup, /aria-haspopup="dialog"/);
   assert.match(markup, />View answers</);
   assert.doesNotMatch(markup, /Private answer must stay collapsed|A private question/);
   assert.match(markup, /Form · Google Forms/);

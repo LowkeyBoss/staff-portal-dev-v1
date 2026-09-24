@@ -3,8 +3,7 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { ArrowLeft, Clock, Crown, Flag, Globe, Hash, Heart, Mail, Pencil, ShieldCheck, Ticket, Zap } from "lucide-react";
-import type { Evaluation, HistoryEventType, StaffRecord } from "@/lib/types";
-import type { IconName } from "@/config/icons";
+import type { Evaluation, StaffRecord } from "@/lib/types";
 import { rankVars } from "@/config/ranks";
 import { ROLE_META, STANDING_META, canManageRole, roleRank, standingMeta, standingScoreLabel } from "@/lib/permissions";
 import { formatDate, formatRelative, localTime, pluralize } from "@/lib/utils";
@@ -24,7 +23,7 @@ import { SelectMenu } from "@/components/ui/select-menu";
 import { Modal } from "@/components/ui/modal";
 import { LineChart } from "@/components/ui/charts";
 import { ProgressBar, RadialProgress } from "@/components/ui/progress";
-import { Timeline, type TimelineEntry } from "@/components/ui/timeline";
+import { StaffHistoryTimeline } from "./staff-history-timeline";
 import { Badge } from "@/components/ui/badge";
 import { RoleBadge, StandingBadge, StatusBadge, ToneChip } from "./badges";
 import { EvaluationCard, EvaluationDetailModal } from "./evaluation-card";
@@ -33,39 +32,6 @@ import { CoverImage } from "@/components/ui/media";
 import { ProfileApplicationsTab } from "@/components/domain/profile-applications-tab";
 
 type Tab = "overview" | "evaluations" | "training" | "records" | "history" | "applications";
-
-export const HISTORY_META: Record<HistoryEventType, { label: string; icon: IconName; hex: string }> = {
-  promotion: { label: "Promotion", icon: "historyPromotion", hex: "#34d399" },
-  demotion: { label: "Demotion", icon: "historyDemotion", hex: "#fbbf24" },
-  added: { label: "Joined staff", icon: "historyAdded", hex: "#a78bfa" },
-  removed: { label: "Removed", icon: "historyRemoved", hex: "#f87171" },
-  standing_change: { label: "Standing change", icon: "historyStanding", hex: "#60a5fa" },
-  leave: { label: "Leave", icon: "historyLeave", hex: "#38bdf8" },
-  return: { label: "Returned", icon: "historyReturn", hex: "#22d3ee" },
-  milestone: { label: "Milestone", icon: "historyMilestone", hex: "#f472b6" },
-};
-
-export function historyTitle(type: HistoryEventType, from: string | null, to: string | null): string {
-  const roleLabel = (v: string | null) => (v && v in ROLE_META ? ROLE_META[v as keyof typeof ROLE_META].label : v ?? "");
-  const standingLabel = (v: string | null) => (v && v in STANDING_META ? STANDING_META[v as keyof typeof STANDING_META].label : v ?? "");
-  switch (type) {
-    case "promotion":
-    case "demotion":
-      return `${roleLabel(from)} → ${roleLabel(to)}`;
-    case "standing_change":
-      return `${standingLabel(from)} → ${standingLabel(to)}`;
-    case "added":
-      return `Joined as ${roleLabel(to)}`;
-    case "removed":
-      return `Removed from ${roleLabel(from)}`;
-    case "leave":
-      return "Placed on leave";
-    case "return":
-      return "Returned from leave";
-    default:
-      return "Milestone";
-  }
-}
 
 export const RELATIONSHIP_LABELS: Record<string, string> = {
   partner: "Partner",
@@ -77,11 +43,8 @@ export const RELATIONSHIP_LABELS: Record<string, string> = {
   duo: "Moderation duo",
 };
 
-/**
- * Administrative records tab (Phase 4E). Holders of view:staff_records see
- * everything (warnings, concerns, private notes) and manage:staff_records can
- * write and resolve; members see their own warnings only, and can acknowledge.
- */
+/** Legacy warning acknowledgement and profile concern workflow. Restricted
+ * Staff Records have a separate manager/table and never appear in this tab. */
 function RecordsTab({ staffId, records, canSeeAll, canWrite, onChanged }: { staffId: string; records: StaffRecord[]; canSeeAll: boolean; canWrite: boolean; onChanged(): void }) {
   const toast = useToast();
   const [creating, setCreating] = useState(false);
@@ -227,13 +190,13 @@ export function StaffProfileView({ staffId, backHref }: { staffId: string; backH
       // Viewing another member's module detail needs a wider permission; the
       // profile still renders with a neutral training state instead of failing.
       trainingService.getProgress(staffId).catch(() => []),
-      staffService.getHistory(staffId),
+      can("view:staff_history") ? staffService.getHistory(staffId) : Promise.resolve([]),
       settingsService.listLinks(staffId),
       recordsService.list(staffId).catch(() => []),
     ]);
     const team = await teamService.getForStaff(staffId).catch(() => null);
     return { staff, evaluations, tracks, progress, history, links, records, team };
-  }, [staffId, canSeeEvaluations]);
+  }, [staffId, canSeeEvaluations, can]);
 
   const acknowledge = async (id: string) => {
     const updated = await evaluationService.acknowledge(id);
@@ -254,14 +217,15 @@ export function StaffProfileView({ staffId, backHref }: { staffId: string; backH
   const completedEvals = evaluations.filter((e) => e.status === "completed");
   const canManage = !isSelf && can("manage:staff") && canManageRole(me.role, staff.role);
 
-  const recordsVisible = isSelf || can("view:staff_records");
+  const canReviewProfileRecords = can("view:staff_records") && (me.role === "owner" || (!isSelf && roleRank(me.role) > roleRank(staff.role)));
+  const recordsVisible = isSelf || canReviewProfileRecords;
   const applicationsVisible = isSelf || can("view:staff_applications") || can("view:staff_applications_bypass");
   const tabs: TabItem<Tab>[] = [
     { value: "overview", label: "Overview" },
     ...(canSeeEvaluations ? [{ value: "evaluations" as const, label: "Evaluations", count: completedEvals.length }] : []),
     { value: "training", label: "Training" },
     ...(recordsVisible ? [{ value: "records" as const, label: "Records", count: data.records.length }] : []),
-    { value: "history", label: "History", count: history.length },
+    ...(can("view:staff_history") ? [{ value: "history" as const, label: "History", count: history.length }] : []),
     ...(applicationsVisible ? [{ value: "applications" as const, label: "Applications" }] : []),
   ];
 
@@ -448,20 +412,14 @@ export function StaffProfileView({ staffId, backHref }: { staffId: string; backH
         </div>
       )}
 
-      {tab === "records" && <RecordsTab staffId={staffId} records={data.records} canSeeAll={can("view:staff_records")} canWrite={can("manage:staff_records") && !readOnly} onChanged={reload} />}
+      {tab === "records" && <RecordsTab staffId={staffId} records={data.records} canSeeAll={canReviewProfileRecords} canWrite={can("manage:staff_records") && !readOnly} onChanged={reload} />}
 
       {tab === "history" && (
         history.length === 0 ? (
           <EmptyState emoji="" title="No history yet" description="Promotions, standing changes and milestones will appear here." />
         ) : (
           <Card>
-            <Timeline
-              groupByYear
-              entries={history.map((h) => {
-                const meta = HISTORY_META[h.type];
-                return { id: h.id, date: h.date, icon: meta.icon, color: meta.hex, title: `${meta.label} · ${historyTitle(h.type, h.from, h.to)}`, description: h.note, meta: h.actorId ? <span className="text-xs text-subtle">by {get(h.actorId)?.displayName ?? "Administration"}</span> : null } satisfies TimelineEntry;
-              })}
-            />
+            <StaffHistoryTimeline events={history} nameOf={(id) => get(id)?.displayName} />
           </Card>
         )
       )}

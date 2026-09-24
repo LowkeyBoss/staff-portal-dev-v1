@@ -51,9 +51,10 @@ function Tools() {
   const [rotateFor, setRotateFor] = useState<string | null>(null);
 
   const { data, loading, error, reload, setData } = useAsync(() => permissionsService.list(), [], { key: "permissions:overrides" });
-  const overrides = data ?? [];
+  const overrides = useMemo(() => data ?? [], [data]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- A scope change or async staff load resets the target selector.
     setTarget(scope === "rank" ? ROLE_ORDER[0]! : staff[0]?.id ?? "");
   }, [scope, staff]);
 
@@ -194,7 +195,7 @@ function Tools() {
 
         <Card>
           <CardHeader title="Token rotation" description="Force a staff member to re-authenticate on every device by invalidating their issued tokens." icon={KeyRound} />
-          <p className="mb-4 text-sm leading-6 text-muted">Permission changes do not require token rotation. Rotating increments the account's token version. Any access token carrying an older version is rejected immediately, so the member is signed out and must sign in again.</p>
+          <p className="mb-4 text-sm leading-6 text-muted">Permission changes do not require token rotation. Rotating increments the account&apos;s token version. Any access token carrying an older version is rejected immediately, so the member is signed out and must sign in again.</p>
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
             <Field label="Staff member" htmlFor="tr-staff" className="flex-1">
               <SelectMenu ariaLabel="Staff member" value={rotateFor ?? ""} onChange={(v) => setRotateFor(v || null)} options={[{ value: "", label: "Select a staff member" }, ...staff.map((s) => ({ value: s.id, label: s.displayName, description: ROLE_META[s.role].label, color: ROLE_META[s.role].hex }))]} />

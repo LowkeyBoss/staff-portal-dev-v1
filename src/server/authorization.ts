@@ -37,7 +37,7 @@ export async function authorizationFor(actor: AccountRow, cookie: string | null)
     if (!actorCan(p)) return false;
     if (!targetId) return true;
     // Read-only intersection: no mutation, administrative action or sensitive IP data.
-    return p.startsWith("view:") && p !== "view:impersonation" && p !== "view:ip_details" && evaluatePermission(identity(subject), p, overrides);
+    return p.startsWith("view:") && p !== "view:impersonation" && p !== "view:ip_details" && p !== "view:staff_records" && evaluatePermission(identity(subject), p, overrides);
   });
   // Effective revision changes only when this session's view changes. An Owner
   // editing someone else's policy should not lose open forms every time they save.

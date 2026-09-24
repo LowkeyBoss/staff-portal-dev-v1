@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,7 +11,8 @@ const require = createRequire(import.meta.url);
 export function loader({ env = {}, stubs = {} } = {}) {
   const cache = new Map();
   function load(file) {
-    const absolute = path.resolve(root, file);
+    const base = path.resolve(root, file);
+    const absolute = [base, `${base}.ts`, `${base}.tsx`].find((candidate) => existsSync(candidate)) ?? base;
     if (cache.has(absolute)) return cache.get(absolute).exports;
     const cjsModule = { exports: {} };
     cache.set(absolute, cjsModule);
@@ -19,8 +20,8 @@ export function loader({ env = {}, stubs = {} } = {}) {
     function resolve(spec) {
       if (spec in stubs) return stubs[spec];
       if (spec === "server-only") return {};
-      if (spec.startsWith("@/")) return load(`src/${spec.slice(2)}${spec === "@/db" ? "/index" : ""}.ts`);
-      if (spec.startsWith(".")) return load(path.resolve(path.dirname(absolute), `${spec}.ts`));
+      if (spec.startsWith("@/")) return load(`src/${spec.slice(2)}${spec === "@/db" ? "/index" : ""}`);
+      if (spec.startsWith(".")) return load(path.resolve(path.dirname(absolute), spec));
       return require(spec);
     }
     vm.runInThisContext(`(function(require,module,exports,process){${code}\n})`, { filename: absolute })(resolve, cjsModule, cjsModule.exports, { env });

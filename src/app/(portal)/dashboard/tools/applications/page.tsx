@@ -77,6 +77,7 @@ function Applications() {
   const [submissionsError, setSubmissionsError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [selectedSubmission, setSelectedSubmission] = useState<string | null>(null);
+  const [transitionConfirm, setTransitionConfirm] = useState<{ form: ApplicationForm; action: "publish" | "archive" | "restore" | "activate" } | null>(null);
 
   const submissionsRequest = useRef(0);
   const loadSubmissions = useCallback(async (q: string) => {
@@ -160,6 +161,7 @@ function Applications() {
     const label = { publish: "Draft published", archive: "Form archived", restore: "Archived form restored", activate: "Active form changed" }[action];
     const next = await updateSnapshot(() => applicationsService.transitionForm(form.id, action), label);
     if (next && action === "publish") setTab("forms");
+    return !!next;
   };
 
   const createDraft = async (input: ApplicationFormInput) => {
@@ -255,7 +257,7 @@ function Applications() {
         onEdit={openEditor}
         onPreview={setPreview}
         onDuplicate={setDuplicateSource}
-        onTransition={onTransition}
+        onTransition={(form, action) => setTransitionConfirm({ form, action })}
       />}
 
       {visibleTab === "submissions" && canViewSubmissions && <SubmissionsPanel
@@ -273,17 +275,23 @@ function Applications() {
 
       {visibleTab === "availability" && <StatusHistory events={data.statusHistory} forms={data.forms} getName={(id) => id === "DEMO-SYSTEM" ? "Demo system" : get(id)?.displayName ?? "Manager"} />}
 
-      <Modal open={createOpen && canCreateForms} onClose={() => setCreateOpen(false)} title="Create a form version" description="Version labels are assigned manually and remain attached to historical submissions." size="md">
+      <Modal open={createOpen && canCreateForms} closeDisabled={busy} onClose={() => setCreateOpen(false)} title="Create a form version" description="Version labels are assigned manually and remain attached to historical submissions." size="md">
         <CreateDraftForm busy={busy} onCancel={() => setCreateOpen(false)} onCreate={(input) => void createDraft(input)} />
       </Modal>
-      <Modal open={!!editing && canEditForms} onClose={requestCloseEditor} title={editing ? `Edit draft · ${editing.versionLabel}` : "Edit form draft"} description="Draft changes stay unpublished until an authorized manager publishes this version." size="xl">
+      <Modal open={!!editing && canEditForms} closeDisabled={busy} onClose={requestCloseEditor} title={editing ? `Edit draft · ${editing.versionLabel}` : "Edit form draft"} description="Draft changes stay unpublished until an authorized manager publishes this version." size="xl">
         {editing && <ApplicationFormBuilder key={editing.id} form={editing} busy={busy} onCancel={requestCloseEditor} onDirtyChange={setEditingDirty} onPreview={setPreview} onSave={(input) => void saveDraft(editing, input)} />}
       </Modal>
+      <ConfirmDialog open={!!transitionConfirm} onClose={() => setTransitionConfirm(null)} loading={busy}
+        title={`${transitionConfirm?.action === "restore" ? "Restore" : transitionConfirm?.action === "archive" ? "Archive" : transitionConfirm?.action === "activate" ? "Activate" : "Publish"} version ${transitionConfirm?.form.versionLabel ?? ""}?`}
+        description={transitionConfirm?.action === "restore" ? "The historical form version is restored without changing its content." : transitionConfirm?.action === "archive" ? "This version will no longer be available as an active public form." : transitionConfirm?.action === "publish" ? "A published form version is immutable. Verify its preview before continuing." : "The selected published version becomes active for new applications."}
+        confirmLabel={transitionConfirm?.action === "restore" ? "Restore version" : transitionConfirm?.action === "archive" ? "Archive version" : transitionConfirm?.action === "activate" ? "Activate version" : "Publish version"}
+        variant={transitionConfirm?.action === "archive" ? "warning" : "info"}
+        onConfirm={async () => { if (transitionConfirm && await onTransition(transitionConfirm.form, transitionConfirm.action)) setTransitionConfirm(null); }} />
       <ConfirmDialog open={discardEditingOpen} onClose={() => setDiscardEditingOpen(false)} variant="warning" confirmLabel="Discard changes" title="Discard unsaved form changes?" description="The saved draft will remain unchanged. Your current edits will be lost." onConfirm={discardEditor} />
       <Modal open={!!preview} onClose={() => setPreview(null)} title={preview ? `Preview · ${preview.title}` : "Application preview"} description={preview ? `Version ${preview.versionLabel} · preview only` : undefined} size="lg">
         {preview && <ApplicationFormRenderer key={preview.id} form={preview} submitLabel="Preview only" onSubmit={() => toast.info("Preview only", "This preview does not submit or store a response.")} />}
       </Modal>
-      <Modal open={!!duplicateSource && canManageVersions} onClose={() => setDuplicateSource(null)} title="Duplicate form version" description="The source version remains unchanged. A new immutable version label is required when you publish." size="sm">
+      <Modal open={!!duplicateSource && canManageVersions} closeDisabled={busy} onClose={() => setDuplicateSource(null)} title="Duplicate form version" description="The source version remains unchanged. A new immutable version label is required when you publish." size="sm">
         {duplicateSource && <DuplicateFormDialog busy={busy} source={duplicateSource} onCancel={() => setDuplicateSource(null)} onDuplicate={(version) => void duplicateDraft(duplicateSource, version)} />}
       </Modal>
     </div>
@@ -666,9 +674,10 @@ function SubmissionCard({ submission, expanded, onToggle, onUpdate, canManage }:
           <p className="mt-1 break-all text-sm text-muted">{submission.applicantEmail}</p>
           <p className="mt-1 text-xs text-subtle">{submission.formSnapshot.title} · version {submission.formVersion} · form source {applicationSourceLabel(submission.formSnapshot.source)}{sourceMetadataText(submission.formSnapshot.sourceMetadata, "sourceVersion") ? ` · original form version ${sourceMetadataText(submission.formSnapshot.sourceMetadata, "sourceVersion")}` : ""} · submitted {formatDate(submission.submittedAt, "long")} · {Object.keys(submission.answers ?? {}).length} responses</p>
         </div>
-        <Button variant="secondary" size="sm" onClick={onToggle} leftIcon={expanded ? <X className="h-4 w-4" /> : <Eye className="h-4 w-4" />}>{expanded ? "Close review" : "Review answers"}</Button>
+        <Button variant="secondary" size="sm" onClick={onToggle} aria-haspopup="dialog" leftIcon={<Eye className="h-4 w-4" />}>Review answers</Button>
       </div>
-      {expanded && <div className="border-t border-border bg-surface-2/40 p-4 sm:p-5">
+      <Modal open={expanded} onClose={onToggle} closeDisabled={saving} title={`Application review · ${submission.applicantName}`} description={`${submission.formSnapshot.title} · version ${submission.formVersion}`} size="xl" bodyClassName="!p-4 sm:!p-6">
+        <div>
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(250px,0.65fr)]">
           <div className="space-y-3">
             <h4 className="text-xs font-semibold uppercase tracking-wider text-subtle">Immutable answer snapshot · form version {submission.formVersion}</h4>
@@ -685,7 +694,8 @@ function SubmissionCard({ submission, expanded, onToggle, onUpdate, canManage }:
             {submission.updatedBy && <p className="text-[11px] text-subtle">Last updated {formatRelative(submission.updatedAt)}</p>}
           </div>
         </div>
-      </div>}
+        </div>
+      </Modal>
     </Card>
   );
 }

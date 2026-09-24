@@ -233,7 +233,7 @@ function TeamOverview({ team, isMentorHere, onUpdated }: { team: Team; isMentorH
             <div>
               <p className="text-sm font-semibold text-fg">{focus.label}</p>
               <p className="mt-0.5 text-sm leading-6 text-muted">{focus.description}</p>
-              {team.focus !== "training" && <p className="mt-2 text-xs text-subtle">Every team also trains and evaluates its own members; this is the team's additional specialism.</p>}
+              {team.focus !== "training" && <p className="mt-2 text-xs text-subtle">Every team also trains and evaluates its own members; this is the team&apos;s additional specialism.</p>}
             </div>
           </div>
         </Card>

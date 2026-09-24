@@ -1,105 +1,112 @@
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/db";
 import { changelogEntries } from "@/db/schema";
+import { DEVELOPMENT_CATEGORIES, newestChangesFirst } from "@/lib/development-log";
+import type { ChangelogCategory } from "@/lib/types";
 import { AccessError, authorize, jsonObject, protectedEndpoint } from "@/server/authorization";
-import { audit, newId, requirePermission, SEMVER_RE } from "@/server/staff-service";
+import { newId, SEMVER_RE } from "@/server/staff-service";
+import { governanceAudit } from "@/server/governance-audit";
 
 export const dynamic = "force-dynamic";
-
-const CATEGORIES = ["added", "changed", "fixed", "removed", "security", "deprecated"];
-
-function mapEntry(row: typeof changelogEntries.$inferSelect) {
+type Row = typeof changelogEntries.$inferSelect;
+function project(row: Row) {
   return {
-    id: row.id, version: row.version, title: row.title, summary: row.summary ?? "",
-    sections: (row.sections ?? []) as Array<{ category: string; items: string[] }>,
+    id: row.id, title: row.title, category: row.category as ChangelogCategory | null,
+    description: row.summary, recordedAt: row.recordedAt?.toISOString() ?? row.releasedAt?.toISOString() ?? null,
+    precision: row.recordedAt ? "time" as const : row.releasedAt ? "date" as const : null,
+    version: row.version || null, build: row.build, source: row.source, author: row.createdByName,
     status: row.status as "draft" | "published" | "archived",
-    releasedAt: row.releasedAt?.toISOString() ?? null,
-    createdBy: row.createdBy ?? null, createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString(),
+    // Old release bundles have sections; new individual changes do not.
+    ...(row.category ? {} : { legacySections: row.sections as Array<{ category: ChangelogCategory; items: string[] }> }),
+    createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString(),
   };
 }
-
-/**
- * GET /api/changelogs — published entries for everyone; drafts and archived
- * entries are included only for manage:changelog holders.
- */
-export const GET = protectedEndpoint(async (request) => {
-  const auth = await authorize(request);
-  const manager = auth.permissions.includes("manage:changelog");
-  const rows = await getDb().select().from(changelogEntries).orderBy(desc(changelogEntries.releasedAt), desc(changelogEntries.createdAt)).limit(300);
-  return NextResponse.json({ entries: rows.filter((row) => manager || row.status === "published").map(mapEntry) });
-});
-
-function normalizeSections(value: unknown): Array<{ category: string; items: string[] }> {
-  if (!Array.isArray(value) || value.length === 0 || value.length > 6) throw new AccessError(400, "invalid_input", "Provide 1 to 6 changelog sections.");
-  return value.map((section) => {
-    if (!section || typeof section !== "object") throw new AccessError(400, "invalid_input", "Invalid section.");
-    const { category, items } = section as Record<string, unknown>;
-    if (typeof category !== "string" || !CATEGORIES.includes(category)) throw new AccessError(400, "invalid_input", `Section category must be one of: ${CATEGORIES.join(", ")}.`);
-    if (!Array.isArray(items) || items.length === 0 || items.length > 20) throw new AccessError(400, "invalid_input", "Each section needs 1 to 20 items.");
-    return { category, items: items.map((item) => (typeof item === "string" ? item.trim().slice(0, 200) : "")).filter(Boolean) };
-  });
+function safeText(value: unknown, label: string, limit: number, required = false): string | null {
+  if (value == null && !required) return null;
+  if (typeof value !== "string" || value.trim().length > limit || (required && !value.trim())) throw new AccessError(400, "invalid_input", `${label} must be ${required ? `1–${limit}` : `at most ${limit}`} characters.`);
+  return value.trim() || null;
+}
+function safeCategory(value: unknown): ChangelogCategory {
+  if (typeof value !== "string" || !(DEVELOPMENT_CATEGORIES as readonly string[]).includes(value)) throw new AccessError(400, "invalid_input", "Choose a semantic category.");
+  return value as ChangelogCategory;
+}
+function optionalVersion(value: unknown): string {
+  const version = safeText(value, "Version", 60);
+  if (version && !SEMVER_RE.test(version)) throw new AccessError(400, "invalid_input", "Version metadata must be semantic.");
+  return version ?? "";
+}
+function noClientTime(body: Record<string, unknown>) {
+  if (["recordedAt", "releasedAt", "createdAt", "updatedAt", "author", "createdBy"].some((key) => key in body)) throw new AccessError(400, "invalid_input", "Log timestamps and authors are assigned by the server.");
+}
+async function findRow(id: unknown): Promise<Row> {
+  const [row] = typeof id === "string" && id.length <= 128 ? await getDb().select().from(changelogEntries).where(eq(changelogEntries.id, id)).limit(1) : [];
+  if (!row) throw new AccessError(404, "not_found", "Log entry not found.");
+  if (!row.category) throw new AccessError(409, "legacy", "Historical release bundles are read-only. Add an individual log entry instead.");
+  return row;
 }
 
-/** POST /api/changelogs — create a release entry (Global Permissions Manager grant). */
-export const POST = protectedEndpoint(async (request) => {
-  const auth = await authorize(request, undefined, { mutation: true });
-  requirePermission(auth, "manage:changelog");
-  const body = await jsonObject(request);
-  const version = typeof body.version === "string" ? body.version.trim() : "";
-  if (!SEMVER_RE.test(version)) throw new AccessError(400, "invalid_input", "Version must be semantic, for example 2.1.0.");
-  const title = typeof body.title === "string" ? body.title.trim().slice(0, 120) : "";
-  if (!title) throw new AccessError(400, "invalid_input", "Provide a release title.");
-  const summary = typeof body.summary === "string" ? body.summary.trim().slice(0, 1000) : "";
-  const sections = normalizeSections(body.sections);
-  const status = body.status === "published" ? "published" : "draft";
-  let releasedAt: Date | null = null;
-  if (body.releasedAt !== undefined && body.releasedAt !== null) {
-    if (typeof body.releasedAt !== "string") throw new AccessError(400, "invalid_input", "Invalid release date.");
-    releasedAt = new Date(body.releasedAt);
-    if (Number.isNaN(releasedAt.getTime())) throw new AccessError(400, "invalid_input", "Invalid release date.");
-  } else if (status === "published") {
-    releasedAt = new Date();
-  }
-  const [row] = await getDb().insert(changelogEntries).values({ id: newId(), version, title, summary, sections, status, releasedAt, createdBy: auth.actor.id, createdByName: auth.actor.displayName }).returning();
-  await audit(auth, "changelog.created", `Created changelog entry ${version} (${status})`, { id: row!.id, displayName: version }, null);
-  return NextResponse.json({ entry: mapEntry(row!) });
+/** Dated changes first; old releases with only a known date or no date follow. */
+export const GET = protectedEndpoint(async (request) => {
+  const auth = await authorize(request, "view:dashboard", { passive: true });
+  const manager = auth.permissions.includes("manage:changelog");
+  const rows = await getDb().select().from(changelogEntries).orderBy(sql`${changelogEntries.recordedAt} DESC NULLS LAST`, sql`${changelogEntries.releasedAt} DESC NULLS LAST`, desc(changelogEntries.createdAt)).limit(500);
+  return NextResponse.json({ entries: newestChangesFirst(rows.filter((row) => manager || row.status === "published").map(project)) });
 });
 
-/** PATCH /api/changelogs — edit or publish/archive an entry. */
-export const PATCH = protectedEndpoint(async (request) => {
-  const auth = await authorize(request, undefined, { mutation: true });
-  requirePermission(auth, "manage:changelog");
+/** Every new change gets the database clock's exact timestamp on insertion. */
+export const POST = protectedEndpoint(async (request) => {
+  const auth = await authorize(request, "manage:changelog", { mutation: true });
   const body = await jsonObject(request);
-  const id = typeof body.id === "string" ? body.id : "";
-  const [entry] = id ? await getDb().select().from(changelogEntries).where(eq(changelogEntries.id, id)).limit(1) : [];
-  if (!entry) throw new AccessError(404, "not_found", "Changelog entry not found.");
+  noClientTime(body);
+  const status = body.status === "draft" ? "draft" : body.status === "published" ? "published" : null;
+  if (!status) throw new AccessError(400, "invalid_input", "Choose draft or published.");
+  const values = {
+    id: newId(), title: safeText(body.title, "Title", 140, true)!, summary: safeText(body.description, "Description", 4000, true)!,
+    category: safeCategory(body.category), version: optionalVersion(body.version), sections: [], status,
+    build: safeText(body.build, "Build", 120), source: safeText(body.source, "Source", 120),
+    recordedAt: sql`clock_timestamp()`, createdBy: auth.actor.id, createdByName: auth.actor.displayName,
+  };
+  const row = await getDb().transaction(async (tx) => {
+    const [saved] = await tx.insert(changelogEntries).values(values).returning();
+    await governanceAudit(tx, auth, "changelog.created", "Created a development log entry", { id: saved!.id, displayName: saved!.title }, "changelog");
+    return saved!;
+  });
+  return NextResponse.json({ entry: project(row) }, { status: 201 });
+});
+
+export const PATCH = protectedEndpoint(async (request) => {
+  const auth = await authorize(request, "manage:changelog", { mutation: true });
+  const body = await jsonObject(request);
+  noClientTime(body);
+  const row = await findRow(body.id);
   const patch: Partial<typeof changelogEntries.$inferInsert> = { updatedAt: new Date() };
-  if (body.title !== undefined) {
-    const title = typeof body.title === "string" ? body.title.trim().slice(0, 120) : "";
-    if (!title) throw new AccessError(400, "invalid_input", "Title cannot be empty.");
-    patch.title = title;
-  }
-  if (body.summary !== undefined) patch.summary = typeof body.summary === "string" ? body.summary.trim().slice(0, 1000) : "";
-  if (body.sections !== undefined) patch.sections = normalizeSections(body.sections);
+  if (body.title !== undefined) patch.title = safeText(body.title, "Title", 140, true)!;
+  if (body.description !== undefined) patch.summary = safeText(body.description, "Description", 4000, true)!;
+  if (body.category !== undefined) patch.category = safeCategory(body.category);
+  if (body.version !== undefined) patch.version = optionalVersion(body.version);
+  if (body.build !== undefined) patch.build = safeText(body.build, "Build", 120);
+  if (body.source !== undefined) patch.source = safeText(body.source, "Source", 120);
   if (body.status !== undefined) {
     if (body.status !== "draft" && body.status !== "published" && body.status !== "archived") throw new AccessError(400, "invalid_input", "Unknown status.");
     patch.status = body.status;
-    if (body.status === "published" && !entry.releasedAt) patch.releasedAt = new Date();
   }
-  const [row] = await getDb().update(changelogEntries).set(patch).where(eq(changelogEntries.id, entry.id)).returning();
-  await audit(auth, "changelog.updated", `Updated changelog entry ${entry.version}`, { id: entry.id, displayName: entry.version }, JSON.stringify({ status: patch.status ?? undefined }));
-  return NextResponse.json({ entry: mapEntry(row!) });
+  const updated = await getDb().transaction(async (tx) => {
+    const [saved] = await tx.update(changelogEntries).set(patch).where(eq(changelogEntries.id, row.id)).returning();
+    if (!saved) throw new AccessError(404, "not_found", "Log entry not found.");
+    await governanceAudit(tx, auth, "changelog.updated", "Updated a development log entry", { id: saved.id, displayName: saved.title }, "changelog");
+    return saved;
+  });
+  return NextResponse.json({ entry: project(updated) });
 });
 
-/** DELETE /api/changelogs — remove an entry. */
 export const DELETE = protectedEndpoint(async (request) => {
-  const auth = await authorize(request, undefined, { mutation: true });
-  requirePermission(auth, "manage:changelog");
-  const id = new URL(request.url).searchParams.get("id") ?? "";
-  const [entry] = id ? await getDb().select().from(changelogEntries).where(eq(changelogEntries.id, id)).limit(1) : [];
-  if (!entry) throw new AccessError(404, "not_found", "Changelog entry not found.");
-  await getDb().delete(changelogEntries).where(eq(changelogEntries.id, entry.id));
-  await audit(auth, "changelog.removed", `Removed changelog entry ${entry.version}`, { id: entry.id, displayName: entry.version }, null, "warning");
+  const auth = await authorize(request, "manage:changelog", { mutation: true });
+  const row = await findRow(new URL(request.url).searchParams.get("id"));
+  await getDb().transaction(async (tx) => {
+    const [deleted] = await tx.delete(changelogEntries).where(eq(changelogEntries.id, row.id)).returning({ id: changelogEntries.id });
+    if (!deleted) throw new AccessError(404, "not_found", "Log entry not found.");
+    await governanceAudit(tx, auth, "changelog.removed", "Removed a development log entry", { id: row.id, displayName: row.title }, "changelog", "warning");
+  });
   return NextResponse.json({ ok: true });
 });
