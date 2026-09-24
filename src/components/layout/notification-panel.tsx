@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Bell, Cake, CheckCheck, ClipboardList, GraduationCap, Inbox, KeyRound, Megaphone, Sparkles, TriangleAlert, TrendingUp } from "lucide-react";
+import { Bell, Cake, CheckCheck, ClipboardList, FileText, GraduationCap, Inbox, KeyRound, Megaphone, Sparkles, TriangleAlert, TrendingUp } from "lucide-react";
 import type { NotificationType } from "@/lib/types";
 import { cn, formatRelative } from "@/lib/utils";
 import { useNotifications } from "@/providers/notifications-provider";
@@ -18,6 +18,8 @@ export const NOTIFICATION_ICONS: Record<NotificationType, { icon: typeof Bell; c
   request: { icon: Inbox, cls: "bg-cyan-500/15 text-cyan-500" },
   warning: { icon: TriangleAlert, cls: "bg-orange-500/15 text-orange-500" },
   security: { icon: KeyRound, cls: "bg-red-500/15 text-red-500" },
+  document: { icon: FileText, cls: "bg-emerald-500/15 text-emerald-500" },
+  application: { icon: ClipboardList, cls: "bg-violet-500/15 text-violet-500" },
   system: { icon: Sparkles, cls: "bg-zinc-500/15 text-zinc-500" },
 };
 
@@ -39,7 +41,7 @@ export function NotificationPanel() {
       {shown.length === 0 ? (
         <div className="px-3 py-10 text-center">
           <Bell className="mx-auto h-6 w-6 text-subtle" />
-          <p className="mt-2 text-sm font-medium text-fg">You're all caught up</p>
+          <p className="mt-2 text-sm font-medium text-fg">You’re all caught up</p>
           <p className="text-xs text-muted">New notifications will appear here.</p>
         </div>
       ) : (

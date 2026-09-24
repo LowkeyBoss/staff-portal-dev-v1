@@ -33,7 +33,10 @@ const LOGIN_ACTIONS = new Set([
 ]);
 
 export class DemoAccessError extends Error {
-  code = "forbidden";
+  constructor(message: string, public code = "forbidden") {
+    super(message);
+    this.name = "DemoAccessError";
+  }
 }
 
 /** The demo's effective identity: the signed-in seed account plus any rank override. */
@@ -56,7 +59,14 @@ function actor(): { id: string; role: Role; status: string } {
 
 function can(permission: Permission): boolean {
   const me = actor();
-  return evaluatePermission(me, permission, getState().overrides);
+  const overrides = getState().overrides;
+  const actorAllowed = evaluatePermission(me, permission, overrides);
+  if (!isDemoImpersonating()) return actorAllowed;
+  if (!permission.startsWith("view:") || permission === "view:impersonation" || permission === "view:ip_details") return false;
+  const targetId = typeof window === "undefined" ? null : window.localStorage.getItem(APP_CONFIG.storage.impersonation);
+  const target = targetId ? findStaff(targetId) : null;
+  if (!target) return false;
+  return actorAllowed && evaluatePermission({ id: target.id, role: target.role, status: target.account.status }, permission, overrides);
 }
 
 /**
@@ -66,8 +76,18 @@ function can(permission: Permission): boolean {
  * Deliberately not named `require`: that identifier is shadowed by the
  * CommonJS `require` when this module is transpiled, which breaks its imports.
  */
+export function isDemoImpersonating(): boolean {
+  if (typeof window === "undefined") return false;
+  return !!window.localStorage.getItem(APP_CONFIG.storage.impersonation);
+}
+
+export function requireDemoNotImpersonating(): void {
+  if (isDemoImpersonating()) throw new DemoAccessError("Changes are blocked in read-only impersonation.");
+}
+
 export function requireDemoPermission(permission: Permission): void {
   if (!can(permission)) throw new DemoAccessError("You do not have access to this operation.");
+  if (isDemoImpersonating() && !permission.startsWith("view:")) requireDemoNotImpersonating();
 }
 
 /**
@@ -77,8 +97,7 @@ export function requireDemoPermission(permission: Permission): void {
  */
 export function demoActor(): { id: string; role: Role; status: string; permissions: Permission[] } {
   const me = actor();
-  const overrides = getState().overrides;
-  return { ...me, permissions: PERMISSION_KEYS.filter((p) => evaluatePermission(me, p, overrides)) };
+  return { ...me, permissions: PERMISSION_KEYS.filter((permission) => can(permission)) };
 }
 
 /** Accounts within the caller's rank ceiling (plus their own account). */

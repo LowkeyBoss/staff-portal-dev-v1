@@ -8,6 +8,7 @@ import type {
   ChangelogCategory, ChangelogEntry, StaffRecord, StaffRecordKind,
 } from "@/lib/types";
 import type { DiffLine, DocumentRevision, DocumentType, PortalDocument } from "@/lib/documents";
+import type { ApplicationForm, ApplicationFormInput, ApplicationManagerSnapshot, ApplicationPrivacySetting, ApplicationProfileHistoryItem, ApplicationPublicState, ApplicationSubmission, ApplicationSubmitInput, ApplicationSubmissionStatus } from "@/lib/applications";
 
 /**
  * Service contracts. The UI only ever talks to these interfaces.
@@ -132,6 +133,9 @@ export interface SaveDraftInput {
   tags?: string[];
   content?: string;
   sections?: { id?: string; heading: string; body: string }[];
+  /** Optimistic conflict guard for an isolated collaborator draft. */
+  baseDocumentUpdatedAt?: string;
+  collaboratorDraftUpdatedAt?: string | null;
 }
 
 export interface DocumentCompareResult {
@@ -150,18 +154,21 @@ export interface DocumentsAdminService {
   get(type: DocumentType, slug: string): Promise<PortalDocument | null>;
   create(input: CreateDocumentInput): Promise<PortalDocument>;
   saveDraft(id: string, patch: SaveDraftInput): Promise<PortalDocument>;
-  /** Version numbers are derived by the service; callers only pick the bump size. */
-  publish(id: string, options?: { changeSummary?: string; bump?: "major" | "minor" | "patch" }): Promise<PortalDocument>;
+  /** Version classification is derived from document structure; callers cannot pick a bump. */
+  publish(id: string, options?: { changeSummary?: string }): Promise<PortalDocument>;
   setHidden(id: string, hidden: boolean): Promise<PortalDocument>;
   archive(id: string): Promise<PortalDocument>;
   restoreArchived(id: string): Promise<PortalDocument>;
   reorder(type: DocumentType, order: string[]): Promise<PortalDocument[]>;
   revisions(documentId: string): Promise<DocumentRevision[]>;
   compare(documentId: string, fromRevisionId: string, toRevisionId?: string): Promise<DocumentCompareResult>;
-  /** Restoring republishes the old content as a brand new version. */
+  /** Restore points the current content at an existing revision without adding history or a version. */
   restoreRevision(documentId: string, revisionId: string): Promise<PortalDocument>;
   addCollaborator(documentId: string, staffId: string): Promise<PortalDocument>;
+  acknowledgeCollaborator(documentId: string): Promise<PortalDocument>;
   removeCollaborator(documentId: string, staffId: string): Promise<PortalDocument>;
+  acceptCollaboratorDraft(documentId: string, staffId: string): Promise<PortalDocument>;
+  dismissCollaboratorDraft(documentId: string, staffId: string): Promise<PortalDocument>;
 }
 
 export interface HandbookService {
@@ -524,6 +531,17 @@ export interface TeamService {
 }
 
 export interface ApplicationsService {
-  get(): Promise<StaffApplicationSettings>;
-  set(patch: Partial<Pick<StaffApplicationSettings, "open" | "closedMessage" | "opensAt">>, actorId: string): Promise<StaffApplicationSettings>;
+  get(): Promise<ApplicationManagerSnapshot>;
+  set(patch: Partial<Pick<StaffApplicationSettings, "open" | "closedMessage" | "opensAt" | "activeFormId">>, actorId?: string): Promise<ApplicationManagerSnapshot>;
+  createForm(input: ApplicationFormInput): Promise<ApplicationManagerSnapshot>;
+  saveForm(id: string, input: ApplicationFormInput): Promise<ApplicationManagerSnapshot>;
+  duplicateForm(id: string, versionLabel: string): Promise<ApplicationManagerSnapshot>;
+  transitionForm(id: string, action: "publish" | "archive" | "restore" | "activate", force?: boolean): Promise<ApplicationManagerSnapshot>;
+  listSubmissions(query?: string): Promise<ApplicationSubmission[]>;
+  updateSubmission(input: { id: string; status?: ApplicationSubmissionStatus; applicantStaffId?: string | null }): Promise<ApplicationSubmission[]>;
+  getPublic(): Promise<ApplicationPublicState>;
+  submitPublic(input: ApplicationSubmitInput): Promise<{ message: string }>;
+  getProfileHistory(staffId: string): Promise<ApplicationProfileHistoryItem[]>;
+  getPrivacy(): Promise<ApplicationPrivacySetting>;
+  setPrivacy(showHistory: boolean): Promise<ApplicationPrivacySetting>;
 }

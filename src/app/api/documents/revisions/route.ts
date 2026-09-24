@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { AccessError, authorize, DOCUMENT_MAX_BODY_BYTES, jsonObject, protectedEndpoint } from "@/server/authorization";
 import { diffLines, diffStats } from "@/lib/documents";
-import { getDocumentById, listRevisions, loadEditable, restoreRevision, canViewManaged } from "@/server/documents-service";
+import { getDocumentById, listRevisions, restoreRevision, canViewManaged } from "@/server/documents-service";
 
 export const dynamic = "force-dynamic";
 
@@ -40,8 +40,8 @@ export const GET = protectedEndpoint(async (request) => {
 });
 
 /**
- * POST /api/documents/revisions — restore a previous version.
- * The restore appends a new version; earlier history is never rewritten.
+ * POST /api/documents/revisions — promote historical content to the current document.
+ * Restore does not append a revision/version; the audit log records the action.
  */
 export const POST = protectedEndpoint(async (request) => {
   const auth = await authorize(request, undefined, { mutation: true });
@@ -49,6 +49,7 @@ export const POST = protectedEndpoint(async (request) => {
   const documentId = typeof body.documentId === "string" ? body.documentId : "";
   const revisionId = typeof body.revisionId === "string" ? body.revisionId : "";
   if (!documentId || !revisionId) throw new AccessError(400, "invalid_input", "Provide a document and a version.");
-  const doc = await loadEditable(auth, documentId);
+  const doc = await getDocumentById(documentId);
+  if (!doc) throw new AccessError(404, "not_found", "Document not found.");
   return NextResponse.json({ document: await restoreRevision(auth, doc, revisionId) });
 });

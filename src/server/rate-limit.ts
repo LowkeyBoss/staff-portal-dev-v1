@@ -3,10 +3,10 @@ import "server-only";
 /**
  * In-memory sliding-window rate limiter for authentication endpoints (Phase 2).
  *
- * Serverless caveat: state lives per function instance, so the effective budget on a
- * horizontally scaled deployment is per-instance. That still blunts credential-stuffing
- * bursts against a given instance and is the documented Phase 2 scope; a shared-store
- * limiter can replace it later without changing call sites.
+ * Serverless caveat: authentication buckets live per function instance, so the
+ * effective budget on a horizontally scaled deployment is per-instance. Public
+ * Staff Applications use a separate PostgreSQL-backed shared limiter. Replacing
+ * the remaining auth limiter with a shared store is still a later hardening task.
  */
 
 interface Bucket {

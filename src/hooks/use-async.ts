@@ -6,6 +6,8 @@ interface AsyncState<T> {
   data: T | null;
   loading: boolean;
   error: string | null;
+  errorCode: string | null;
+  errorStatus: number | null;
 }
 
 /**
@@ -39,11 +41,14 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[] = [], options:
   const { enabled = true, key } = options;
   const cached = key && cache.has(key) ? (cache.get(key) as T) : null;
 
-  const [state, setState] = useState<AsyncState<T>>({ data: cached, loading: enabled && cached === null, error: null });
+  const [state, setState] = useState<AsyncState<T>>({ data: cached, loading: enabled && cached === null, error: null, errorCode: null, errorStatus: null });
   const [tick, setTick] = useState(0);
   const fnRef = useRef(fn);
-  fnRef.current = fn;
   const requestId = useRef(0);
+
+  useEffect(() => {
+    fnRef.current = fn;
+  }, [fn]);
 
   useEffect(() => {
     if (!enabled) return;
@@ -53,28 +58,39 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[] = [], options:
     const warm = key && cache.has(key) ? (cache.get(key) as T) : null;
 
     // Paint cached data instantly, then revalidate quietly behind it.
-    setState((s) => ({ data: warm ?? s.data, loading: warm === null, error: null }));
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Starting the request is the intentional transition into its pending state.
+    setState((s) => ({ data: warm ?? s.data, loading: warm === null, error: null, errorCode: null, errorStatus: null }));
 
-    const run = () => {
-      const existing = key ? inflight.get(key) : undefined;
-      const promise = existing ?? fnRef.current();
-      if (key && !existing) inflight.set(key, promise as Promise<unknown>);
-      return promise as Promise<T>;
+    const run = (): Promise<T> => {
+      try {
+        const existing = key ? inflight.get(key) : undefined;
+        const promise = existing ?? fnRef.current();
+        if (key && !existing) inflight.set(key, promise as Promise<unknown>);
+        return promise as Promise<T>;
+      } catch (error) {
+        // Synchronous service failures must enter the same settled error state.
+        return Promise.reject(error);
+      }
     };
 
     run()
       .then((data) => {
-        if (generation !== startedGeneration) return;
-        if (key) {
+        const generationUnchanged = generation === startedGeneration;
+        // Invalidation controls cache writes, not the lifetime of the caller's
+        // current request. Discarding here left keyless reads stuck loading when
+        // an audited demo read committed while it was resolving.
+        if (key && generationUnchanged) {
           cache.set(key, data);
           inflight.delete(key);
         }
-        if (id === requestId.current) setState({ data, loading: false, error: null });
+        if (id === requestId.current) setState({ data, loading: false, error: null, errorCode: null, errorStatus: null });
       })
       .catch((err: unknown) => {
-        if (generation !== startedGeneration) return;
-        if (key) inflight.delete(key);
-        if (id === requestId.current) setState((s) => ({ data: s.data, loading: false, error: err instanceof Error ? err.message : "Something went wrong." }));
+        if (key && generation === startedGeneration) inflight.delete(key);
+        const details = typeof err === "object" && err !== null ? err as { code?: unknown; status?: unknown } : {};
+        const errorCode = typeof details.code === "string" ? details.code : null;
+        const errorStatus = typeof details.status === "number" ? details.status : null;
+        if (id === requestId.current) setState((s) => ({ data: s.data, loading: false, error: err instanceof Error ? err.message : "Something went wrong.", errorCode, errorStatus }));
       });
     return () => { idRef.current++; };
     // eslint-disable-next-line react-hooks/exhaustive-deps

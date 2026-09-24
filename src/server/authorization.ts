@@ -8,7 +8,7 @@ import type { PermissionOverride, Role } from "@/lib/types";
 import { findAccountById, publicUser, readImpersonationTarget, readTokenCookie, requirePasswordChanged, resolveSession, type AccountRow } from "./auth";
 
 export class AccessError extends Error {
-  constructor(public status: number, public code: string, message: string) { super(message); }
+  constructor(public status: number, public code: string, message: string, public retryAfterSeconds?: number) { super(message); }
 }
 export interface Authorization {
   actor: AccountRow;

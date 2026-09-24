@@ -365,7 +365,7 @@ export interface ActivityItem {
   createdAt: string;
 }
 
-export type NotificationType = "evaluation" | "evaluation_reminder" | "announcement" | "training" | "birthday" | "promotion" | "request" | "warning" | "security" | "system";
+export type NotificationType = "evaluation" | "evaluation_reminder" | "announcement" | "training" | "birthday" | "promotion" | "request" | "warning" | "security" | "document" | "application" | "system";
 export interface Notification {
   id: string;
   userId: string;
@@ -396,6 +396,8 @@ export type AuditAction =
   | "document.hidden" | "document.unhidden" | "document.reordered" | "document.collaborator_added" | "document.collaborator_removed"
   | "document.relation_added" | "document.relation_removed"
   | "calendar.event_created" | "calendar.event_updated" | "calendar.event_deleted"
+  | "application.form_created" | "application.form_saved" | "application.form_duplicated" | "application.form_published" | "application.form_archived" | "application.form_restored" | "application.form_activated" | "application.settings_changed" | "application.submitted" | "application.submission_updated" | "application.history_viewed" | "application.history_viewed_bypass" | "application.privacy_changed"
+  | "document.collaborator_acknowledged" | "document.collaborator_draft_saved" | "document.collaborator_draft_accepted" | "document.collaborator_draft_dismissed"
   | "settings.updated";
 
 export type AuditSeverity = "info" | "notice" | "warning" | "critical";
@@ -548,21 +550,13 @@ export interface AppearanceSettings {
   parallax: boolean;
   /** Where the persistent navigation lives. Default "left" (the original layout). */
   sidebarOrientation: "left" | "right";
-  /**
-   * Browser hover-preview behaviour for internal navigation. When enabled, shell
-   * navigation renders real anchors (the browser may show the destination URL).
-   * When disabled (default) it uses button navigation, so the app itself does
-   * not expose route destinations. Browsers still draw their own UI; only what
-   * the app controls is affected.
-   */
-  linkPreview: boolean;
   /** Motion and effects level. "enabled" is the default; "reduced" honors prefers-reduced-motion. */
   effects: "enabled" | "reduced" | "disabled";
   /** Multiplier for decorative effects (ambient background glow and drift). 1 = normal. */
   effectsIntensity: number;
   scrollbars: "hidden" | "default" | "accent";
   density: "comfortable" | "compact";
-  /** Show the browser-style URL/breadcrumb bar under the top navigation. */
+  /** Show the in-app breadcrumb/location strip under the top navigation; unrelated to native browser status chrome. */
   urlBar: boolean;
   reduceMotion: boolean;
   confirmDestructive: boolean;
@@ -588,7 +582,6 @@ export const DEFAULT_APPEARANCE: AppearanceSettings = {
   vignette: false,
   parallax: false,
   sidebarOrientation: "left",
-  linkPreview: false,
   effects: "enabled",
   effectsIntensity: 1,
   scrollbars: "accent",
@@ -704,9 +697,11 @@ export interface EvaluationSchedule {
 
 export interface StaffApplicationSettings {
   open: boolean;
-  /** Shown to members when applications are closed. */
+  /** Shown to applicants when applications are closed. */
   closedMessage: string;
   opensAt: string | null;
+  /** Exact immutable published form version used for new submissions. */
+  activeFormId: string | null;
   updatedBy: string | null;
   updatedAt: string;
 }

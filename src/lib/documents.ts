@@ -27,6 +27,30 @@ export interface DocumentCollaborator {
   role: string;
   addedBy: string | null;
   createdAt: string;
+  /** Acknowledgement is required before a collaborator can save an isolated draft. */
+  acknowledgedAt: string | null;
+}
+
+export interface DocumentCollaboratorDraftPayload {
+  title: string;
+  description: string;
+  slug: string;
+  category: ResourceCategoryKey | null;
+  tags: string[];
+  content: string;
+  sections: DocumentSection[];
+}
+
+export interface DocumentCollaboratorDraft {
+  id: string;
+  staffId: string;
+  payload: DocumentCollaboratorDraftPayload;
+  /** Timestamp of the author copy from which this contribution started. */
+  baseDocumentUpdatedAt: string;
+  createdAt: string;
+  updatedAt: string;
+  /** Derived during hydration; true when the author copy changed since this draft began. */
+  conflicted: boolean;
 }
 
 export interface DocumentRelation {
@@ -90,6 +114,8 @@ export interface PortalDocument {
   createdAt: string;
   updatedAt: string;
   collaborators: DocumentCollaborator[];
+  /** Restricted management data; always stripped from reader-facing projections. */
+  collaboratorDrafts: DocumentCollaboratorDraft[];
   relations: DocumentRelation[];
 }
 
@@ -181,10 +207,69 @@ export function parseVersion(version: string): [number, number, number] {
 
 export type VersionBump = "major" | "minor" | "patch";
 
+export interface DocumentChangeClassification {
+  bump: VersionBump;
+  reason: string;
+  previousWords: number;
+  removedWords: number;
+  previousSections: number;
+  removedSections: number;
+}
+
+export type DocumentVersionInput = Pick<PortalDocument, "type" | "content" | "sections">;
+
 /**
- * Deterministic automatic increment. Admins never type a version number.
- * Minor is the default for a content revision; patch is used for metadata-only
- * corrections and major for an explicitly breaking rewrite.
+ * Automatic and reproducible version policy (callers cannot choose a bump):
+ *
+ * - patch: reader-visible body is unchanged after whitespace normalization; this
+ *   covers title/description/category/tag/address and formatting-only corrections.
+ * - minor: any other content/section change that does not meet the major threshold.
+ * - major: at least half of the prior words AND at least 250 words are removed
+ *   from a body of 300+ words, or at least half (minimum three) of a prior set of
+ *   six or more stable handbook sections are removed. Reorders/additions alone
+ *   do not constitute a major change.
+ *
+ * All thresholds are based on the actual published and proposed body, not on a
+ * user-entered label or a hidden form control.
+ */
+export function classifyDocumentChange(before: DocumentVersionInput, after: DocumentVersionInput): DocumentChangeClassification {
+  const beforeBody = documentBody(before);
+  const afterBody = documentBody(after);
+  // Normalize line wrapping and indentation within paragraphs while preserving
+  // blank-line paragraph boundaries and Markdown structure.
+  const normalize = (value: string) => value.replace(/\r\n?/g, "\n").split(/\n\s*\n/).map((paragraph) => paragraph.replace(/\s+/g, " ").trim()).filter(Boolean).join("\n\n");
+  const previousWords = (beforeBody.match(/[\p{L}\p{N}]+(?:['’.-][\p{L}\p{N}]+)*/gu) ?? []).length;
+  const afterWords = new Map<string, number>();
+  for (const match of afterBody.matchAll(/[\p{L}\p{N}]+(?:['’.-][\p{L}\p{N}]+)*/gu)) {
+    const token = match[0]!.toLowerCase();
+    afterWords.set(token, (afterWords.get(token) ?? 0) + 1);
+  }
+  let removedWords = 0;
+  for (const match of beforeBody.matchAll(/[\p{L}\p{N}]+(?:['’.-][\p{L}\p{N}]+)*/gu)) {
+    const token = match[0]!.toLowerCase();
+    const available = afterWords.get(token) ?? 0;
+    if (available > 0) afterWords.set(token, available - 1);
+    else removedWords++;
+  }
+  const beforeSections = before.type === "handbook" ? before.sections : [];
+  const afterSections = after.type === "handbook" ? after.sections : [];
+  const afterIds = new Set(afterSections.map((section) => section.id));
+  const removedSections = beforeSections.filter((section) => !afterIds.has(section.id)).length;
+  const contentChanged = normalize(beforeBody) !== normalize(afterBody);
+  const majorByWords = previousWords >= 300 && removedWords >= 250 && removedWords / previousWords >= 0.5;
+  const majorBySections = beforeSections.length >= 6 && removedSections >= 3 && removedSections / beforeSections.length >= 0.5;
+  if (!contentChanged) return { bump: "patch", reason: "No reader-visible content change; metadata or formatting only.", previousWords, removedWords, previousSections: beforeSections.length, removedSections };
+  if (majorByWords || majorBySections) return {
+    bump: "major",
+    reason: majorBySections ? `Removed ${removedSections} of ${beforeSections.length} handbook sections.` : `Removed ${removedWords} of ${previousWords} words from the prior body.`,
+    previousWords, removedWords, previousSections: beforeSections.length, removedSections,
+  };
+  return { bump: "minor", reason: "Reader-visible content or structure changed without meeting the major-rewrite threshold.", previousWords, removedWords, previousSections: beforeSections.length, removedSections };
+}
+
+/**
+ * Deterministic automatic increment. Version numbers are calculated from the
+ * content classifier above; admins never type a number or select a bump.
  */
 export function nextVersion(current: string, bump: VersionBump = "minor"): string {
   const [major, minor, patch] = parseVersion(current);
@@ -217,10 +302,10 @@ export function normalizeVersion(value: string): string {
 /*  Reading time and diffing                                           */
 /* ------------------------------------------------------------------ */
 
-/** Derived, never stored: the audit found every hand-typed value was wrong. */
+/** Derived, never stored: 200 words per minute, rounded up, with a one-minute minimum. */
 export function readingMinutes(text: string): number {
   const words = text.trim().split(/\s+/).filter(Boolean).length;
-  return Math.max(1, Math.round(words / 200));
+  return Math.max(1, Math.ceil(words / 200));
 }
 
 export function documentBody(doc: Pick<PortalDocument, "type" | "content" | "sections">): string {
@@ -330,7 +415,9 @@ export function canEditDocument(doc: Pick<PortalDocument, "type" | "authorId" | 
   if (doc.type === "handbook") return p.includes("manage:handbook");
   if (p.includes("manage:resources")) return true;
   if (doc.authorId === actor.id) return p.includes("create:resources") || p.includes("publish:own_resources");
-  return doc.collaborators.some((c) => c.staffId === actor.id) && p.includes("create:resources");
+  // Acknowledged membership is an explicit per-document edit grant; it does
+  // not require the broader create-resources permission.
+  return doc.collaborators.some((c) => c.staffId === actor.id && !!c.acknowledgedAt);
 }
 
 /**

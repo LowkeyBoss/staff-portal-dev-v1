@@ -2,15 +2,15 @@ import "server-only";
 import { and, asc, desc, eq, inArray, isNull, or } from "drizzle-orm";
 import { getDb } from "@/db";
 import {
-  documentBookmarks, documentCollaborators, documentRelations, documentRevisions, documentSlugAliases, documents,
+  documentBookmarks, documentCollaboratorDrafts, documentCollaborators, documentRelations, documentRevisions, documentSlugAliases, documents, notifications,
 } from "@/db/schema";
 import {
-  canEditDocument, canManageCollaborators, canPublishDocument, canRestoreVersions, isDocumentStatus, isDocumentType,
+  canEditDocument, canManageCollaborators, canPublishDocument, canRestoreVersions, classifyDocumentChange, isDocumentStatus, isDocumentType,
   isRelationKind, isResourceCategory, nextAvailableVersion, normalizeVersion, slugify,
-  type DocumentSection, type DocumentType, type PortalDocument, type VersionBump,
+  type DocumentCollaboratorDraftPayload, type DocumentSection, type DocumentType, type PortalDocument, type VersionBump,
 } from "@/lib/documents";
 import { AccessError, type Authorization } from "./authorization";
-import { audit, newId } from "./staff-service";
+import { audit, loadAccount, newId } from "./staff-service";
 
 /**
  * Server-side documentation data access.
@@ -25,6 +25,10 @@ const MAX_CONTENT = 200_000;
 const MAX_SECTIONS = 60;
 
 type DocumentRow = typeof documents.$inferSelect;
+
+async function notifyDocumentUser(userId: string, title: string, body: string, href: string | null): Promise<void> {
+  await getDb().insert(notifications).values({ id: newId(), userId, type: "document", title, body, href, read: false });
+}
 
 export function boundedString(value: unknown, max: number, field: string, required = false): string {
   const text = typeof value === "string" ? value.trim() : "";
@@ -63,7 +67,7 @@ export function normalizeTags(value: unknown): string[] {
   return [...new Set(out)];
 }
 
-function mapRow(row: DocumentRow, collaborators: Array<typeof documentCollaborators.$inferSelect>, relations: Array<typeof documentRelations.$inferSelect>): PortalDocument {
+function mapRow(row: DocumentRow, collaborators: Array<typeof documentCollaborators.$inferSelect>, drafts: Array<typeof documentCollaboratorDrafts.$inferSelect>, relations: Array<typeof documentRelations.$inferSelect>): PortalDocument {
   return {
     id: row.id,
     type: row.type as DocumentType,
@@ -91,7 +95,15 @@ function mapRow(row: DocumentRow, collaborators: Array<typeof documentCollaborat
     updatedAt: row.updatedAt.toISOString(),
     collaborators: collaborators
       .filter((c) => c.documentId === row.id)
-      .map((c) => ({ id: c.id, staffId: c.staffId, role: c.role, addedBy: c.addedBy, createdAt: c.createdAt.toISOString() })),
+      .map((c) => ({ id: c.id, staffId: c.staffId, role: c.role, addedBy: c.addedBy, createdAt: c.createdAt.toISOString(), acknowledgedAt: c.acknowledgedAt?.toISOString() ?? null })),
+    collaboratorDrafts: drafts
+      .filter((draft) => draft.documentId === row.id)
+      .map((draft) => ({
+        id: draft.id, staffId: draft.staffId, payload: draft.payload as DocumentCollaboratorDraftPayload,
+        baseDocumentUpdatedAt: draft.baseDocumentUpdatedAt.toISOString(),
+        createdAt: draft.createdAt.toISOString(), updatedAt: draft.updatedAt.toISOString(),
+        conflicted: draft.baseDocumentUpdatedAt.getTime() !== row.updatedAt.getTime(),
+      })),
     relations: relations
       .filter((r) => r.documentId === row.id)
       .map((r) => ({ id: r.id, documentId: r.documentId, relatedDocumentId: r.relatedDocumentId, kind: r.kind as PortalDocument["relations"][number]["kind"], note: r.note })),
@@ -102,11 +114,12 @@ async function hydrate(rows: DocumentRow[]): Promise<PortalDocument[]> {
   if (!rows.length) return [];
   const ids = rows.map((r) => r.id);
   const db = getDb();
-  const [collaborators, relations] = await Promise.all([
+  const [collaborators, drafts, relations] = await Promise.all([
     db.select().from(documentCollaborators).where(inArray(documentCollaborators.documentId, ids)),
+    db.select().from(documentCollaboratorDrafts).where(inArray(documentCollaboratorDrafts.documentId, ids)),
     db.select().from(documentRelations).where(inArray(documentRelations.documentId, ids)),
   ]);
-  return rows.map((row) => mapRow(row, collaborators, relations));
+  return rows.map((row) => mapRow(row, collaborators, drafts, relations));
 }
 
 /* ------------------------------------------------------------------ */
@@ -132,6 +145,8 @@ export function readerProjection(doc: PortalDocument): PortalDocument {
     content: doc.publishedContent ?? (doc.publishedSections ? "" : doc.content),
     sections: doc.publishedSections ?? (doc.publishedContent !== null ? [] : doc.sections),
     hasDraft: false,
+    collaborators: [],
+    collaboratorDrafts: [],
   };
 }
 
@@ -152,6 +167,8 @@ export function canViewManaged(doc: PortalDocument, auth: Authorization): boolea
   const actor = { id: auth.actor.id, permissions: auth.permissions };
   if (doc.type === "handbook") return auth.permissions.includes("view:handbook_manager") || auth.permissions.includes("manage:handbook");
   if (auth.permissions.includes("manage:resources") || auth.permissions.includes("manage:other_authors_articles")) return true;
+  // An invited collaborator must be able to see the invitation before they can acknowledge it.
+  if (doc.collaborators.some((collaborator) => collaborator.staffId === auth.actor.id)) return true;
   return canEditDocument(doc, actor);
 }
 
@@ -290,121 +307,250 @@ export interface UpdateInput {
   content?: unknown;
   sections?: unknown;
   hidden?: unknown;
+  baseDocumentUpdatedAt?: string;
+  collaboratorDraftUpdatedAt?: string | null;
 }
 
 /** Saves the working draft. Never touches the published snapshot or version. */
-export async function saveDraft(auth: Authorization, doc: PortalDocument, input: UpdateInput): Promise<PortalDocument> {
-  const patch: Partial<typeof documents.$inferInsert> = { updatedAt: new Date(), updatedBy: auth.actor.id };
-  const db = getDb();
+function payloadFromDocument(doc: PortalDocument): DocumentCollaboratorDraftPayload {
+  return {
+    title: doc.title,
+    description: doc.description,
+    slug: doc.slug,
+    category: doc.category,
+    tags: [...doc.tags],
+    content: doc.content,
+    sections: doc.sections.map((section) => ({ ...section })),
+  };
+}
 
-  if (input.title !== undefined) patch.title = boundedString(input.title, 160, "Title", true);
-  if (input.description !== undefined) patch.description = boundedString(input.description, 400, "Description");
-  if (input.tags !== undefined) patch.tags = normalizeTags(input.tags);
-  if (input.hidden !== undefined) patch.hidden = Boolean(input.hidden);
+function normalizeDraftPayload(doc: PortalDocument, input: UpdateInput, current: DocumentCollaboratorDraftPayload): DocumentCollaboratorDraftPayload {
+  const title = input.title === undefined ? current.title : boundedString(input.title, 160, "Title", true);
+  const description = input.description === undefined ? current.description : boundedString(input.description, 400, "Description");
+  const slug = input.slug === undefined ? current.slug : slugify(boundedString(input.slug, 90, "Address", true));
+  if (!slug) throw new AccessError(400, "invalid_input", "Provide a valid address.");
+  let category = current.category;
   if (input.category !== undefined && doc.type === "resource") {
     if (!isResourceCategory(input.category)) throw new AccessError(400, "invalid_input", "Choose a valid category.");
-    patch.category = input.category;
+    category = input.category;
   }
-  if (input.content !== undefined && doc.type === "resource") patch.content = String(input.content ?? "").slice(0, MAX_CONTENT);
-  if (input.sections !== undefined && doc.type === "handbook") patch.sections = normalizeSections(input.sections);
-
-  if (input.slug !== undefined) {
-    const next = slugify(boundedString(input.slug, 90, "Address", true));
-    if (!next) throw new AccessError(400, "invalid_input", "Provide a valid address.");
-    if (next !== doc.slug) {
-      await assertSlugAvailable(doc.type, next, doc.id);
-      // Keep the old address resolving so shared deep links do not break.
-      await db.insert(documentSlugAliases)
-        .values({ id: newId(), documentId: doc.id, type: doc.type, slug: doc.slug })
-        .onConflictDoNothing();
-      patch.slug = next;
-    }
-  }
-
-  patch.hasDraft = true;
-  const [row] = await db.update(documents).set(patch).where(eq(documents.id, doc.id)).returning();
-  await audit(auth, "document.draft_saved", `Saved draft for "${row!.title}"`, { id: doc.id, displayName: row!.title }, null);
-  return (await hydrate([row!]))[0]!;
+  const tags = input.tags === undefined ? current.tags : normalizeTags(input.tags);
+  const content = doc.type === "resource"
+    ? input.content === undefined ? current.content : typeof input.content === "string" ? input.content.slice(0, MAX_CONTENT) : ""
+    : "";
+  const sections = doc.type === "handbook"
+    ? input.sections === undefined ? current.sections : normalizeSections(input.sections)
+    : [];
+  return { title, description, slug, category: doc.type === "resource" ? category : null, tags, content, sections };
 }
 
-/**
- * Publishes the working copy. The version increments automatically and a
- * revision row is appended. Duplicate version numbers are impossible because
- * the next value is chosen against the versions already in history.
- */
-export async function publishDocument(auth: Authorization, doc: PortalDocument, options: { changeSummary?: unknown; bump?: unknown } = {}): Promise<PortalDocument> {
-  const summary = boundedString(options.changeSummary, 500, "Change summary");
-  const bump: VersionBump = options.bump === "major" ? "major" : options.bump === "patch" ? "patch" : "minor";
+function documentPatchFromPayload(doc: PortalDocument, payload: DocumentCollaboratorDraftPayload): Partial<typeof documents.$inferInsert> {
+  return {
+    title: payload.title,
+    description: payload.description,
+    slug: payload.slug,
+    tags: payload.tags,
+    ...(doc.type === "resource" ? { category: payload.category, content: payload.content } : { sections: payload.sections }),
+  };
+}
+
+function parseBaseTimestamp(value: unknown): Date {
+  if (typeof value !== "string" || Number.isNaN(Date.parse(value))) throw new AccessError(400, "invalid_input", "Reload the document before saving; a valid base timestamp is required.");
+  return new Date(value);
+}
+
+async function saveCollaboratorDraft(auth: Authorization, doc: PortalDocument, input: UpdateInput): Promise<PortalDocument> {
+  const collaborator = doc.collaborators.find((item) => item.staffId === auth.actor.id);
+  if (!collaborator || !collaborator.acknowledgedAt) throw new AccessError(403, "acknowledgement_required", "Acknowledge the collaboration invitation before editing.");
+  if (input.hidden !== undefined) throw new AccessError(403, "forbidden", "Collaborators cannot change reader visibility.");
+  const baseTimestamp = parseBaseTimestamp(input.baseDocumentUpdatedAt);
+  if (input.collaboratorDraftUpdatedAt === undefined) throw new AccessError(400, "invalid_input", "Reload the contributor draft before saving.");
+
   const db = getDb();
-
-  const existing = await db.select({ version: documentRevisions.version }).from(documentRevisions).where(eq(documentRevisions.documentId, doc.id));
-  const taken = new Set(existing.map((r) => r.version));
-  taken.add(doc.version);
-  // A never-published document publishes as 1.0.0 rather than bumping 0.1.0.
-  const version = doc.publishedAt === null && !taken.has("1.0.0") ? "1.0.0" : nextAvailableVersion(normalizeVersion(doc.version), taken, bump);
-
   const now = new Date();
-  const [row] = await db.update(documents).set({
-    status: "published",
-    version,
-    publishedContent: doc.type === "resource" ? doc.content : "",
-    publishedSections: doc.type === "handbook" ? doc.sections : [],
-    hasDraft: false,
-    publishedAt: now,
-    lastReviewedAt: now,
-    updatedAt: now,
-    updatedBy: auth.actor.id,
-    archivedAt: null,
-  }).where(eq(documents.id, doc.id)).returning();
-
-  await db.insert(documentRevisions).values({
-    id: newId(), documentId: doc.id, version, title: doc.title, description: doc.description,
-    content: doc.type === "resource" ? doc.content : "", sections: doc.type === "handbook" ? doc.sections : [],
-    changeSummary: summary || "Published update", changedBy: auth.actor.id, changedByName: auth.actor.displayName,
-    kind: "published", restoredFromVersion: null,
+  await db.transaction(async (tx) => {
+    const [currentDocument] = await tx.select().from(documents).where(eq(documents.id, doc.id)).for("update").limit(1);
+    if (!currentDocument || currentDocument.updatedAt.getTime() !== baseTimestamp.getTime()) {
+      throw new AccessError(409, "conflict", "The author copy changed after this contribution started. Your local edits were kept; reload and review before saving again.");
+    }
+    const [existing] = await tx.select().from(documentCollaboratorDrafts)
+      .where(and(eq(documentCollaboratorDrafts.documentId, doc.id), eq(documentCollaboratorDrafts.staffId, auth.actor.id)))
+      .for("update").limit(1);
+    const expectedDraftUpdatedAt = input.collaboratorDraftUpdatedAt;
+    if (existing ? typeof expectedDraftUpdatedAt !== "string" || new Date(expectedDraftUpdatedAt).getTime() !== existing.updatedAt.getTime() : expectedDraftUpdatedAt !== null) {
+      throw new AccessError(409, "conflict", "This contributor draft changed in another session. Your local edits were kept; reload the draft before saving.");
+    }
+    if (existing && existing.baseDocumentUpdatedAt.getTime() !== currentDocument.updatedAt.getTime()) {
+      throw new AccessError(409, "conflict", "The author copy changed after this contribution started. Your local edits were kept; ask the author to review the conflict.");
+    }
+    const currentPayload = existing?.payload as DocumentCollaboratorDraftPayload | undefined ?? payloadFromDocument(doc);
+    const payload = normalizeDraftPayload(doc, input, currentPayload);
+    if (payload.slug !== doc.slug) await assertSlugAvailable(doc.type, payload.slug, doc.id);
+    if (existing) {
+      await tx.update(documentCollaboratorDrafts).set({ payload, updatedAt: now })
+        .where(and(eq(documentCollaboratorDrafts.id, existing.id), eq(documentCollaboratorDrafts.updatedAt, existing.updatedAt)));
+    } else {
+      await tx.insert(documentCollaboratorDrafts).values({
+        id: newId(), documentId: doc.id, staffId: auth.actor.id, payload,
+        baseDocumentUpdatedAt: currentDocument.updatedAt, createdAt: now, updatedAt: now,
+      });
+    }
   });
 
-  await audit(auth, "document.published", `Published "${doc.title}" as v${version}`, { id: doc.id, displayName: doc.title }, JSON.stringify({ version, summary: summary || null }));
+  const isFirstContribution = !doc.collaboratorDrafts.some((draft) => draft.staffId === auth.actor.id);
+  await audit(auth, "document.collaborator_draft_saved", `Saved a separate contribution to "${doc.title}"`, { id: doc.id, displayName: doc.title }, JSON.stringify({ documentId: doc.id }));
+  if (isFirstContribution) await notifyDocumentUser(doc.authorId, "Contribution ready for review", `${auth.actor.displayName} saved a separate draft for “${doc.title}”.`, `/dashboard/tools/resources?document=${doc.id}`);
+  return (await getDocumentById(doc.id))!;
+}
+
+/** Saves the author's working copy or a contributor's isolated, reviewable draft. */
+export async function saveDraft(auth: Authorization, doc: PortalDocument, input: UpdateInput): Promise<PortalDocument> {
+  const baseTimestamp = parseBaseTimestamp(input.baseDocumentUpdatedAt);
+  if (doc.authorId !== auth.actor.id && doc.collaborators.some((item) => item.staffId === auth.actor.id)) {
+    return saveCollaboratorDraft(auth, doc, input);
+  }
+  if (baseTimestamp.getTime() !== new Date(doc.updatedAt).getTime()) {
+    throw new AccessError(409, "conflict", "The document changed in another session. Your local edits were kept; reload before saving again.");
+  }
+
+  const normalized = normalizeDraftPayload(doc, input, payloadFromDocument(doc));
+  const patch: Partial<typeof documents.$inferInsert> = {
+    ...documentPatchFromPayload(doc, normalized),
+    updatedAt: new Date(), updatedBy: auth.actor.id, hasDraft: true,
+  };
+  if (input.hidden !== undefined) patch.hidden = Boolean(input.hidden);
+  const db = getDb();
+  if (normalized.slug !== doc.slug) await assertSlugAvailable(doc.type, normalized.slug, doc.id);
+  const now = patch.updatedAt as Date;
+  let row: DocumentRow | undefined;
+  await db.transaction(async (tx) => {
+    const [current] = await tx.select({ updatedAt: documents.updatedAt }).from(documents).where(eq(documents.id, doc.id)).for("update").limit(1);
+    if (!current || current.updatedAt.getTime() !== baseTimestamp.getTime()) throw new AccessError(409, "conflict", "The document changed in another session. Your local edits were kept; reload before saving again.");
+    if (normalized.slug !== doc.slug) {
+      await tx.insert(documentSlugAliases).values({ id: newId(), documentId: doc.id, type: doc.type, slug: doc.slug }).onConflictDoNothing();
+    }
+    const [updated] = await tx.update(documents).set({ ...patch, updatedAt: now })
+      .where(and(eq(documents.id, doc.id), eq(documents.updatedAt, current.updatedAt))).returning();
+    if (!updated) throw new AccessError(409, "conflict", "The document changed in another session. Your local edits were kept; reload before saving again.");
+    row = updated;
+  });
+  await audit(auth, "document.draft_saved", `Saved draft for "${row!.title}"`, { id: doc.id, displayName: row!.title }, null);
+  return (await getDocumentById(doc.id))!;
+}
+
+/**
+ * Publishes the author's working copy. Version classification is derived from
+ * the published and proposed reader bodies; request payloads cannot select it.
+ * The current row and immutable revision are committed atomically.
+ */
+export async function publishDocument(auth: Authorization, doc: PortalDocument, options: { changeSummary?: unknown } = {}): Promise<PortalDocument> {
+  const summary = boundedString(options.changeSummary, 500, "Change summary");
+  const db = getDb();
+  const now = new Date();
+  let row: DocumentRow | undefined;
+  let version = "";
+  let changeReason = "";
+  await db.transaction(async (tx) => {
+    const [current] = await tx.select().from(documents).where(eq(documents.id, doc.id)).for("update").limit(1);
+    if (!current || current.updatedAt.getTime() !== new Date(doc.updatedAt).getTime()) {
+      throw new AccessError(409, "conflict", "The document changed before publication. Reload and review the latest draft.");
+    }
+    const existing = await tx.select({ version: documentRevisions.version }).from(documentRevisions).where(eq(documentRevisions.documentId, doc.id));
+    const taken = new Set(existing.map((revision) => revision.version));
+    taken.add(current.version);
+    const before = {
+      type: current.type as DocumentType,
+      content: current.publishedContent ?? "",
+      sections: (current.publishedSections ?? []) as DocumentSection[],
+    };
+    const after = {
+      type: current.type as DocumentType,
+      content: current.content ?? "",
+      sections: (current.sections ?? []) as DocumentSection[],
+    };
+    const classification = classifyDocumentChange(before, after);
+    changeReason = current.publishedAt === null ? "Initial publication." : classification.reason;
+    const baseVersion = current.publishedAt === null ? "1.0.0" : normalizeVersion(current.version);
+    version = current.publishedAt === null && !taken.has(baseVersion)
+      ? baseVersion
+      : nextAvailableVersion(baseVersion, taken, classification.bump);
+
+    const [updated] = await tx.update(documents).set({
+      status: "published",
+      version,
+      publishedContent: current.type === "resource" ? current.content : "",
+      publishedSections: current.type === "handbook" ? current.sections : [],
+      hasDraft: false,
+      publishedAt: now,
+      lastReviewedAt: now,
+      updatedAt: now,
+      updatedBy: auth.actor.id,
+      archivedAt: null,
+    }).where(and(eq(documents.id, doc.id), eq(documents.updatedAt, current.updatedAt))).returning();
+    if (!updated) throw new AccessError(409, "conflict", "The document changed before publication. Reload and review the latest draft.");
+    row = updated;
+
+    await tx.insert(documentRevisions).values({
+      id: newId(), documentId: doc.id, version, title: current.title, description: current.description ?? "",
+      content: current.type === "resource" ? current.content ?? "" : "",
+      sections: current.type === "handbook" ? (current.sections ?? []) as DocumentSection[] : [],
+      changeSummary: summary || changeReason, changedBy: auth.actor.id, changedByName: auth.actor.displayName,
+      kind: "published", restoredFromVersion: null,
+    });
+  });
+
+  await audit(auth, "document.published", `Published "${doc.title}" as v${version}`, { id: doc.id, displayName: doc.title }, JSON.stringify({ version, summary: summary || changeReason }));
+  for (const collaborator of doc.collaborators) {
+    if (collaborator.acknowledgedAt && collaborator.staffId !== auth.actor.id) {
+      await notifyDocumentUser(collaborator.staffId, "Document published", `“${doc.title}” was published as v${version}.`, `/dashboard/tools/resources?document=${doc.id}`);
+    }
+  }
   return (await hydrate([row!]))[0]!;
 }
 
 /**
- * Restores an earlier revision. History is never rewritten: the restored body
- * becomes the working copy and publishing it appends a NEW version.
+ * Restoration points the current reader-visible and working copies at an
+ * existing immutable revision. It does not create a revision or invent a new
+ * version number; the audit log records who restored it and when.
  */
 export async function restoreRevision(auth: Authorization, doc: PortalDocument, revisionId: string): Promise<PortalDocument> {
   if (!canRestoreVersions(doc, { id: auth.actor.id, permissions: auth.permissions })) {
     throw new AccessError(403, "forbidden", "You do not have access to restore versions of this document.");
   }
   const db = getDb();
-  const [revision] = await db.select().from(documentRevisions)
-    .where(and(eq(documentRevisions.id, revisionId), eq(documentRevisions.documentId, doc.id))).limit(1);
-  if (!revision) throw new AccessError(404, "not_found", "That version does not belong to this document.");
-
-  const existing = await db.select({ version: documentRevisions.version }).from(documentRevisions).where(eq(documentRevisions.documentId, doc.id));
-  const taken = new Set(existing.map((r) => r.version));
-  taken.add(doc.version);
-  const version = nextAvailableVersion(normalizeVersion(doc.version), taken, "minor");
   const now = new Date();
-
-  const [row] = await db.update(documents).set({
-    title: revision.title,
-    description: revision.description ?? "",
-    content: revision.content ?? "",
-    sections: (revision.sections ?? []) as DocumentSection[],
-    publishedContent: doc.type === "resource" ? revision.content ?? "" : "",
-    publishedSections: doc.type === "handbook" ? ((revision.sections ?? []) as DocumentSection[]) : [],
-    status: "published", version, hasDraft: false, publishedAt: now, updatedAt: now, updatedBy: auth.actor.id,
-  }).where(eq(documents.id, doc.id)).returning();
-
-  await db.insert(documentRevisions).values({
-    id: newId(), documentId: doc.id, version, title: revision.title, description: revision.description ?? "",
-    content: revision.content ?? "", sections: (revision.sections ?? []) as DocumentSection[],
-    changeSummary: `Restored version ${revision.version}`, changedBy: auth.actor.id, changedByName: auth.actor.displayName,
-    kind: "restored", restoredFromVersion: revision.version,
+  let row: DocumentRow | undefined;
+  let restoredVersion = "";
+  await db.transaction(async (tx) => {
+    const [current] = await tx.select().from(documents).where(eq(documents.id, doc.id)).for("update").limit(1);
+    if (!current || current.updatedAt.getTime() !== new Date(doc.updatedAt).getTime()) {
+      throw new AccessError(409, "conflict", "The document changed during this restore. Reload the history and try again.");
+    }
+    const [revision] = await tx.select().from(documentRevisions)
+      .where(and(eq(documentRevisions.id, revisionId), eq(documentRevisions.documentId, doc.id))).limit(1);
+    if (!revision) throw new AccessError(404, "not_found", "That version does not belong to this document.");
+    restoredVersion = revision.version;
+    const sections = (revision.sections ?? []) as DocumentSection[];
+    const [updated] = await tx.update(documents).set({
+      title: revision.title,
+      description: revision.description ?? "",
+      content: revision.content ?? "",
+      sections,
+      publishedContent: current.type === "resource" ? revision.content ?? "" : "",
+      publishedSections: current.type === "handbook" ? sections : [],
+      status: "published",
+      version: revision.version,
+      hasDraft: false,
+      publishedAt: now,
+      lastReviewedAt: now,
+      archivedAt: null,
+      updatedAt: now,
+      updatedBy: auth.actor.id,
+    }).where(and(eq(documents.id, doc.id), eq(documents.updatedAt, current.updatedAt))).returning();
+    if (!updated) throw new AccessError(409, "conflict", "The document changed during this restore. Reload the history and try again.");
+    row = updated;
   });
-
-  await audit(auth, "document.version_restored", `Restored "${doc.title}" to v${revision.version} (published as v${version})`, { id: doc.id, displayName: doc.title }, JSON.stringify({ restoredFrom: revision.version, newVersion: version }), "warning");
+  await audit(auth, "document.version_restored", `Restored "${doc.title}" to historical v${restoredVersion}`, { id: doc.id, displayName: doc.title }, JSON.stringify({ restoredFrom: restoredVersion, revisionCreated: false }), "warning");
   return (await hydrate([row!]))[0]!;
 }
 
@@ -458,10 +604,95 @@ export async function addCollaborator(auth: Authorization, doc: PortalDocument, 
   }
   const id = boundedString(staffId, 40, "Staff member", true);
   if (id === doc.authorId) throw new AccessError(400, "invalid_input", "The author already owns this document.");
-  await getDb().insert(documentCollaborators)
+  const invitee = await loadAccount(id);
+  if (invitee.status !== "active") throw new AccessError(400, "invalid_input", "Only active staff can be invited to collaborate.");
+  const [added] = await getDb().insert(documentCollaborators)
     .values({ id: newId(), documentId: doc.id, staffId: id, role: "editor", addedBy: auth.actor.id })
-    .onConflictDoNothing();
-  await audit(auth, "document.collaborator_added", `Added a collaborator to "${doc.title}"`, { id: doc.id, displayName: doc.title }, JSON.stringify({ staffId: id }));
+    .onConflictDoNothing().returning({ id: documentCollaborators.id });
+  if (added) {
+    await audit(auth, "document.collaborator_added", `Invited a collaborator to "${doc.title}"`, { id: doc.id, displayName: doc.title }, JSON.stringify({ staffId: id }));
+    await notifyDocumentUser(id, "Collaboration invitation", `${auth.actor.displayName} invited you to contribute to “${doc.title}”. Acknowledge the invitation before editing.`, `/dashboard/tools/resources?document=${doc.id}`);
+  }
+  return (await getDocumentById(doc.id))!;
+}
+
+/** Invitation acknowledgement grants edit access; it never changes the author copy. */
+export async function acknowledgeCollaborator(auth: Authorization, doc: PortalDocument): Promise<PortalDocument> {
+  const collaborator = doc.collaborators.find((item) => item.staffId === auth.actor.id);
+  if (!collaborator) throw new AccessError(403, "forbidden", "You are not invited to collaborate on this document.");
+  if (!collaborator.acknowledgedAt) {
+    const now = new Date();
+    const [updated] = await getDb().update(documentCollaborators).set({ acknowledgedAt: now })
+      .where(and(eq(documentCollaborators.documentId, doc.id), eq(documentCollaborators.staffId, auth.actor.id), isNull(documentCollaborators.acknowledgedAt)))
+      .returning({ id: documentCollaborators.id });
+    if (updated) {
+      await audit(auth, "document.collaborator_acknowledged", `Accepted the invitation to contribute to "${doc.title}"`, { id: doc.id, displayName: doc.title }, null);
+      await notifyDocumentUser(doc.authorId, "Collaboration invitation accepted", `${auth.actor.displayName} accepted the invitation to “${doc.title}”.`, `/dashboard/tools/resources?document=${doc.id}`);
+    }
+  }
+  return (await getDocumentById(doc.id))!;
+}
+
+/**
+ * Author review copies a conflict-free contributor draft into the author's
+ * working copy. It never publishes. A stale base is rejected rather than
+ * overwriting newer author work; the author can inspect and manually reconcile.
+ */
+export async function acceptCollaboratorDraft(auth: Authorization, doc: PortalDocument, staffId: string): Promise<PortalDocument> {
+  if (!canManageCollaborators(doc, { id: auth.actor.id, permissions: auth.permissions })) {
+    throw new AccessError(403, "forbidden", "Only the author can review contributions on this document.");
+  }
+  const id = boundedString(staffId, 40, "Contributor", true);
+  const db = getDb();
+  const now = new Date();
+  await db.transaction(async (tx) => {
+    const [current] = await tx.select().from(documents).where(eq(documents.id, doc.id)).for("update").limit(1);
+    if (!current || current.updatedAt.getTime() !== new Date(doc.updatedAt).getTime()) {
+      throw new AccessError(409, "conflict", "The author copy changed during review. Reload the document before accepting this contribution.");
+    }
+    const [draft] = await tx.select().from(documentCollaboratorDrafts)
+      .where(and(eq(documentCollaboratorDrafts.documentId, doc.id), eq(documentCollaboratorDrafts.staffId, id)))
+      .for("update").limit(1);
+    if (!draft) throw new AccessError(404, "not_found", "Contributor draft not found.");
+    if (draft.baseDocumentUpdatedAt.getTime() !== current.updatedAt.getTime()) {
+      throw new AccessError(409, "conflict", "This contribution is based on an older author copy. It is preserved for review, but cannot be accepted over newer work. Reconcile it manually, then dismiss the stale contribution.");
+    }
+    const raw = draft.payload as Partial<DocumentCollaboratorDraftPayload> | null;
+    if (!raw || typeof raw !== "object") throw new AccessError(409, "conflict", "The contributor draft is invalid and was kept for manual review.");
+    const normalized = normalizeDraftPayload(doc, {
+      title: raw.title, description: raw.description, slug: raw.slug, category: raw.category,
+      tags: raw.tags, content: raw.content, sections: raw.sections,
+    }, payloadFromDocument(doc));
+    if (normalized.slug !== current.slug) await assertSlugAvailable(doc.type, normalized.slug, doc.id);
+    if (normalized.slug !== current.slug) {
+      await tx.insert(documentSlugAliases).values({ id: newId(), documentId: doc.id, type: doc.type, slug: current.slug }).onConflictDoNothing();
+    }
+    const [updated] = await tx.update(documents)
+      .set({ ...documentPatchFromPayload(doc, normalized), updatedAt: now, updatedBy: auth.actor.id, hasDraft: true })
+      .where(and(eq(documents.id, doc.id), eq(documents.updatedAt, current.updatedAt))).returning({ id: documents.id });
+    if (!updated) throw new AccessError(409, "conflict", "The author copy changed during review. The contributor draft was kept.");
+    await tx.delete(documentCollaboratorDrafts).where(eq(documentCollaboratorDrafts.id, draft.id));
+  });
+  const contributorName = (await loadAccount(id)).displayName;
+  await audit(auth, "document.collaborator_draft_accepted", `Accepted ${contributorName}'s contribution to "${doc.title}"`, { id: doc.id, displayName: doc.title }, JSON.stringify({ staffId: id }));
+  await notifyDocumentUser(id, "Contribution accepted", `Your contribution to “${doc.title}” was accepted into the author draft. The author still controls publication.`, `/dashboard/tools/resources?document=${doc.id}`);
+  return (await getDocumentById(doc.id))!;
+}
+
+/** Dismissal is explicit and audited; no contributor draft is silently overwritten. */
+export async function dismissCollaboratorDraft(auth: Authorization, doc: PortalDocument, staffId: string): Promise<PortalDocument> {
+  if (!canManageCollaborators(doc, { id: auth.actor.id, permissions: auth.permissions })) {
+    throw new AccessError(403, "forbidden", "Only the author can review contributions on this document.");
+  }
+  const id = boundedString(staffId, 40, "Contributor", true);
+  const db = getDb();
+  const [draft] = await db.delete(documentCollaboratorDrafts)
+    .where(and(eq(documentCollaboratorDrafts.documentId, doc.id), eq(documentCollaboratorDrafts.staffId, id)))
+    .returning({ id: documentCollaboratorDrafts.id });
+  if (!draft) throw new AccessError(404, "not_found", "Contributor draft not found.");
+  const name = (await loadAccount(id)).displayName;
+  await audit(auth, "document.collaborator_draft_dismissed", `Dismissed ${name}'s contribution to "${doc.title}"`, { id: doc.id, displayName: doc.title }, JSON.stringify({ staffId: id }), "warning");
+  await notifyDocumentUser(id, "Contribution dismissed", `The author dismissed your contribution to “${doc.title}”. If you believe this was a mistake, contact the author.`, `/dashboard/tools/resources?document=${doc.id}`);
   return (await getDocumentById(doc.id))!;
 }
 
@@ -469,9 +700,17 @@ export async function removeCollaborator(auth: Authorization, doc: PortalDocumen
   if (!canManageCollaborators(doc, { id: auth.actor.id, permissions: auth.permissions })) {
     throw new AccessError(403, "forbidden", "Only the author can manage collaborators on this document.");
   }
-  await getDb().delete(documentCollaborators)
-    .where(and(eq(documentCollaborators.documentId, doc.id), eq(documentCollaborators.staffId, staffId)));
-  await audit(auth, "document.collaborator_removed", `Removed a collaborator from "${doc.title}"`, { id: doc.id, displayName: doc.title }, JSON.stringify({ staffId }));
+  const id = boundedString(staffId, 40, "Staff member", true);
+  const db = getDb();
+  const [removed] = await db.delete(documentCollaborators)
+    .where(and(eq(documentCollaborators.documentId, doc.id), eq(documentCollaborators.staffId, id)))
+    .returning({ id: documentCollaborators.id });
+  if (removed) {
+    await db.delete(documentCollaboratorDrafts)
+      .where(and(eq(documentCollaboratorDrafts.documentId, doc.id), eq(documentCollaboratorDrafts.staffId, id)));
+    await audit(auth, "document.collaborator_removed", `Removed a collaborator from "${doc.title}"`, { id: doc.id, displayName: doc.title }, JSON.stringify({ staffId: id }));
+    await notifyDocumentUser(id, "Collaboration ended", `Your access to “${doc.title}” was removed by the author.`, null);
+  }
   return (await getDocumentById(doc.id))!;
 }
 

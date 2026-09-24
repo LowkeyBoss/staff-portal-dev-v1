@@ -8,6 +8,34 @@
       "when": 1789919460628,
       "tag": "0000_phase4b_staff",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1790174300000,
+      "tag": "0001_phase4f_documentation",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1790175043893,
+      "tag": "0002_phase4g_applications_collaboration",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1790178260635,
+      "tag": "0003_public_application_rate_limit",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1790216842697,
+      "tag": "0004_application_source_provenance",
+      "breakpoints": true
     }
   ]
 }

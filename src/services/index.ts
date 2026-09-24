@@ -23,7 +23,10 @@ import { apiChangelogService, apiEvaluationService, apiMentorshipService, apiRec
 import { apiSettingsService } from "./api/settings";
 import { apiDocumentsAdminService, apiHandbookService, apiResourceService } from "./api/documents";
 import { apiCalendarService } from "./api/calendar";
+import { apiNotificationService } from "./api/notifications";
+import { apiApplicationsService } from "./api/applications";
 import { mockDocumentsAdminService } from "./mock/documents";
+import { mockApplicationsService } from "./mock/applications";
 import { apiLoginHistoryService, apiSessionService } from "./api/sessions";
 import { mockAuthService } from "./mock/auth";
 import { mockStaffService } from "./mock/staff";
@@ -36,7 +39,7 @@ import { mockAnalyticsService, mockAuditService, mockMentorshipService, mockPerm
 import { mockLoginHistoryService } from "./mock/security";
 import { mockChangelogService } from "./mock/changelog";
 import { mockSettingsService, mockUploadService } from "./mock/settings";
-import { mockApplicationsService, mockTeamService } from "./mock/teams";
+import { mockTeamService } from "./mock/teams";
 import { resetState, subscribe } from "./mock/store";
 
 export const authService: AuthService = IS_PRODUCTION ? apiAuthService : mockAuthService;
@@ -54,7 +57,7 @@ export const moderationService: ModerationService = IS_PRODUCTION ? unavailableS
 export const searchService: SearchService = IS_PRODUCTION ? unavailableService<SearchService>("searchService") : mockSearchService;
 export const trainingService: TrainingService = IS_PRODUCTION ? apiTrainingService : mockTrainingService;
 export const announcementService: AnnouncementService = IS_PRODUCTION ? unavailableService<AnnouncementService>("announcementService") : mockAnnouncementService;
-export const notificationService: NotificationService = IS_PRODUCTION ? unavailableService<NotificationService>("notificationService") : mockNotificationService;
+export const notificationService: NotificationService = IS_PRODUCTION ? apiNotificationService : mockNotificationService;
 export const calendarService: CalendarService = IS_PRODUCTION ? apiCalendarService : mockCalendarService;
 export const dashboardService: DashboardService = IS_PRODUCTION ? unavailableService<DashboardService>("dashboardService") : mockDashboardService;
 export const requestService: RequestService = IS_PRODUCTION ? unavailableService<RequestService>("requestService") : mockRequestService;
@@ -69,7 +72,7 @@ export const analyticsService: AnalyticsService = IS_PRODUCTION ? unavailableSer
 export const settingsService: SettingsService = IS_PRODUCTION ? apiSettingsService : mockSettingsService;
 export const uploadService: UploadService = IS_PRODUCTION ? unavailableService<UploadService>("uploadService") : mockUploadService;
 export const teamService: TeamService = IS_PRODUCTION ? unavailableService<TeamService>("teamService") : mockTeamService;
-export const applicationsService: ApplicationsService = IS_PRODUCTION ? unavailableService<ApplicationsService>("applicationsService") : mockApplicationsService;
+export const applicationsService: ApplicationsService = IS_PRODUCTION ? apiApplicationsService : mockApplicationsService;
 export const recordsService: RecordsService = IS_PRODUCTION ? apiRecordsService : unavailableService<RecordsService>("recordsService");
 export const changelogService: ChangelogService = IS_PRODUCTION ? apiChangelogService : mockChangelogService;
 

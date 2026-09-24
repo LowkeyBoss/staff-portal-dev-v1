@@ -138,9 +138,8 @@ export const APP_CONFIG: AppConfig = {
   },
 
   // Bump when the mock state shape changes so stored demo data is reseeded.
-  // 9: documentation library migrates from static data/knowledge.ts into the
-  // mock store documents/revisions shape.
-  mock: { minDelayMs: 200, maxDelayMs: 560, seedVersion: 9 },
+  // 11: acknowledgement and isolated-draft collaboration shape.
+  mock: { minDelayMs: 200, maxDelayMs: 560, seedVersion: 11 },
 
   storage: {
     session: "ph.session",

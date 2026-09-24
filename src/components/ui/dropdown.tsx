@@ -1,12 +1,14 @@
 "use client";
 
-import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ShellLink } from "@/components/layout/shell-link";
-import { FloatingPanel, useDismiss } from "./popover";
+import { FloatingPanel } from "./popover";
+import { moveFocusFromOverlayTrigger } from "./overlay-manager";
+import { MENU_CONTENT_CLASS, MENU_GROUP_CLASS, MENU_OPTION_CLASS } from "./menu-styles";
 
-const Ctx = createContext<{ close(): void } | null>(null);
+const Ctx = createContext<{ close(restoreFocus?: boolean): void } | null>(null);
 
 /**
  * Portal-rendered menu — never clipped by scrolling/overflow containers (e.g. data tables).
@@ -40,17 +42,53 @@ export function Dropdown({
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
-  const close = useCallback(() => setOpen(false), []);
-  useDismiss([anchor, panel], close, open);
+  const restoreTriggerFocus = useCallback(() => {
+    requestAnimationFrame(() => anchor.current?.querySelector<HTMLElement>("button, a[href], [tabindex]:not([tabindex='-1'])")?.focus({ preventScroll: true }));
+  }, []);
+  const close = useCallback((restoreFocus = false) => {
+    setOpen(false);
+    if (restoreFocus) restoreTriggerFocus();
+  }, [restoreTriggerFocus]);
+
+  useEffect(() => {
+    if (!open) return;
+    const frame = requestAnimationFrame(() => panel.current?.querySelector<HTMLElement>("[role='menuitem']:not([disabled])")?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [open]);
+
+  const onTriggerKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (["ArrowDown", "Enter", " "].includes(event.key)) {
+      event.preventDefault();
+      setOpen(true);
+    }
+  };
+
+  const onMenuKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const items = Array.from(panel.current?.querySelectorAll<HTMLElement>("[role='menuitem']:not([disabled])") ?? []);
+    const current = items.indexOf(document.activeElement as HTMLElement);
+    let next = -1;
+    if (event.key === "ArrowDown") next = (current + 1) % items.length;
+    else if (event.key === "ArrowUp") next = (current - 1 + items.length) % items.length;
+    else if (event.key === "Home") next = 0;
+    else if (event.key === "End") next = items.length - 1;
+    if (next >= 0 && items.length) {
+      event.preventDefault();
+      items[next]?.focus();
+    } else if (event.key === "Tab") {
+      event.preventDefault();
+      moveFocusFromOverlayTrigger(anchor.current, panel.current, event.shiftKey);
+      close();
+    }
+  };
 
   return (
     <div ref={anchor} className={cn("relative inline-block", className)}>
-      <div onClick={() => setOpen((o) => !o)} className="inline-flex">
+      <div onClick={() => setOpen((o) => !o)} onKeyDown={onTriggerKeyDown} className="inline-flex">
         {trigger({ open })}
       </div>
-      <FloatingPanel open={open} anchor={anchor} panelRef={panel} width={width} draggable={draggable} onClose={close} title={title} fit={fit} static={isStatic}>
+      <FloatingPanel open={open} anchor={anchor} panelRef={panel} width={width} draggable={draggable} onClose={close} onEscape={() => close(true)} title={title} fit={fit} static={isStatic}>
         <Ctx.Provider value={{ close }}>
-          <div role="menu" className={cn("overscroll-contain p-1.5", !fit && "max-h-[min(60vh,420px)] overflow-y-auto", menuClassName)}>
+          <div role="menu" onKeyDown={onMenuKeyDown} className={cn(MENU_CONTENT_CLASS, !fit && "max-h-[min(60vh,420px)] overflow-y-auto", menuClassName)}>
             {children}
           </div>
         </Ctx.Provider>
@@ -62,7 +100,7 @@ export function Dropdown({
 export function DropdownItem({ icon: Icon, children, onSelect, href, danger, disabled, active, trailing, keepOpen }: { icon?: LucideIcon; children: ReactNode; onSelect?(): void; href?: string; danger?: boolean; disabled?: boolean; active?: boolean; trailing?: ReactNode; keepOpen?: boolean }) {
   const ctx = useContext(Ctx);
   const cls = cn(
-    "flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60",
+    MENU_OPTION_CLASS,
     disabled ? "cursor-not-allowed opacity-45" : danger ? "text-danger hover:bg-danger/10" : "text-fg hover:bg-surface-2",
     active && "bg-accent/10 text-accent",
   );
@@ -89,7 +127,7 @@ export function DropdownItem({ icon: Icon, children, onSelect, href, danger, dis
       onClick={() => {
         if (disabled) return;
         onSelect?.();
-        if (!keepOpen) ctx?.close();
+        if (!keepOpen) ctx?.close(true);
       }}
     >
       {content}
@@ -98,7 +136,7 @@ export function DropdownItem({ icon: Icon, children, onSelect, href, danger, dis
 }
 
 export function DropdownLabel({ children, className }: { children: ReactNode; className?: string }) {
-  return <p className={cn("px-3 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wider text-subtle", className)}>{children}</p>;
+  return <p className={cn(MENU_GROUP_CLASS, className)}>{children}</p>;
 }
 export function DropdownSeparator({ className }: { className?: string }) {
   return <div className={cn("my-1.5 h-px bg-border", className)} role="separator" />;

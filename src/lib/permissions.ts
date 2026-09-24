@@ -183,7 +183,17 @@ export type Permission =
   | "view:tools"
   | "view:teams"
   | "manage:teams"
-  | "manage:applications"
+  | "view:application_forms"
+  | "create:application_forms"
+  | "edit:application_forms"
+  | "publish:application_forms"
+  | "manage:application_availability"
+  | "manage:application_versions"
+  | "restore:application_versions"
+  | "view:application_submissions"
+  | "manage:application_submissions"
+  | "view:staff_applications"
+  | "view:staff_applications_bypass"
   | "team:edit_profile"
   | "team:post_bulletin"
   | "team:assign_training"
@@ -204,6 +214,7 @@ const SENIOR: Permission[] = [
   ...BASE, "view:staff_history", "view:team_standings", "view:mentorship", "manage:requests", "manage:warnings", "team:post_bulletin", "team:commend",
   // Resource authoring: Senior Moderator and above may create and publish their own resources.
   "view:resource_manager", "create:resources", "publish:own_resources", "restore:resource_versions",
+  "view:staff_applications",
 ];
 const ADMIN: Permission[] = [
   ...SENIOR, "view:sessions", "manage:sessions", "export:data", "manage:account_status", "view:staff_records", "manage:standing", "manage:mentorship", "view:team_evaluations", "view:analytics", "view:management", "view:sensitive_info", "view:audit",
@@ -214,8 +225,14 @@ const ADMIN: Permission[] = [
   "view:handbook_manager", "manage:handbook", "publish:handbook", "restore:handbook_versions",
   "manage:resources", "view:article_manager", "manage:other_authors_articles",
   "view:calendar_manager", "manage:calendar_events",
+  "view:staff_applications_bypass",
 ];
-const OWNER: Permission[] = [...ADMIN, "view:ip_details", "view:login_history", "manage:staff_records", "manage:changelog", "manage:animated_backgrounds", "manage:admins", "manage:permissions", "manage:portal", "manage:teams", "manage:applications"];
+const OWNER: Permission[] = [
+  ...ADMIN, "view:ip_details", "view:login_history", "manage:staff_records", "manage:changelog", "manage:animated_backgrounds", "manage:admins", "manage:permissions", "manage:portal", "manage:teams",
+  "view:application_forms", "create:application_forms", "edit:application_forms", "publish:application_forms",
+  "manage:application_availability", "manage:application_versions", "restore:application_versions",
+  "view:application_submissions", "manage:application_submissions",
+];
 
 export const ROLE_PERMISSIONS: Record<Role, ReadonlySet<Permission>> = {
   junior_mod: new Set(BASE),
@@ -246,7 +263,7 @@ export const PERMISSION_KEYS: readonly Permission[] = [...new Set(OWNER)];
  */
 export const SENSITIVE_PERMISSIONS: readonly Permission[] = ["view:ip_details", "view:login_history"];
 
-export const OWNER_ONLY: readonly Permission[] = ["manage:permissions", "manage:admins", "manage:portal", "manage:teams", "manage:applications"];
+export const OWNER_ONLY: readonly Permission[] = ["manage:permissions", "manage:admins", "manage:portal", "manage:teams"];
 export function isPermission(value: unknown): value is Permission {
   return typeof value === "string" && PERMISSION_KEYS.includes(value as Permission);
 }

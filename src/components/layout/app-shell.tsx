@@ -8,6 +8,8 @@ import { findNavItem } from "@/config/navigation";
 import { scrollPage } from "@/lib/scroll";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/providers/auth-provider";
+import { isTextEntryEvent } from "@/lib/keyboard";
+import { hasBlockingOverlay } from "@/components/ui/overlay-manager";
 import { useTheme } from "@/providers/theme-provider";
 import { useToast } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
@@ -21,6 +23,7 @@ import { MobileNav } from "./mobile-nav";
 import { GlobalSearch } from "./global-search";
 import { SessionGuard } from "./session-guard";
 import { PasswordChangeGate } from "./password-gate";
+import { ImpersonationViewportIndicator } from "./impersonation-viewport-indicator";
 
 /** Breadcrumb + live URL strip (off by default, toggle in Appearance settings). */
 function UrlBar({ pathname }: { pathname: string }) {
@@ -92,6 +95,8 @@ function RouteTransition({ pathname, children }: { pathname: string; children: R
     }
     if (appearance.reduceMotion) {
       previous.current = pathname;
+      // Immediate route replacement is the reduced-motion path for this transition.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setShown(children);
       scrollPage({ top: 0 });
       return;
@@ -127,6 +132,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [searchOpen, setSearchOpen] = useState(false);
 
   useEffect(() => {
+    // Hydrate the persisted browser preference after mount to keep server rendering deterministic.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setCollapsed(localStorage.getItem(APP_CONFIG.storage.sidebar) === "true");
   }, []);
 
@@ -136,6 +143,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (isTextEntryEvent(e) || hasBlockingOverlay()) return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setSearchOpen((o) => !o);
@@ -165,6 +173,8 @@ export function AppShell({ children }: { children: ReactNode }) {
     router.replace("/");
   }, [logout, router, toast]);
 
+  const persistentProductionRoute = /^\/dashboard\/(?:settings|audit|directory(?:\/|$)|profile(?:\/|$)|tools\/(?:applications|articles|calendar|handbook|resources)(?:\/|$)|tools\/permissions(?:\/|$))/.test(pathname);
+
   if (status !== "authenticated") {
     return (
       <div className="grid min-h-screen place-items-center bg-bg">
@@ -189,7 +199,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     // the top bar) and the shell stays perfectly stable between navigations.
     // The impersonation outline frames the ENTIRE dashboard from the outside and
     // sits on a non-blocking layer (pointer-events pass through the frame itself).
-    <div className={cn("h-screen overflow-hidden supports-[height:100dvh]:h-dvh", impersonating && "impersonating-outline")}>
+    <div className="h-screen overflow-hidden supports-[height:100dvh]:h-dvh">
       <AmbientBackground />
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-xl focus:bg-surface focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:shadow-pop">
         Skip to content
@@ -206,7 +216,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="mx-auto w-full max-w-[1600px]">
             {appearance.urlBar && <UrlBar pathname={pathname} />}
             <ImpersonationBanner />
-            <RouteTransition pathname={pathname}>{IS_PRODUCTION && !["/dashboard/settings", "/dashboard/audit", "/dashboard/tools", "/dashboard/tools/permissions"].includes(pathname) ? (
+            <RouteTransition pathname={pathname}>{IS_PRODUCTION && !persistentProductionRoute ? (
               <section className="rounded-2xl border border-border bg-surface p-6">
                 <h1 className="text-xl font-semibold">Phase 4 integration in progress</h1>
                 <p className="mt-3 text-muted">This workflow is awaiting its persistent backend. Production does not use browser-local sample staff records.</p>
@@ -226,6 +236,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           Signed in as {realUser.displayName}. {impersonating ? `Impersonating ${impersonating.displayName} in read-only mode.` : ""}
         </p>
       )}
+      <ImpersonationViewportIndicator active={!!impersonating} />
     </div>
   );
 }

@@ -1,6 +1,6 @@
-import type { Commendation, EvaluationSchedule, Quarter, StaffApplicationSettings, Team, TeamStats } from "@/lib/types";
+import type { Commendation, EvaluationSchedule, Quarter, Team, TeamStats } from "@/lib/types";
 import { average, round1, uid } from "@/lib/utils";
-import type { ApplicationsService, TeamService } from "../types";
+import type { TeamService } from "../types";
 import { clone, commit, delay, findStaff, getState, nowIso, pushAudit, pushNotification, quarterEnd, quarterOf, quarterStart, staffName } from "./store";
 
 const slugify = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
@@ -300,21 +300,5 @@ async function ensureSchedules(staffId: string, mentorId: string | null): Promis
     });
   }
 }
-
-export const mockApplicationsService: ApplicationsService = {
-  async get() {
-    await delay(0.3);
-    return clone(getState().applications);
-  },
-  async set(patch, actorId) {
-    await delay(0.5);
-    const state = getState();
-    const next: StaffApplicationSettings = { ...state.applications, ...patch, updatedBy: actorId, updatedAt: nowIso() };
-    state.applications = next;
-    pushAudit({ actorId, action: "settings.updated", targetType: "portal", severity: "notice", summary: `Staff applications ${next.open ? "opened" : "closed"}`, detail: next.open ? null : next.closedMessage });
-    commit();
-    return clone(next);
-  },
-};
 
 export type { EvaluationSchedule, Team, TeamStats };

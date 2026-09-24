@@ -20,6 +20,7 @@ import { Modal, ConfirmDialog } from "@/components/ui/modal";
 import { SelectMenu } from "@/components/ui/select-menu";
 import { Tabs } from "@/components/ui/tabs";
 import { SearchInput } from "@/components/ui/controls";
+import { Input } from "@/components/ui/form";
 import { EventTypeBadge } from "@/components/domain/badges";
 import { EmptyState, ErrorState, SkeletonList } from "@/components/ui/feedback";
 import { MetaIcon } from "@/components/ui/icon";
@@ -369,9 +370,7 @@ function EventEditorModal({
           </label>
           <label className="block text-sm">
             <span className="mb-1 block text-xs font-medium text-muted">Date</span>
-            <div className={cn("flex h-9 items-center rounded-lg border border-border bg-surface px-3", !date && "text-subtle")}>
-              <input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="w-full bg-transparent text-sm text-fg focus:outline-none" aria-label="Event date" />
-            </div>
+            <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} aria-label="Event date" />
           </label>
         </div>
 
@@ -392,11 +391,11 @@ function EventEditorModal({
             <div className="mt-3 grid gap-3 sm:grid-cols-2">
               <label className="block text-sm">
                 <span className="mb-1 block text-xs font-medium text-muted">Start time</span>
-                <input type="time" value={startTime} onChange={(e) => setStartTime(e.target.value)} className={FIELD} aria-label="Start time" />
+                <Input type="time" value={startTime} onChange={(e) => setStartTime(e.target.value)} aria-label="Start time" />
               </label>
               <label className="block text-sm">
                 <span className="mb-1 block text-xs font-medium text-muted">End time (optional)</span>
-                <input type="time" value={endTime} onChange={(e) => setEndTime(e.target.value)} className={FIELD} aria-label="End time" />
+                <Input type="time" value={endTime} onChange={(e) => setEndTime(e.target.value)} aria-label="End time" />
               </label>
             </div>
           ) : null}

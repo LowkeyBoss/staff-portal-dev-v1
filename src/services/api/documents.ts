@@ -10,7 +10,7 @@ import { APP_CONFIG } from "@/config/app.config";
 import type { HandbookArticle, Resource, ResourceCategory } from "@/lib/types";
 import type { PortalDocument, DocumentRevision, DocumentType } from "@/lib/documents";
 import { readingMinutes } from "@/lib/documents";
-import type { DocumentCompareResult, DocumentsAdminService, HandbookService, ResourceService } from "../types";
+import type { DocumentCompareResult, DocumentsAdminService, HandbookService, ResourceService, SaveDraftInput } from "../types";
 import { ApiError } from "./permissions";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -116,15 +116,12 @@ export const apiDocumentsAdminService: DocumentsAdminService = {
     tags?: string[]; content?: string; sections?: { heading: string; body: string }[]; slug?: string;
   }) => request<{ document: PortalDocument }>("/documents", { method: "POST", body: JSON.stringify(input) }).then((d) => d.document),
 
-  saveDraft: (id: string, patch: {
-    title?: string; description?: string; slug?: string; category?: string | null;
-    tags?: string[]; content?: string; sections?: { id?: string; heading: string; body: string }[];
-  }) => request<{ document: PortalDocument }>("/documents", {
+  saveDraft: (id: string, patch: SaveDraftInput) => request<{ document: PortalDocument }>("/documents", {
     method: "PATCH", body: JSON.stringify({ id, action: "save", ...patch }),
   }).then((d) => d.document),
 
-  /** Version numbers are derived on the server; callers only pick the bump size. */
-  publish: (id: string, options?: { changeSummary?: string; bump?: "major" | "minor" | "patch" }) =>
+  /** Version numbers and their change classification are derived on the server. */
+  publish: (id: string, options?: { changeSummary?: string }) =>
     request<{ document: PortalDocument }>("/documents", {
       method: "PATCH", body: JSON.stringify({ id, action: "publish", ...options }),
     }).then((d) => d.document),
@@ -159,7 +156,7 @@ export const apiDocumentsAdminService: DocumentsAdminService = {
       `/documents/revisions?documentId=${encodeURIComponent(documentId)}&compare=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
     ),
 
-  /** Restoring republishes the old content as a brand new version. */
+  /** Restore points the current copy at an existing revision without adding a new version. */
   restoreRevision: (documentId: string, revisionId: string) =>
     request<{ document: PortalDocument }>("/documents/revisions", {
       method: "POST", body: JSON.stringify({ documentId, revisionId }),
@@ -172,6 +169,21 @@ export const apiDocumentsAdminService: DocumentsAdminService = {
   addCollaborator: (documentId: string, staffId: string) =>
     request<{ document: PortalDocument }>("/documents/collaborators", {
       method: "POST", body: JSON.stringify({ documentId, staffId }),
+    }).then((d) => d.document),
+
+  acknowledgeCollaborator: (documentId: string) =>
+    request<{ document: PortalDocument }>("/documents/collaborators", {
+      method: "PATCH", body: JSON.stringify({ action: "acknowledge", documentId }),
+    }).then((d) => d.document),
+
+  acceptCollaboratorDraft: (documentId: string, staffId: string) =>
+    request<{ document: PortalDocument }>("/documents/collaborators", {
+      method: "PATCH", body: JSON.stringify({ action: "accept", documentId, staffId }),
+    }).then((d) => d.document),
+
+  dismissCollaboratorDraft: (documentId: string, staffId: string) =>
+    request<{ document: PortalDocument }>("/documents/collaborators", {
+      method: "PATCH", body: JSON.stringify({ action: "dismiss", documentId, staffId }),
     }).then((d) => d.document),
 
   removeCollaborator: (documentId: string, staffId: string) =>

@@ -20,8 +20,8 @@ function actor(overrides = {}) {
   return { id: overrides.id ?? "PH-0099", permissions: [...ALL.filter((p) => !denies.has(p)), ...grants] };
 }
 
-function collab(staffId) {
-  return { id: `C-${staffId}`, staffId, role: "editor", addedBy: "PH-0001", createdAt: "2026-01-01T00:00:00.000Z" };
+function collab(staffId, acknowledgedAt = "2026-01-01T00:00:00.000Z") {
+  return { id: `C-${staffId}`, staffId, role: "editor", addedBy: "PH-0001", createdAt: "2026-01-01T00:00:00.000Z", acknowledgedAt };
 }
 
 function doc(overrides = {}) {
@@ -128,9 +128,32 @@ test("documentBody: resource content vs handbook sections", () => {
   assert.equal(documents.documentBody(handbook), "## One\n\nx\n\n## Two\n\ny");
 });
 
-test("readingMinutes: derived, 200wpm, floor of one", () => {
+test("readingMinutes: derived, 200wpm, rounded up with a one-minute minimum", () => {
   assert.equal(documents.readingMinutes(""), 1);
+  assert.equal(documents.readingMinutes("word ".repeat(200)), 1);
+  assert.equal(documents.readingMinutes("word ".repeat(201)), 2);
   assert.equal(documents.readingMinutes("word ".repeat(400)), 2);
+});
+
+test("document version classification is content-based and deterministic", () => {
+  const resource = (content) => ({ type: "resource", content, sections: [] });
+  const handbook = (sections) => ({ type: "handbook", content: "", sections });
+  const before = resource("alpha beta gamma");
+  assert.equal(documents.classifyDocumentChange(before, resource("alpha  beta\ngamma")).bump, "patch");
+  assert.equal(documents.classifyDocumentChange(before, resource("alpha beta revised")).bump, "minor");
+
+  const longBefore = resource(Array.from({ length: 600 }, (_, i) => `word${i}`).join(" "));
+  const longAfter = resource(Array.from({ length: 200 }, (_, i) => `word${i}`).join(" "));
+  const major = documents.classifyDocumentChange(longBefore, longAfter);
+  assert.equal(major.bump, "major");
+  assert.equal(major.removedWords, 400);
+
+  const sections = Array.from({ length: 6 }, (_, i) => ({ id: `section-${i + 1}`, heading: `Section ${i + 1}`, body: `Content ${i + 1}` }));
+  const removed = documents.classifyDocumentChange(handbook(sections), handbook(sections.slice(3)));
+  assert.equal(removed.bump, "major");
+  assert.equal(removed.removedSections, 3);
+  const reordered = documents.classifyDocumentChange(handbook(sections), handbook([...sections].reverse()));
+  assert.equal(reordered.bump, "minor");
 });
 
 /* ---------------- diffing ---------------- */
@@ -162,7 +185,15 @@ test("handbook editing: manage:handbook only, authorship is irrelevant", () => {
   assert.ok(!documents.canEditDocument(handbook, actor({ id: "PH-0001", denies: ALL })));
 });
 
-test("resource editing: author, collaborator, or manager", () => {
+test("resource editing: explicit collaborator acknowledgement is required", () => {
+  const invited = doc({ type: "resource", collaborators: [collab("PH-0099", null)] });
+  const accepted = doc({ type: "resource", collaborators: [collab("PH-0099")] });
+  const invitedActor = actor({ denies: ["create:resources", "manage:resources"] });
+  assert.ok(!documents.canEditDocument(invited, invitedActor));
+  assert.ok(documents.canEditDocument(accepted, invitedActor), "the explicit invitation grants per-document editing after acknowledgement");
+});
+
+test("resource editing: author, acknowledged collaborator, or manager", () => {
   const mine = doc({ type: "resource", authorId: "PH-0099" });
   const collabDoc = doc({ type: "resource", collaborators: [collab("PH-0099")] });
   const strangerDoc = doc({ type: "resource" });

@@ -44,7 +44,7 @@ const TOOLS: Tool[] = [
   { id: "article-manager", title: "Article Manager", description: "Cross-library oversight: search every document, review flagged conflicts and administer lifecycle.", icon: FileStack, href: "/dashboard/tools/articles", permission: "view:article_manager", group: "Documentation", accent: "#60a5fa" },
   { id: "calendar-manager", title: "Calendar Manager", description: "Create and maintain the events on the Staff Calendar — meetings, evaluations, server events and more.", icon: CalendarCog, href: "/dashboard/tools/calendar", permission: "view:calendar_manager", group: "Documentation", accent: "#22d3ee" },
   { id: "teams", title: "Team Manager", description: "Create, rename, archive or delete teams. Assign mentors, add members and transfer people between teams.", icon: Network, href: "/dashboard/tools/teams", permission: "manage:teams", group: "Team operations", accent: "#60a5fa", badge: "Owner" },
-  { id: "applications", title: "Staff Applications", description: "Open or close public staff applications and set the message members see while they're closed.", icon: ClipboardList, href: "/dashboard/tools/applications", permission: "manage:applications", group: "Team operations", accent: "#34d399" },
+  { id: "applications", title: "Staff Applications", description: "Open or close public staff applications and set the message members see while they're closed.", icon: ClipboardList, href: "/dashboard/tools/applications", permission: "view:application_forms", group: "Team operations", accent: "#34d399" },
   { id: "sweep", title: "Evaluation Sweep", description: "Check every quarter that has closed and flag mentors who missed a scheduled evaluation.", icon: Timer, action: "sweep", permission: "manage:evaluations", group: "Team operations", accent: "#fbbf24" },
   { id: "mentorship", title: "Mentorship Console", description: "Jump to your mentor team: assign training, record warnings, commend members and publish evaluations.", icon: UserRoundCog, href: "/dashboard/mentorship", permission: "view:mentorship", group: "Team operations", accent: "#f472b6" },
   { id: "audit", title: "Audit Log", description: "Every recorded action in the portal, filterable by actor, severity and type, with CSV export.", icon: ScrollText, href: "/dashboard/audit", permission: "view:audit", group: "Governance", accent: "#22d3ee" },
@@ -76,7 +76,8 @@ function ToolsHub() {
   const [sweepResult, setSweepResult] = useState<number | null>(null);
 
   const { data } = useAsync(async () => {
-    const [apps, teams, stats] = await Promise.all([applicationsService.get(), teamService.list(true), auditService.stats()]);
+    // The tools hub needs only public availability; managers' form/submission data stays on the guarded manager endpoint.
+    const [apps, teams, stats] = await Promise.all([applicationsService.getPublic(), teamService.list(true), auditService.stats()]);
     return { apps, teams, stats };
   }, [], { key: "tools:summary" });
 
@@ -125,7 +126,7 @@ function ToolsHub() {
 
       <div className="stagger mb-6 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         <StatCard label="Tools available" value={available.length} icon={Wrench} tone="accent" hint={`of ${TOOLS.length} total`} />
-        <StatCard label="Applications" value={data?.apps.open ? "Open" : "Closed"} icon={ClipboardList} tone={data?.apps.open ? "success" : "warning"} hint={data ? `Updated ${formatDate(data.apps.updatedAt, "medium")}` : undefined} />
+        <StatCard label="Applications" value={data?.apps.open ? "Open" : "Closed"} icon={ClipboardList} tone={data?.apps.open ? "success" : "warning"} hint={data?.apps.opensAt ? `Reopening ${formatDate(data.apps.opensAt, "medium")}` : data?.apps.form ? `Active: ${data.apps.form.versionLabel}` : "No published form is active"} />
         <StatCard label="Teams" value={data?.teams.filter((t) => !t.archived).length ?? "—"} icon={Users} tone="info" hint={data ? `${data.teams.filter((t) => t.archived).length} archived` : undefined} />
         <StatCard label="Audit events" value={data?.stats.total ?? "—"} icon={ScrollText} tone="pink" hint={data ? `${data.stats.critical} critical` : undefined} />
       </div>

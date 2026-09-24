@@ -6,6 +6,8 @@ import type {
 } from "@/lib/types";
 import { sleep, uid } from "@/lib/utils";
 import type { DocumentRevision, DocumentSlugAlias, PortalDocument } from "@/lib/documents";
+import type { ApplicationForm, ApplicationStatusEvent, ApplicationSubmission } from "@/lib/applications";
+import { APPLICATION_DEMO_SEED_VERSION, demoApplicationForms, demoApplicationStatusHistory, demoApplicationSubmissions, LEGACY_DEMO_APPLICATION_EVENT_IDS, LEGACY_DEMO_APPLICATION_FORM_IDS, LEGACY_DEMO_APPLICATION_SUBMISSION_IDS } from "@/data/applications-demo";
 import { STAFF_SEED } from "@/data/staff";
 import { EVALUATIONS_SEED } from "@/data/evaluations";
 import { TRAINING_PROGRESS_SEED } from "@/data/training";
@@ -47,6 +49,12 @@ export interface MockState {
   schedules: EvaluationSchedule[];
   profileLinks: Record<string, ProfileLink[]>;
   applications: StaffApplicationSettings;
+  applicationForms: ApplicationForm[];
+  applicationSubmissions: ApplicationSubmission[];
+  applicationStatusHistory: ApplicationStatusEvent[];
+  applicationSeedVersion: number;
+  /** Explicit demo-only opt-in; unset/missing always means private. */
+  applicationPrivacy: Record<string, boolean>;
   changelog: ChangelogEntry[];
 }
 
@@ -194,7 +202,14 @@ function seed(): MockState {
     ],
     schedules: seedSchedules(staff),
     profileLinks: {},
-    applications: { open: true, closedMessage: "Staff applications are currently closed. Watch #announcements for the next recruitment round.", opensAt: null, updatedBy: "PH-0001", updatedAt: nowIso() },
+    applications: { open: true, closedMessage: "Staff applications are currently closed. Watch #announcements for the next recruitment round.", opensAt: null, activeFormId: "DEMO-APP-SEED-FORM-OPS-14", updatedBy: "PH-0001", updatedAt: nowIso() },
+    applicationForms: demoApplicationForms(),
+    applicationSubmissions: demoApplicationSubmissions(),
+    applicationStatusHistory: demoApplicationStatusHistory(),
+    applicationSeedVersion: APPLICATION_DEMO_SEED_VERSION,
+    // Synthetic demo-only opt-ins make the fixture histories visible. Everyone else remains private by default.
+    applicationPrivacy: { "PH-0009": true, "PH-0011": true, "PH-0015": true },
+
     // No historical entries are seeded: the record starts when someone writes
     // one, exactly like production. The built-in V2 launch note lives in the UI.
     changelog: [],
@@ -281,6 +296,40 @@ export function getState(): MockState {
       if (raw) {
         const parsed = JSON.parse(raw) as MockState;
         if (parsed.version === APP_CONFIG.mock.seedVersion && parsed.seededOn === todayKey() && parsed.audit && parsed.teams) {
+          // Migrate only application fixtures; preserve unrelated demo work and explicit privacy choices.
+          let migrateApplications = parsed.applicationSeedVersion !== APPLICATION_DEMO_SEED_VERSION;
+          if (migrateApplications) {
+            const oldFormIds = new Set<string>(LEGACY_DEMO_APPLICATION_FORM_IDS);
+            const oldSubmissionIds = new Set<string>(LEGACY_DEMO_APPLICATION_SUBMISSION_IDS);
+            const oldEventIds = new Set<string>(LEGACY_DEMO_APPLICATION_EVENT_IDS);
+            const priorForms = Array.isArray(parsed.applicationForms) ? parsed.applicationForms : [];
+            const priorSubmissions = Array.isArray(parsed.applicationSubmissions) ? parsed.applicationSubmissions : [];
+            const priorEvents = Array.isArray(parsed.applicationStatusHistory) ? parsed.applicationStatusHistory : [];
+            parsed.applicationForms = [...demoApplicationForms(), ...priorForms.filter((form) => form.createdBy !== "DEMO-SYSTEM" && !oldFormIds.has(form.id))];
+            parsed.applicationSubmissions = [...demoApplicationSubmissions(), ...priorSubmissions.filter((submission) => !oldSubmissionIds.has(submission.id))];
+            parsed.applicationStatusHistory = [...demoApplicationStatusHistory(), ...priorEvents.filter((event) => !oldEventIds.has(event.id))];
+            if (oldFormIds.has(parsed.applications?.activeFormId ?? "")) parsed.applications.activeFormId = "DEMO-APP-SEED-FORM-OPS-14";
+            parsed.applicationPrivacy ??= {};
+            for (const staffId of ["PH-0009", "PH-0011", "PH-0015"]) {
+              if (!Object.prototype.hasOwnProperty.call(parsed.applicationPrivacy, staffId)) parsed.applicationPrivacy[staffId] = true;
+            }
+            parsed.applicationSeedVersion = APPLICATION_DEMO_SEED_VERSION;
+          }
+          // Additive provenance migration for user-created records; original answer/form
+          // snapshots, imported timestamps and unknown source metadata are never replaced.
+          for (const form of parsed.applicationForms ?? []) {
+            if (!form.source) { form.source = "dashboard_builder"; migrateApplications = true; }
+            if (!form.sourceMetadata) { form.sourceMetadata = {}; migrateApplications = true; }
+            for (const question of form.questions ?? []) question.placeholder ??= undefined;
+          }
+          for (const submission of parsed.applicationSubmissions ?? []) {
+            if (!submission.source) { submission.source = "custom_website"; migrateApplications = true; }
+            if (!submission.sourceMetadata) { submission.sourceMetadata = {}; migrateApplications = true; }
+            if (submission.formSnapshot && typeof submission.formSnapshot === "object" && !Array.isArray(submission.formSnapshot)) {
+              if (!submission.formSnapshot.source) { submission.formSnapshot.source = parsed.applicationForms?.find((form) => form.id === submission.formId)?.source ?? "legacy"; migrateApplications = true; }
+              if (!submission.formSnapshot.sourceMetadata) { submission.formSnapshot.sourceMetadata = {}; migrateApplications = true; }
+            }
+          }
           // Forward-compatible: fields added after this user's state was written.
           parsed.changelog ??= [];
           if (!parsed.documents?.length) {
@@ -290,6 +339,7 @@ export function getState(): MockState {
           parsed.documentRevisions ??= [];
           parsed.documentSlugAliases ??= [];
           state = parsed;
+          if (migrateApplications) commit();
           return state;
         }
       }

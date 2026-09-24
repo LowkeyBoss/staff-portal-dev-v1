@@ -11,6 +11,7 @@ import { NAV_GROUPS } from "@/config/navigation";
 import { searchService } from "@/services";
 import { useAuth } from "@/providers/auth-provider";
 import { useDebouncedValue, useLockBodyScroll } from "@/hooks/use-misc";
+import { OverlayParent, trapTabInOverlay, useOverlayLayer } from "@/components/ui/overlay-manager";
 import { Kbd } from "@/components/ui/controls";
 import { Avatar } from "@/components/ui/avatar";
 import { useStaffDirectory } from "@/hooks/use-staff";
@@ -35,6 +36,18 @@ export function GlobalSearch({ open, onClose }: { open: boolean; onClose(): void
   const [loading, setLoading] = useState(false);
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const { id: layerId, zIndex, activate, setElements, setOnEscape, setOnOutside, setOnTab } = useOverlayLayer();
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = () => {
+      setQuery("");
+      setResults([]);
+      setActive(0);
+      setLoading(false);
+      onClose();
+    };
+  }, [onClose]);
   useLockBodyScroll(open);
 
   const quickLinks = useMemo(
@@ -43,25 +56,30 @@ export function GlobalSearch({ open, onClose }: { open: boolean; onClose(): void
   );
 
   useEffect(() => {
-    if (!open) {
-      setQuery("");
-      setResults([]);
-      setActive(0);
-      return;
-    }
+    if (!open) return;
     const t = setTimeout(() => inputRef.current?.focus(), 30);
     return () => clearTimeout(t);
   }, [open]);
 
   useEffect(() => {
-    if (!open || !user || IS_PRODUCTION) return;
-    if (debounced.trim().length < 2) {
-      setResults([]);
-      setLoading(false);
-      return;
-    }
+    if (!open) return;
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setElements(() => [panelRef.current]);
+    setOnEscape(() => onCloseRef.current());
+    setOnOutside(undefined);
+    setOnTab((event) => trapTabInOverlay(event, [panelRef.current]));
+    const deactivate = activate("search");
+    return () => {
+      deactivate();
+      setOnEscape(undefined);
+      setOnTab(undefined);
+      if (previous?.isConnected) requestAnimationFrame(() => previous.focus({ preventScroll: true }));
+    };
+  }, [open, activate, setElements, setOnEscape, setOnOutside, setOnTab]);
+
+  useEffect(() => {
+    if (!open || !user || IS_PRODUCTION || debounced.trim().length < 2) return;
     let alive = true;
-    setLoading(true);
     searchService.search(debounced, user).then((r) => {
       if (alive) {
         setResults(r);
@@ -77,10 +95,14 @@ export function GlobalSearch({ open, onClose }: { open: boolean; onClose(): void
   }, [debounced, open, user]);
 
   const isQuery = !IS_PRODUCTION && query.trim().length >= 2;
-  const flat: Array<{ href: string; label: string }> = isQuery ? ORDER.flatMap((t) => results.filter((r) => r.type === t)).map((r) => ({ href: r.href, label: r.title })) : quickLinks;
+  const orderedResults = ORDER.flatMap((type) => results.filter((result) => result.type === type));
+  const resultIndices = new Map(orderedResults.map((result, index) => [`${result.type}-${result.id}`, index] as const));
+  const flat: Array<{ href: string; label: string }> = isQuery ? orderedResults.map((result) => ({ href: result.href, label: result.title })) : quickLinks;
+
+  const closeSearch = () => onCloseRef.current();
 
   const go = (href: string) => {
-    onClose();
+    closeSearch();
     router.push(href);
   };
 
@@ -94,17 +116,17 @@ export function GlobalSearch({ open, onClose }: { open: boolean; onClose(): void
     } else if (e.key === "Enter" && flat[active]) {
       e.preventDefault();
       go(flat[active].href);
-    } else if (e.key === "Escape") onClose();
+    }
   };
 
   if (!open || typeof document === "undefined") return null;
-  let idx = -1;
 
   return createPortal(
-    <div className="fixed inset-0 z-[95] flex items-start justify-center p-3 pt-[9vh] sm:p-6 sm:pt-[12vh]">
-      <div className="absolute inset-0 animate-fade-in bg-black/60 backdrop-blur-md" onClick={onClose} aria-hidden />
+    <OverlayParent id={layerId}>
+      <div className="fixed inset-0 flex items-start justify-center p-3 pt-[9vh] sm:p-6 sm:pt-[12vh]" style={{ zIndex: zIndex || 1200 }} data-overlay-kind="search">
+        <button type="button" className="absolute inset-0 animate-fade-in bg-black/60 backdrop-blur-md" onClick={closeSearch} aria-label="Close search" />
 
-      <div role="dialog" aria-modal="true" aria-label="Search the portal" className="relative w-full max-w-2xl animate-scale-in overflow-hidden rounded-3xl border border-border-strong bg-surface/95 shadow-pop backdrop-blur-2xl" onKeyDown={onKeyDown}>
+      <div ref={panelRef} role="dialog" aria-modal="true" aria-label="Search the portal" tabIndex={-1} className="relative w-full max-w-2xl animate-scale-in overflow-hidden rounded-3xl border border-border-strong bg-surface/95 shadow-pop backdrop-blur-2xl outline-none" onKeyDown={onKeyDown}>
         {/* accent aura */}
         <div className="pointer-events-none absolute -top-24 left-1/2 h-48 w-96 -translate-x-1/2 rounded-full bg-brand opacity-25 blur-3xl" aria-hidden />
 
@@ -115,7 +137,7 @@ export function GlobalSearch({ open, onClose }: { open: boolean; onClose(): void
           <input
             ref={inputRef}
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => { const next = e.target.value; setQuery(next); setResults([]); setLoading(!IS_PRODUCTION && !!user && next.trim().length >= 2); setActive(0); }}
             placeholder={IS_PRODUCTION ? "Find a page (content search pending)…" : "Search the portal…"}
             aria-label="Search"
             className="h-16 flex-1 bg-transparent text-base text-fg placeholder:text-subtle focus:outline-none sm:text-lg"
@@ -123,7 +145,7 @@ export function GlobalSearch({ open, onClose }: { open: boolean; onClose(): void
           {query ? (
             <button type="button" onClick={() => setQuery("")} aria-label="Clear search" className="rounded-lg p-1.5 text-subtle transition hover:bg-surface-2 hover:text-fg"><X className="h-4 w-4" /></button>
           ) : (
-            <button type="button" onClick={onClose} className="hidden sm:block"><Kbd>Esc</Kbd></button>
+            <button type="button" onClick={closeSearch} className="hidden sm:block"><Kbd>Esc</Kbd></button>
           )}
         </div>
 
@@ -132,9 +154,7 @@ export function GlobalSearch({ open, onClose }: { open: boolean; onClose(): void
             <>
               <p className="flex items-center gap-1.5 px-2.5 pb-2 pt-1 text-[11px] font-semibold uppercase tracking-wider text-subtle"><Sparkles className="h-3 w-3 text-accent" />Jump to</p>
               <div className="grid gap-1.5 sm:grid-cols-2">
-                {quickLinks.map((l) => {
-                  idx += 1;
-                  const i = idx;
+                {quickLinks.map((l, i) => {
                   const selected = i === active;
                   const Icon = l.icon;
                   return (
@@ -174,8 +194,7 @@ export function GlobalSearch({ open, onClose }: { open: boolean; onClose(): void
                     <span className="ml-auto rounded-md bg-surface-2 px-1.5 text-[10px] text-subtle">{group.length}</span>
                   </p>
                   {group.map((r) => {
-                    idx += 1;
-                    const i = idx;
+                    const i = resultIndices.get(`${r.type}-${r.id}`) ?? -1;
                     const selected = i === active;
                     const staff = r.type === "staff" ? get(r.id) : null;
                     return (
@@ -205,7 +224,8 @@ export function GlobalSearch({ open, onClose }: { open: boolean; onClose(): void
           {isQuery && <span className="ml-auto">{results.length} result{results.length === 1 ? "" : "s"}</span>}
         </div>
       </div>
-    </div>,
+      </div>
+    </OverlayParent>,
     document.body,
   );
 }

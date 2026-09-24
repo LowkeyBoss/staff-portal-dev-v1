@@ -15,7 +15,7 @@ export function loader({ env = {}, stubs = {} } = {}) {
     if (cache.has(absolute)) return cache.get(absolute).exports;
     const cjsModule = { exports: {} };
     cache.set(absolute, cjsModule);
-    const code = ts.transpileModule(readFileSync(absolute, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText;
+    const code = ts.transpileModule(readFileSync(absolute, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true, jsx: ts.JsxEmit.ReactJSX } }).outputText;
     function resolve(spec) {
       if (spec in stubs) return stubs[spec];
       if (spec === "server-only") return {};
