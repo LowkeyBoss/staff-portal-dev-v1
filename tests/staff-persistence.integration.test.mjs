@@ -233,9 +233,14 @@ test("PostgreSQL: staff data, evaluations, standing separation, training, mentor
     await t.test("changelogs: read for everyone, drafts for managers, validation", async () => {
       assert.equal(await status(endpoints.changelogs.GET(request(null))), 401);
       assert.equal(await status(endpoints.changelogs.POST(request("admin", "POST", { version: "2.1.0", title: "Test", sections: [{ category: "added", items: ["x"] }] }))), 403, "admins lack manage:changelog");
-      const draft = await json(endpoints.changelogs.POST(request("owner", "POST", { version: "2.1.0", title: "Second release", summary: "Test release.", sections: [{ category: "fixed", items: ["Sidebar overlap"] }], status: "draft" })));
-      assert.equal(await status(endpoints.changelogs.POST(request("owner", "POST", { version: "not-semver", title: "Bad", sections: [{ category: "added", items: ["x"] }] }))), 400, "semver enforced");
-      assert.equal(await status(endpoints.changelogs.POST(request("owner", "POST", { version: "2.2.0", title: "Bad category", sections: [{ category: "nope", items: ["x"] }] }))), 400);
+      const change = { version: "2.1.0", title: "Fixed sidebar overlap", description: "Corrected the navigation layout.", category: "fixed", status: "draft" };
+      const draft = await json(endpoints.changelogs.POST(request("owner", "POST", change)));
+      assert.equal(draft.entry.category, "fixed");
+      assert.equal(draft.entry.author, "Test owner");
+      assert.equal(draft.entry.precision, "time");
+      assert.equal(await status(endpoints.changelogs.POST(request("owner", "POST", { ...change, version: "not-semver" }))), 400, "optional version metadata is semantic");
+      assert.equal(await status(endpoints.changelogs.POST(request("owner", "POST", { ...change, category: "nope" }))), 400);
+      assert.equal(await status(endpoints.changelogs.POST(request("owner", "POST", { ...change, recordedAt: "2020-01-01T00:00:00Z" }))), 400, "client cannot backdate entries");
       const memberView = await json(endpoints.changelogs.GET(request("junior_mod")));
       assert.equal(memberView.entries.length, 0, "drafts invisible to members");
       await endpoints.changelogs.PATCH(request("owner", "PATCH", { id: draft.entry.id, status: "published" }));
@@ -244,6 +249,29 @@ test("PostgreSQL: staff data, evaluations, standing separation, training, mentor
       assert.equal((await json(endpoints.changelogs.GET(request("junior_mod")))).entries.length, 0, "removal works");
       const audit = await pool.query("SELECT count(*)::int AS n FROM audit_logs WHERE action LIKE 'changelog.%'");
       assert.ok(audit.rows[0].n >= 3);
+    });
+
+    await t.test("governance migration is additive, idempotent, and never backdates the implementation log", async () => {
+      const text = readFileSync(new URL("../drizzle/0005_staff_governance_log.sql", import.meta.url), "utf8");
+      const statements = text.split("--> statement-breakpoint").map((part) => part.trim()).filter(Boolean);
+      for (let pass = 0; pass < 2; pass++) for (const statement of statements) await pool.query(statement);
+      const rows = await pool.query("select id, category, recorded_at from changelog_entries where id like 'impl-%'");
+      assert.equal(rows.rows.length, 7, "retrying the migration must not duplicate implementation entries");
+      assert.ok(rows.rows.every((row) => row.recorded_at instanceof Date && row.category));
+      assert.ok(rows.rows.every((row) => Math.abs(Date.now() - row.recorded_at.getTime()) < 60_000), "only the installation time is recorded");
+      const oldHistory = await pool.query("select count(*)::int as n from staff_history");
+      assert.ok(oldHistory.rows[0].n > 0, "migration preserves existing profile history");
+    });
+
+    await t.test("a failed restricted-record audit rolls back the sensitive mutation", async () => {
+      const endpoint = load("src/app/api/staff-records/route.ts");
+      const input = { staffId: "junior_mod", type: "formal_warning", title: "Rollback test", severity: "low", description: "Private text", occurredAt: new Date().toISOString() };
+      const before = await pool.query("select count(*)::int as n from private_staff_records");
+      await pool.query("alter table audit_logs add constraint fail_restricted_record_audit check (action <> 'staff.internal_record_created') not valid");
+      try { assert.equal(await status(endpoint.POST(request("owner", "POST", input))), 503); }
+      finally { await pool.query("alter table audit_logs drop constraint fail_restricted_record_audit"); }
+      const after = await pool.query("select count(*)::int as n from private_staff_records");
+      assert.equal(after.rows[0].n, before.rows[0].n);
     });
   } finally {
     // Only this uniquely generated disposable schema is removed, never existing data.

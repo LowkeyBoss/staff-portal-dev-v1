@@ -47,7 +47,7 @@ function TeamManager() {
   const [confirmDelete, setConfirmDelete] = useState<Team | null>(null);
   const { data, loading, error, reload, setData } = useAsync(() => teamService.list(true), [], { key: "teams:manage" });
 
-  const teams = data ?? [];
+  const teams = useMemo(() => data ?? [], [data]);
   const assigned = useMemo(() => new Set(teams.flatMap((t) => [...t.memberIds, ...t.mentorIds])), [teams]);
   const unassigned = staff.filter((s) => !assigned.has(s.id) && s.account.status !== "terminated");
 
@@ -165,6 +165,7 @@ function TeamEditor({ open, team, onClose, onSaved }: { open: boolean; team: Tea
 
   useEffect(() => {
     if (!open) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Opening a different team intentionally initializes the editor fields.
     setName(team?.name ?? "");
     setDescription(team?.description ?? "");
     setColor(team?.color ?? COLORS[0]!);

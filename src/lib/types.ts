@@ -343,7 +343,8 @@ export interface Suggestion {
   updatedAt: string;
 }
 
-export type HistoryEventType = "promotion" | "demotion" | "added" | "removed" | "standing_change" | "leave" | "return" | "milestone";
+export type HistoryEventType = "promotion" | "demotion" | "added" | "removed" | "standing_change" | "leave" | "return" | "milestone"
+  | "joined_server" | "applied" | "left_server" | "rejoined_server" | "rejoined_staff" | "termination" | "award" | "mod_of_month" | "training" | "recognition" | "custom";
 export interface HistoryEvent {
   id: string;
   staffId: string;
@@ -352,7 +353,17 @@ export interface HistoryEvent {
   from: string | null;
   to: string | null;
   note: string;
+  /** Actual event date/time, not when it was inserted. */
   date: string;
+  title?: string | null;
+  description?: string | null;
+  icon?: import("@/config/icons").IconName | null;
+  timeKnown?: boolean;
+  reference?: string | null;
+  metadata?: Record<string, string> | null;
+  archivedAt?: string | null;
+  createdAt?: string | null;
+  updatedAt?: string | null;
 }
 
 export type ActivityType = "promotion" | "training" | "evaluation" | "suggestion" | "request" | "announcement" | "join" | "leave" | "standing" | "moderation";
@@ -398,7 +409,9 @@ export type AuditAction =
   | "calendar.event_created" | "calendar.event_updated" | "calendar.event_deleted"
   | "application.form_created" | "application.form_saved" | "application.form_duplicated" | "application.form_published" | "application.form_archived" | "application.form_restored" | "application.form_activated" | "application.settings_changed" | "application.submitted" | "application.submission_updated" | "application.history_viewed" | "application.history_viewed_bypass" | "application.privacy_changed"
   | "document.collaborator_acknowledged" | "document.collaborator_draft_saved" | "document.collaborator_draft_accepted" | "document.collaborator_draft_dismissed"
-  | "settings.updated";
+  | "settings.updated"
+  | "staff.internal_record_created" | "staff.internal_record_updated" | "staff.internal_record_resolved" | "staff.internal_record_archived" | "staff.internal_record_restored" | "staff.internal_record_deleted"
+  | "staff.history_created" | "staff.history_updated" | "staff.history_archived" | "staff.history_restored" | "staff.history_deleted";
 
 export type AuditSeverity = "info" | "notice" | "warning" | "critical";
 
@@ -474,7 +487,7 @@ export interface StaffRecord {
   reviewAt: string | null;
 }
 
-export type ChangelogCategory = "added" | "changed" | "fixed" | "removed" | "security" | "deprecated";
+export type ChangelogCategory = "added" | "changed" | "fixed" | "improved" | "security" | "deprecated" | "removed" | "infrastructure";
 export interface ChangelogEntry {
   id: string;
   version: string;

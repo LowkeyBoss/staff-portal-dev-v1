@@ -39,6 +39,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
   }, [userId]);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Initial notifications are loaded after the account identity is available.
     void reload();
   }, [reload]);
 

@@ -46,6 +46,7 @@ function ModuleViewer() {
   useEffect(() => {
     if (!data) return;
     const rec = data.progress.find((p) => p.moduleId === moduleId) ?? null;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- A route change loads module progress into the assessment form.
     setRecord(rec);
     setAnswers({});
     setResult(null);

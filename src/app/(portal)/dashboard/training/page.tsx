@@ -94,7 +94,7 @@ function Training() {
                   <LinkButton href={`/dashboard/training/${view.nextUp.id}`} size="sm" className="mt-4" leftIcon={<PlayCircle className="h-4 w-4" />}>{statusOf(data.progress, view.nextUp.id)?.status === "in_progress" ? "Continue" : "Start"}</LinkButton>
                 </>
               ) : (
-                <><p className="mt-2 text-base font-semibold text-fg">You're all caught up </p><p className="text-sm text-muted">Every module for your rank is complete.</p></>
+                <><p className="mt-2 text-base font-semibold text-fg">You&apos;re all caught up </p><p className="text-sm text-muted">Every module for your rank is complete.</p></>
               )}
             </Card>
             <Card>

@@ -66,6 +66,7 @@ function Management() {
 
   useEffect(() => {
     const id = params.get("staff");
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- The URL can supply a staff search after client-side navigation.
     if (id) setQuery(id);
   }, [params]);
 
@@ -208,6 +209,7 @@ function ActionDialogs({ action, onClose, onUpdated, onRemoved, allStaff, onImpe
 
   useEffect(() => {
     if (!action) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Switching the management action resets its independent form fields.
     setBusy(false);
     setNote("");
     setConfirmRole(false);
@@ -321,6 +323,7 @@ function AddStaffModal({ open, onClose, onAdded, allStaff }: { open: boolean; on
 
   useEffect(() => {
     if (open) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- Each opening starts a fresh new-staff form with a new temporary password.
       setForm({ ...empty, staffSince: new Date().toISOString().slice(0, 10), tempPassword: `PH-${Math.random().toString(36).slice(2, 8).toUpperCase()}!2026` });
       setErrors({});
     }
@@ -448,7 +451,7 @@ function AddStaffModal({ open, onClose, onAdded, allStaff }: { open: boolean; on
 
           <fieldset className="space-y-4 border-t border-border pt-5">
             <legend className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-subtle">Images (optional)</legend>
-            <p className="text-xs text-muted">Leave empty and we'll generate a themed avatar and banner for them automatically.</p>
+            <p className="text-xs text-muted">Leave empty and we&apos;ll generate a themed avatar and banner for them automatically.</p>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Profile picture" htmlFor="add-avatar" error={errors.avatar}>
                 <Input id="add-avatar" value={form.avatar.startsWith("data:") ? "(uploaded file)" : form.avatar} onChange={(e) => set("avatar", e.target.value)} placeholder="https://…" invalid={!!errors.avatar} />

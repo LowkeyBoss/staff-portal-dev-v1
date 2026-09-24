@@ -26,6 +26,7 @@ export function ScheduleEvaluationModal({ open, onClose, staff, initialStaffId, 
 
   useEffect(() => {
     if (open) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- Opening a schedule dialog initializes its draft from the selected staff member.
       setStaffId(initialStaffId ?? staff[0]?.id ?? "");
       const d = new Date(Date.now() + 7 * 86_400_000);
       setDate(d.toISOString().slice(0, 10));
@@ -78,6 +79,7 @@ export function CompleteEvaluationModal({ evaluation, staff, open, onClose, onCo
 
   useEffect(() => {
     if (open) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- Each evaluation completion starts with fresh answers rather than the previous form.
       setScores(DEFAULT_SCORES);
       setStrengths("");
       setImprovements("");

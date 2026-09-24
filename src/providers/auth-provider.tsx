@@ -9,7 +9,7 @@ import { invalidateAsyncCache } from "@/hooks/use-async";
 import { SENSITIVE_PERMISSIONS, evaluatePermission, hasPermission, setPermissionOverrides, type Permission } from "@/lib/permissions";
 import { AuthError } from "@/lib/auth-error";
 import { auditService, authService, permissionsService, staffService, subscribeToChanges } from "@/services";
-import { clearLegacyClientAuthStorage, identityFromUser, apiStartImpersonation, apiStopImpersonation, type ApiUser } from "@/services/api/auth";
+import { clearLegacyClientAuthStorage, identityFromUser, setSessionMeta, apiStartImpersonation, apiStopImpersonation, type ApiUser } from "@/services/api/auth";
 
 export type AuthStatus = "loading" | "authenticated" | "unauthenticated";
 
@@ -81,7 +81,7 @@ export function AuthProvider({
   const [demoRole, setDemoRoleState] = useState<Role | null>(null);
   const [impersonating, setImpersonating] = useState<StaffMember | null>(initial?.impersonating ?? null);
   const [overrides, setOverrides] = useState<PermissionOverride[]>([]);
-  const [sessionExpiresAt, setSessionExpiresAt] = useState<string | null>(initial ? (bootstrap?.user.tokenExpiresAt ?? null) : null);
+  const [sessionExpiresAt, setSessionExpiresAt] = useState<string | null>(initial ? ([bootstrap?.user.tokenExpiresAt, bootstrap?.user.sessionExpiresAt].filter((value): value is string => !!value).sort()[0] ?? null) : null);
   const [tokenVersion, setTokenVersion] = useState<number | null>(initial ? (bootstrap?.user.tokenVersion ?? null) : null);
   const [secondsRemaining, setSecondsRemaining] = useState<number | null>(null);
 
@@ -91,6 +91,7 @@ export function AuthProvider({
   const snapshotRef = useRef<PermissionSnapshot | null>(null);
   const requestSequence = useRef(0);
   const activeCheck = useRef<AbortController | null>(null);
+  const expiryCheck = useRef(false);
   const user = useMemo(() => {
     const identity = impersonating ?? realUser;
     return identity && IS_PRODUCTION ? { ...identity, effectivePermissions: permissionSnapshot?.permissions ?? [] } : identity;
@@ -113,6 +114,13 @@ export function AuthProvider({
         setPermissionSnapshot(next);
         setRealUser(identityFromUser(next.user));
         setImpersonating(next.impersonating ? identityFromUser(next.impersonating) : null);
+      }
+      // Policy revisions are independent of token renewal. A passive permissions poll
+      // may observe a freshly renewed cookie without any permission change.
+      if (next.user.tokenExpiresAt) {
+        const expiry = [next.user.tokenExpiresAt, next.user.sessionExpiresAt].filter((value): value is string => !!value).sort()[0]!;
+        setSessionExpiresAt(expiry);
+        setSessionMeta({ userId: next.user.id, token: "", issuedAt: new Date().toISOString(), expiresAt: expiry, tokenVersion: next.user.tokenVersion ?? 1, remember: true });
       }
       setPermissionError(next.invalidImpersonation);
     } catch (error) {
@@ -208,26 +216,46 @@ export function AuthProvider({
   // Session bootstrap already happened server-side in production; only the demo mock
   // session needs client-side validation on mount.
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- The demo session must be validated after hydration, never while rendering.
     if (!initial && autoValidate) void refresh().catch(() => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Effective demo overrides load after authentication settles.
     if (!IS_PRODUCTION && status === "authenticated") void reloadOverrides();
   }, [status, reloadOverrides]);
 
   useEffect(() => subscribeToChanges(() => void reloadOverrides()), [reloadOverrides]);
 
-  /* Session countdown + hard expiry. */
+  /* Access-token countdown. At zero ask the server: a still-valid session may
+   * have been renewed in another tab or transparently on a recent request. */
   useEffect(() => {
     if (!sessionExpiresAt) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- The authoritative expiry change resets the old countdown before the next tick.
       setSecondsRemaining(null);
       return;
     }
+    expiryCheck.current = false;
     const tick = () => {
-      const left = Math.max(0, Math.round((new Date(sessionExpiresAt).getTime() - Date.now()) / 1000));
+      const left = Math.max(0, Math.ceil((new Date(sessionExpiresAt).getTime() - Date.now()) / 1000));
       setSecondsRemaining(left);
-      if (left === 0 && realUser) void authService.logout().then(() => setStatus("unauthenticated"));
+      if (left === 0 && realUser && !expiryCheck.current) {
+        expiryCheck.current = true;
+        void authService.getCurrentUser().then((current) => {
+          const session = authService.getSession();
+          if (current && session && Date.parse(session.expiresAt) > Date.now()) {
+            setSessionExpiresAt(session.expiresAt);
+            setTokenVersion(session.tokenVersion);
+          } else {
+            setRealUser(null);
+            setStatus("unauthenticated");
+          }
+        }).catch(() => {
+          // Transient failure: keep the warning visible; do not claim renewal.
+          expiryCheck.current = false;
+        });
+      }
     };
     tick();
     const t = setInterval(tick, 1000);
@@ -322,13 +350,14 @@ export function AuthProvider({
     (permission: Permission) => {
       if (!user) return false;
       if (IS_PRODUCTION) return !permissionError && (permissionSnapshot?.permissions.includes(permission) ?? false);
-      const base = evaluatePermission({ id: user.id, role: user.role, status: user.account.status }, permission, overrides);
-      if (!impersonating) return base;
-      // Impersonation is strictly read-only.
-      if (!permission.startsWith("view:")) return false;
-      if (permission === "view:impersonation") return false;
+      const subjectAllowed = evaluatePermission({ id: user.id, role: user.role, status: user.account.status }, permission, overrides);
+      if (!impersonating) return subjectAllowed;
+      // Match the server's read-only intersection, including the non-delegable
+      // mask on restricted records/IP data. Hiding a link is not authorization;
+      // both demo services and production APIs independently enforce this rule.
+      if (!permission.startsWith("view:") || permission === "view:impersonation" || permission === "view:ip_details" || permission === "view:staff_records") return false;
       if (permission === "view:sensitive_info" && realUser?.role !== "owner") return false;
-      return base;
+      return subjectAllowed && !!realUser && evaluatePermission({ id: realUser.id, role: realUser.role, status: realUser.account.status }, permission, overrides);
     },
     [user, impersonating, realUser, overrides, permissionSnapshot, permissionError],
   );
@@ -337,14 +366,10 @@ export function AuthProvider({
 
   const extendSession = useCallback(async () => {
     const next = await authService.extendSession();
-    if (next) {
-      setSessionExpiresAt(next.expiresAt);
-      setTokenVersion(next.tokenVersion);
-    } else {
-      // The server refused renewal (expired/revoked) — re-validate so the guard signs out.
-      await refresh();
-    }
-  }, [refresh]);
+    if (!next || Date.parse(next.expiresAt) <= Date.now() + 1000) throw new AuthError("token_expired", "This session can no longer be extended. Please sign in again.");
+    setSessionExpiresAt(next.expiresAt);
+    setTokenVersion(next.tokenVersion);
+  }, []);
 
   const value = useMemo<AuthContextValue>(
     () => ({

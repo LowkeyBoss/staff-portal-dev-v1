@@ -132,6 +132,17 @@ export const staffHistory = pgTable(
     toRank: text("to_rank"),
     note: text("note").notNull().default(""),
     at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+    /** Null for pre-manager automatic events; never infer a title or a time. */
+    title: text("title"),
+    description: text("description"),
+    icon: text("icon"),
+    reference: text("reference"),
+    metadata: jsonb("metadata"),
+    timeKnown: boolean("time_known").notNull().default(true),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    /** Unknown for legacy events; explicitly recorded on all new writes. */
+    createdAt: timestamp("created_at", { withTimezone: true }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }),
   },
   (t) => [index("staff_history_staff_idx").on(t.staffId), index("staff_history_at_idx").on(t.at)],
 );
@@ -278,7 +289,8 @@ export const mentorshipUpdates = pgTable(
   (t) => [index("mentorship_updates_assignment_idx").on(t.mentorshipId)],
 );
 
-/** Private administrative records: warnings, concerns and admin notes. */
+/** Legacy profile/acknowledgement records (including self-visible warnings).
+ * Restricted internal records belong only to privateStaffRecords below. */
 export const staffRecords = pgTable(
   "staff_records",
   {
@@ -306,6 +318,32 @@ export const staffRecords = pgTable(
   (t) => [index("staff_records_staff_idx").on(t.staffId), index("staff_records_kind_idx").on(t.kind)],
 );
 
+/** Sensitive INTERNAL records. Not the legacy member-visible warning/acknowledgement
+ * records above, and never part of staff_history or profile history responses. */
+export const privateStaffRecords = pgTable(
+  "private_staff_records",
+  {
+    id: text("id").primaryKey(),
+    staffId: text("staff_id").notNull().references(() => staffAccounts.id, { onDelete: "cascade" }),
+    type: text("type").notNull(),
+    title: text("title").notNull(),
+    severity: text("severity").notNull(),
+    description: text("description").notNull(),
+    occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull(),
+    createdBy: text("created_by").notNull(),
+    status: text("status").notNull().default("open"),
+    resolution: text("resolution"),
+    resolvedBy: text("resolved_by"),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    followUpAt: timestamp("follow_up_at", { withTimezone: true }),
+    internalNotes: text("internal_notes").notNull().default(""),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("private_staff_records_staff_at_idx").on(t.staffId, t.occurredAt), index("private_staff_records_status_idx").on(t.status)],
+);
+
 export const changelogEntries = pgTable(
   "changelog_entries",
   {
@@ -323,6 +361,12 @@ export const changelogEntries = pgTable(
     createdByName: text("created_by_name"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    /** New continuous-log entries. NULL means an older version bundle with
+     * unknown event time; never backfill from created_at or a fake release time. */
+    category: text("category"),
+    recordedAt: timestamp("recorded_at", { withTimezone: true }),
+    build: text("build"),
+    source: text("source"),
   },
   (t) => [index("changelog_version_idx").on(t.version)],
 );

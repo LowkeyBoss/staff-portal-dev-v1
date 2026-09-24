@@ -7,6 +7,8 @@ import type {
   WarningSeverity,
   ChangelogCategory, ChangelogEntry, StaffRecord, StaffRecordKind,
 } from "@/lib/types";
+import type { DevelopmentLogEntry, DevelopmentLogInput } from "@/lib/development-log";
+import type { InternalRecordInput, InternalStaffRecord, HistoryInput } from "@/lib/staff-governance";
 import type { DiffLine, DocumentRevision, DocumentType, PortalDocument } from "@/lib/documents";
 import type { ApplicationForm, ApplicationFormInput, ApplicationManagerSnapshot, ApplicationPrivacySetting, ApplicationProfileHistoryItem, ApplicationPublicState, ApplicationSubmission, ApplicationSubmitInput, ApplicationSubmissionStatus } from "@/lib/applications";
 
@@ -465,11 +467,32 @@ export interface RecordsService {
   acknowledge(id: string): Promise<void>;
 }
 
+/** Restricted internal record manager; distinct from member-visible /records. */
+export interface StaffRecordsManagerService {
+  list(filters?: { staffId?: string; type?: string; status?: string; q?: string }): Promise<InternalStaffRecord[]>;
+  create(input: InternalRecordInput): Promise<InternalStaffRecord>;
+  edit(id: string, patch: InternalRecordInput): Promise<InternalStaffRecord>;
+  resolve(id: string, resolution: string): Promise<InternalStaffRecord>;
+  archive(id: string): Promise<InternalStaffRecord>;
+  restore(id: string): Promise<InternalStaffRecord>;
+  remove(id: string): Promise<void>;
+}
+
+/** Staff profile timeline and manager read the same events, not internal records. */
+export interface StaffHistoryManagerService {
+  list(filters?: { staffId?: string; type?: string; q?: string; includeArchived?: boolean }): Promise<HistoryEvent[]>;
+  create(input: HistoryInput): Promise<HistoryEvent>;
+  edit(id: string, patch: HistoryInput): Promise<HistoryEvent>;
+  archive(id: string): Promise<HistoryEvent>;
+  restore(id: string): Promise<HistoryEvent>;
+  remove(id: string): Promise<void>;
+}
+
 export interface ChangelogService {
-  /** Published entries for everyone; drafts and archived entries for managers. */
-  list(): Promise<ChangelogEntry[]>;
-  create(input: { version: string; title: string; summary: string; sections: Array<{ category: ChangelogCategory; items: string[] }>; status: "draft" | "published"; releasedAt?: string | null }): Promise<ChangelogEntry>;
-  update(id: string, patch: Partial<Pick<ChangelogEntry, "title" | "summary" | "status">> & { sections?: Array<{ category: ChangelogCategory; items: string[] }> }): Promise<ChangelogEntry>;
+  /** Published entries for everyone; drafts/archived for authorized managers. */
+  list(): Promise<DevelopmentLogEntry[]>;
+  create(input: DevelopmentLogInput): Promise<DevelopmentLogEntry>;
+  update(id: string, patch: Partial<Omit<DevelopmentLogInput, "status">> & { status?: DevelopmentLogEntry["status"] }): Promise<DevelopmentLogEntry>;
   remove(id: string): Promise<void>;
 }
 

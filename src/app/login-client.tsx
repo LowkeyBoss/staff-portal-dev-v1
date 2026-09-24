@@ -56,6 +56,7 @@ function LoginScreen() {
       account_disabled: { code: "account_disabled", message: "Your account has been temporarily disabled." },
       account_terminated: { code: "account_terminated", message: "Your staff account has been terminated." },
     };
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- URL error details initialize the sign-in feedback after navigation.
     setFailure(map[reason ?? ""] ?? (queryError ? { code: "server_error", message: queryError } : null));
   }, [reason, queryError]);
 
@@ -247,6 +248,7 @@ function LoginBackdrop() {
 
   useEffect(() => {
     const chosen = pickLoginBackground();
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- The rotating login background is selected only in the browser.
     setImage(chosen);
     if (!chosen) return;
     const img = new window.Image();

@@ -56,6 +56,7 @@ function Evaluations() {
     if (id && data) {
       const found = data.find((e) => e.id === id);
       if (found) {
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- A deep-linked evaluation opens after the asynchronous evaluation list is available.
         setOpen(found);
         if (found.staffId !== user.id && canTeam) setTab("team");
       }

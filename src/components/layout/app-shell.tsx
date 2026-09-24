@@ -129,6 +129,15 @@ export function AppShell({ children }: { children: ReactNode }) {
   const toast = useToast();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  // A drawer opened on a narrow viewport must not remain a hidden focus trap
+  // when the device rotates or the browser is widened to the desktop layout.
+  useEffect(() => {
+    const query = window.matchMedia("(min-width: 1024px)");
+    const onChange = () => { if (query.matches) setMobileOpen(false); };
+    query.addEventListener("change", onChange);
+    return () => query.removeEventListener("change", onChange);
+  }, []);
+
   const [searchOpen, setSearchOpen] = useState(false);
 
   useEffect(() => {
@@ -173,7 +182,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     router.replace("/");
   }, [logout, router, toast]);
 
-  const persistentProductionRoute = /^\/dashboard\/(?:settings|audit|directory(?:\/|$)|profile(?:\/|$)|tools\/(?:applications|articles|calendar|handbook|resources)(?:\/|$)|tools\/permissions(?:\/|$))/.test(pathname);
+  const persistentProductionRoute = /^\/dashboard\/(?:settings|changelog|audit|directory(?:\/|$)|profile(?:\/|$)|tools(?:$|\/(?:applications|articles|calendar|handbook|resources|staff-records|staff-history|permissions)(?:\/|$)))/.test(pathname);
 
   if (status !== "authenticated") {
     return (

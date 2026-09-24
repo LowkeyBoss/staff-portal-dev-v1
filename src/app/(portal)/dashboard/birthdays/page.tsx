@@ -62,7 +62,7 @@ function Birthdays() {
           <div className="min-w-0 flex-1">
             <p className="text-xs font-semibold uppercase tracking-[0.14em] text-pink-600 dark:text-pink-300">Today</p>
             <h2 className="mt-0.5 font-display text-xl font-semibold text-fg">
-              It's {todays.map((s) => s.displayName.split(" ")[0]).join(" and ")}'s birthday{todays.length > 1 ? "s" : ""}!
+              It&apos;s {todays.map((s) => s.displayName.split(" ")[0]).join(" and ")}&#39;s birthday{todays.length > 1 ? "s" : ""}!
             </h2>
             <p className="mt-1 text-sm text-muted">Drop a message in #staff-lounge and make their day. </p>
           </div>

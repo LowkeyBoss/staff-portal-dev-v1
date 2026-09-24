@@ -68,7 +68,8 @@ function rememberSession(user: ApiUser): Session {
     userId: user.id,
     token: "", // The real token is HttpOnly-only; the client holds metadata only.
     issuedAt: new Date().toISOString(),
-    expiresAt: user.tokenExpiresAt ?? user.sessionExpiresAt ?? new Date(Date.now() + APP_CONFIG.auth.accessTokenTtlMinutes * 60_000).toISOString(),
+    // A fresh access token cannot extend the absolute server session lifetime.
+    expiresAt: [user.tokenExpiresAt, user.sessionExpiresAt].filter((value): value is string => !!value).sort()[0] ?? new Date(Date.now() + APP_CONFIG.auth.accessTokenTtlMinutes * 60_000).toISOString(),
     tokenVersion: user.tokenVersion ?? 1,
     remember: true,
   };
@@ -146,17 +147,14 @@ export const apiAuthService: AuthService = {
     throw new Error("Login history is not yet available here. Authorized reviewers can use the audit log.");
   },
   async extendSession() {
-    try {
-      const data = await call<{ ok: boolean; user: ApiUser; tokenExpiresAt: string; sessionExpiresAt: string; tokenVersion: number }>("/auth/session/renew", { method: "POST" });
-      return rememberSession({ ...data.user, tokenExpiresAt: data.tokenExpiresAt, sessionExpiresAt: data.sessionExpiresAt, tokenVersion: data.tokenVersion });
-    } catch (e) {
-      if (e instanceof AuthError) return null;
-      throw e;
-    }
+    const data = await call<{ ok: boolean; user: ApiUser; tokenExpiresAt: string; sessionExpiresAt: string; tokenVersion: number }>("/auth/session/renew", { method: "POST" });
+    if (!data.ok) throw new AuthError("server_error", "The session could not be extended.");
+    return rememberSession({ ...data.user, tokenExpiresAt: data.tokenExpiresAt, sessionExpiresAt: data.sessionExpiresAt, tokenVersion: data.tokenVersion });
   },
   loginWithDiscord: async (next) => {
     if (typeof window === "undefined") return;
     const params = next && next.startsWith("/") && !next.startsWith("//") ? `?next=${encodeURIComponent(next)}` : "";
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- OAuth initiation requires a full browser navigation, not a client-side route.
     window.location.href = `${base}/auth/discord${params}`;
   },
 };

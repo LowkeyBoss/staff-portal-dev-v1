@@ -4,6 +4,8 @@ import type {
   EvaluationSchedule, HistoryEvent, Mentorship, Notification, PermissionOverride, ProfileLink, SessionInfo, StaffApplicationSettings,
   StaffMember, StaffRequest, StaffWarning, Suggestion, Team, TrainingProgressRecord,
 } from "@/lib/types";
+import { IMPLEMENTATION_CHANGES, type DevelopmentLogEntry } from "@/lib/development-log";
+import type { InternalStaffRecord } from "@/lib/staff-governance";
 import { sleep, uid } from "@/lib/utils";
 import type { DocumentRevision, DocumentSlugAlias, PortalDocument } from "@/lib/documents";
 import type { ApplicationForm, ApplicationStatusEvent, ApplicationSubmission } from "@/lib/applications";
@@ -29,6 +31,7 @@ export interface MockState {
   requests: StaffRequest[];
   suggestions: Suggestion[];
   history: HistoryEvent[];
+  privateRecords: InternalStaffRecord[];
   activity: ActivityItem[];
   calendar: CalendarEvent[];
   trainingProgress: TrainingProgressRecord[];
@@ -56,6 +59,7 @@ export interface MockState {
   /** Explicit demo-only opt-in; unset/missing always means private. */
   applicationPrivacy: Record<string, boolean>;
   changelog: ChangelogEntry[];
+  developmentLog: DevelopmentLogEntry[];
 }
 
 export const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
@@ -151,6 +155,15 @@ function seedAudit(staff: StaffMember[], history: HistoryEvent[], activity: Acti
   return [...authEvents, ...synthetic, ...fromHistory, ...fromActivity].sort((a, b) => b.at.localeCompare(a.at));
 }
 
+function seedDevelopmentLog(): DevelopmentLogEntry[] {
+  const recordedAt = nowIso();
+  return IMPLEMENTATION_CHANGES.map((change) => ({
+    ...change, recordedAt, precision: "time" as const, status: "published" as const,
+    version: null, build: null, source: "Demo initialization", author: null,
+    createdAt: recordedAt, updatedAt: recordedAt,
+  }));
+}
+
 function seed(): MockState {
   const staff = clone(STAFF_SEED);
   const history = clone(HISTORY_SEED);
@@ -167,6 +180,7 @@ function seed(): MockState {
     requests: clone(REQUESTS_SEED),
     suggestions: clone(SUGGESTIONS_SEED),
     history,
+    privateRecords: [],
     activity,
     calendar: clone(CALENDAR_SEED),
     trainingProgress: clone(TRAINING_PROGRESS_SEED),
@@ -213,6 +227,7 @@ function seed(): MockState {
     // No historical entries are seeded: the record starts when someone writes
     // one, exactly like production. The built-in V2 launch note lives in the UI.
     changelog: [],
+    developmentLog: seedDevelopmentLog(),
   };
 }
 
@@ -332,6 +347,11 @@ export function getState(): MockState {
           }
           // Forward-compatible: fields added after this user's state was written.
           parsed.changelog ??= [];
+          parsed.privateRecords ??= [];
+          if (!parsed.developmentLog) {
+            parsed.developmentLog = seedDevelopmentLog();
+            migrateApplications = true;
+          }
           if (!parsed.documents?.length) {
             parsed.documents = seedDemoDocuments();
             parsed.documentRevisions = parsed.documents.map((doc) => initialRevision(doc));

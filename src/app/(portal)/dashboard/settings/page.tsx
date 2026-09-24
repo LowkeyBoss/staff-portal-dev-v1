@@ -899,6 +899,7 @@ function DemoSection() {
   const [selected, setSelected] = useState<Role | "">(demoRole ?? "");
   const [status, setStatus] = useState<AccountStatus>(realUser?.account.status ?? "active");
   const [statusReason, setStatusReason] = useState(realUser?.account.statusReason ?? "");
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- The selected demo role mirrors changes from the shared auth provider.
   useEffect(() => setSelected(demoRole ?? ""), [demoRole]);
   if (!realUser) return null;
 

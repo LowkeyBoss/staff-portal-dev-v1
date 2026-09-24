@@ -1,8 +1,9 @@
 import type {
-  ActivityItem, ChangelogCategory, ChangelogEntry, Evaluation, EvaluationScores, HistoryEvent, Mentorship,
+  ActivityItem, Evaluation, EvaluationScores, HistoryEvent, Mentorship,
   StaffMember, StaffRecord, StaffRecordKind, StaffWarning, Standing, TrainingModule, TrainingProgressRecord,
   TrainingTrack, WarningSeverity,
 } from "@/lib/types";
+import type { DevelopmentLogEntry, DevelopmentLogInput } from "@/lib/development-log";
 import type {
   ChangelogService, EvaluationService, MentorshipService, NewStaffInput, RecordsService, StaffFilters, StaffService,
   TeamAnalytics, TrainingService,
@@ -206,15 +207,15 @@ export const apiRecordsService: RecordsService = {
 
 export const apiChangelogService: ChangelogService = {
   async list() {
-    const { entries } = await governanceRequest<{ entries: ChangelogEntry[] }>("/changelogs");
+    const { entries } = await governanceRequest<{ entries: DevelopmentLogEntry[] }>("/changelogs");
     return entries;
   },
-  async create(input: { version: string; title: string; summary: string; sections: Array<{ category: ChangelogCategory; items: string[] }>; status: "draft" | "published"; releasedAt?: string | null }) {
-    const { entry } = await governanceRequest<{ entry: ChangelogEntry }>("/changelogs", { method: "POST", body: JSON.stringify(input) });
+  async create(input: DevelopmentLogInput) {
+    const { entry } = await governanceRequest<{ entry: DevelopmentLogEntry }>("/changelogs", { method: "POST", body: JSON.stringify(input) });
     return entry;
   },
   async update(id: string, patch: Parameters<ChangelogService["update"]>[1]) {
-    const { entry } = await governanceRequest<{ entry: ChangelogEntry }>("/changelogs", { method: "PATCH", body: JSON.stringify({ id, ...patch }) });
+    const { entry } = await governanceRequest<{ entry: DevelopmentLogEntry }>("/changelogs", { method: "PATCH", body: JSON.stringify({ id, ...patch }) });
     return entry;
   },
   async remove(id: string) {

@@ -1,84 +1,79 @@
-import { APP_CONFIG } from "@/config/app.config";
 import type { ChangelogCategory, ChangelogEntry } from "@/lib/types";
+import { DEVELOPMENT_CATEGORIES, newestChangesFirst, type DevelopmentLogEntry } from "@/lib/development-log";
 import { uid } from "@/lib/utils";
 import type { ChangelogService } from "../types";
 import { clone, commit, delay, getState, nowIso } from "./store";
+import { demoActor, DemoAccessError, requireDemoPermission } from "./security";
 
-const CATEGORIES: ChangelogCategory[] = ["added", "changed", "fixed", "removed", "security", "deprecated"];
+/** Keep old release bundles readable; a date-only release never becomes a
+ * fictitious midnight event. No made-up per-entry category for bundles. */
+function legacy(entry: ChangelogEntry): DevelopmentLogEntry {
+  return {
+    id: entry.id, title: entry.title, category: null, description: entry.summary,
+    recordedAt: entry.releasedAt, precision: entry.releasedAt ? "date" : null,
+    version: entry.version, build: null, author: null, source: null,
+    status: entry.status, legacySections: entry.sections,
+    createdAt: entry.createdAt || null, updatedAt: entry.updatedAt || null,
+  };
+}
+function valid(category: unknown): category is ChangelogCategory {
+  return typeof category === "string" && (DEVELOPMENT_CATEGORIES as readonly string[]).includes(category);
+}
+function validate(input: { category?: unknown; title?: unknown; description?: unknown; version?: unknown; build?: unknown; source?: unknown }) {
+  if (!valid(input.category)) throw new DemoAccessError("Choose a semantic category.", "invalid_input");
+  if (typeof input.title !== "string" || !input.title.trim() || input.title.length > 140) throw new DemoAccessError("Provide a title (up to 140 characters).", "invalid_input");
+  if (typeof input.description !== "string" || !input.description.trim() || input.description.length > 4000) throw new DemoAccessError("Describe the change (up to 4,000 characters).", "invalid_input");
+  if (input.version && (typeof input.version !== "string" || !/^\d+\.\d+\.\d+$/.test(input.version))) throw new DemoAccessError("Version metadata must be semantic.", "invalid_input");
+  for (const key of ["build", "source"] as const) if (input[key] != null && (typeof input[key] !== "string" || input[key].length > 120)) throw new DemoAccessError(`${key} metadata is invalid.`, "invalid_input");
+}
 
-/**
- * Demo changelog store, backed by the shared mock state (persisted to
- * localStorage for the current day, like every other demo dataset).
- *
- * No historical entries are seeded — the record genuinely starts empty, and the
- * built-in "V2 dashboard launches" note is rendered by the page itself. This
- * mirrors the production API, which is authoritative for drafts/publishing.
- */
 export const mockChangelogService: ChangelogService = {
   async list() {
+    requireDemoPermission("view:dashboard");
     await delay();
-    const rows = getState().changelog ?? [];
-    return clone([...rows].sort((a, b) => (b.releasedAt ?? b.createdAt).localeCompare(a.releasedAt ?? a.createdAt)));
+    const manager = demoActor().permissions.includes("manage:changelog");
+    const entries = [...(getState().developmentLog ?? []), ...(getState().changelog ?? []).map(legacy)];
+    return clone(newestChangesFirst(entries.filter((entry) => manager || entry.status === "published")));
   },
-
   async create(input) {
+    requireDemoPermission("manage:changelog");
     await delay();
-    const state = getState();
-    const status = input.status === "published" ? "published" : "draft";
-    const entry: ChangelogEntry = {
-      id: uid("cl"),
-      version: input.version,
-      title: input.title,
-      summary: input.summary,
-      sections: input.sections,
-      status,
-      releasedAt: status === "published" ? (input.releasedAt ?? nowIso()) : input.releasedAt ?? null,
-      createdBy: currentUserId(),
-      createdAt: nowIso(),
-      updatedAt: nowIso(),
+    validate(input);
+    if (input.status !== "draft" && input.status !== "published") throw new DemoAccessError("Invalid status.", "invalid_input");
+    const now = nowIso();
+    const entry: DevelopmentLogEntry = {
+      ...input, id: uid("cl"), category: input.category as ChangelogCategory, title: input.title.trim(), description: input.description.trim(),
+      version: input.version?.trim() || null, build: input.build?.trim() || null, source: input.source?.trim() || null,
+      recordedAt: now, precision: "time", createdAt: now, updatedAt: now,
+      author: getState().staff.find((staff) => staff.id === demoActor().id)?.displayName ?? null,
     };
-    state.changelog = [...(state.changelog ?? []), entry];
+    getState().developmentLog.push(entry);
     commit();
     return clone(entry);
   },
-
   async update(id, patch) {
+    requireDemoPermission("manage:changelog");
     await delay();
-    const state = getState();
-    const list = state.changelog ?? [];
-    const entry = list.find((e) => e.id === id);
-    if (!entry) throw new Error("Changelog entry not found.");
-    if (patch.title !== undefined) entry.title = patch.title;
-    if (patch.summary !== undefined) entry.summary = patch.summary;
-    if (patch.sections !== undefined) entry.sections = patch.sections;
-    if (patch.status !== undefined) {
-      entry.status = patch.status;
-      if (patch.status === "published" && !entry.releasedAt) entry.releasedAt = nowIso();
-    }
-    entry.updatedAt = nowIso();
+    const entry = getState().developmentLog.find((row) => row.id === id);
+    if (!entry) throw new DemoAccessError("Only individual log entries can be edited.", "not_found");
+    if (patch.status !== undefined && !["draft", "published", "archived"].includes(patch.status)) throw new DemoAccessError("Invalid status.", "invalid_input");
+    const next = { ...entry, ...patch };
+    validate(next);
+    Object.assign(entry, {
+      category: next.category, title: next.title.trim(), description: next.description.trim(),
+      version: next.version?.trim() || null, build: next.build?.trim() || null, source: next.source?.trim() || null,
+      status: next.status, updatedAt: nowIso(),
+    });
     commit();
     return clone(entry);
   },
-
   async remove(id) {
+    requireDemoPermission("manage:changelog");
     await delay();
-    const state = getState();
-    state.changelog = (state.changelog ?? []).filter((e) => e.id !== id);
+    if (!getState().developmentLog.some((entry) => entry.id === id)) throw new DemoAccessError("Entry not found.", "not_found");
+    getState().developmentLog = getState().developmentLog.filter((entry) => entry.id !== id);
     commit();
   },
 };
 
-function currentUserId(): string | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const raw = window.localStorage.getItem(APP_CONFIG.storage.session) ?? window.sessionStorage.getItem(APP_CONFIG.storage.session);
-    return raw ? (JSON.parse(raw) as { userId: string }).userId : null;
-  } catch {
-    return null;
-  }
-}
-
-/** Guard: never accept an unknown category (mirrors the API route). */
-export function isValidChangelogCategory(value: unknown): value is ChangelogCategory {
-  return typeof value === "string" && (CATEGORIES as string[]).includes(value);
-}
+export const isValidChangelogCategory = valid;

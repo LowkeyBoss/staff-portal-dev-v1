@@ -42,7 +42,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { label: "Handbook", i18n: "nav.handbook", href: "/dashboard/handbook", icon: BookOpen, permission: "view:handbook", description: "The staff handbook" },
       { label: "Resources", i18n: "nav.resources", href: "/dashboard/resources", icon: Library, permission: "view:resources", description: "Templates, guides and policies" },
-      { label: "Changelog", i18n: "nav.changelog", href: "/dashboard/changelog", icon: History, permission: "view:dashboard", description: "What changed in the portal, release by release" },
+      { label: "Changelog", i18n: "nav.changelog", href: "/dashboard/changelog", icon: History, permission: "view:dashboard", description: "Continuous chronological development log" },
 
       { label: "Moderation Guide", i18n: "nav.moderation", href: "/dashboard/moderation", icon: Shield, permission: "view:moderation", description: "Quick-reference procedures" },
     ],

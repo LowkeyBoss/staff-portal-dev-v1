@@ -1,12 +1,12 @@
 "use client";
 
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { AlertTriangle, CheckCircle2, Info, Loader2, X, XCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useLockBodyScroll, useMounted } from "@/hooks/use-misc";
-import { OverlayParent, trapTabInOverlay, useOverlayLayer } from "@/components/ui/overlay-manager";
-import { Button } from "@/components/ui/button";
-import { AlertTriangle, CheckCircle2, Info, XCircle } from "lucide-react";
+import { BASE_OVERLAY_Z_INDEX, OverlayParent, trapTabInOverlay, useOverlayLayer } from "./overlay-manager";
+import { Button } from "./button";
 
 export interface ModalProps {
   open: boolean;
@@ -17,54 +17,71 @@ export interface ModalProps {
   children: ReactNode;
   footer?: ReactNode;
   size?: "sm" | "md" | "lg" | "xl";
+  /** Navigation drawer shares the same focus, Escape, backdrop and overlay policy. */
+  placement?: "center" | "drawer-left";
   className?: string;
+  bodyClassName?: string;
+  /** While a destructive/async action runs, keep the X visible but disabled. */
+  closeDisabled?: boolean;
   closeOnBackdrop?: boolean;
   closeOnEscape?: boolean;
-  /** Extra elements (for example an anchored popover) included in the dialog's focus boundary. */
+  loading?: boolean;
+  error?: ReactNode;
+  /** Extra elements (e.g. a portalled popover) within the dialog's focus boundary. */
   focusRoots?: () => (HTMLElement | null)[];
 }
 
-/** Accessible, body-portaled dialog whose layer and keyboard ownership are centrally managed. */
+/** Dashboard dialog system. One managed portal owns stacking, scroll, focus,
+ * Escape, outside dismissal and presence for every dialog, including confirms. */
 export function Modal({
-  open,
-  onClose,
-  title,
-  description,
-  ariaLabel,
-  children,
-  footer,
-  size = "md",
-  className,
-  closeOnBackdrop = true,
-  closeOnEscape = true,
-  focusRoots,
+  open, onClose, title, description, ariaLabel, children, footer, size = "md", placement = "center",
+  className, bodyClassName, closeDisabled = false, closeOnBackdrop = true,
+  closeOnEscape = true, loading = false, error, focusRoots,
 }: ModalProps) {
   const mounted = useMounted();
+  const [present, setPresent] = useState(open);
+  useEffect(() => {
+    if (open) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setPresent(true);
+      return;
+    }
+    if (!present) return;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      || document.documentElement.dataset.reduceMotion === "true"
+      || document.documentElement.dataset.effects === "disabled";
+    const timer = setTimeout(() => setPresent(false), reduced ? 0 : 210);
+    return () => clearTimeout(timer);
+  }, [open, present]);
+  const active = open || present;
   const panelRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const descriptionId = useId();
   const { id: layerId, zIndex, activate, setElements, setOnEscape, setOnOutside, setOnTab } = useOverlayLayer();
   const onCloseRef = useRef(onClose);
-  const focusRootsRef = useRef(focusRoots);
+  const rootsRef = useRef(focusRoots);
+  const canCloseRef = useRef(true);
   useEffect(() => {
     onCloseRef.current = onClose;
-    focusRootsRef.current = focusRoots;
-  }, [onClose, focusRoots]);
-  useLockBodyScroll(open && mounted);
+    rootsRef.current = focusRoots;
+    canCloseRef.current = open && !closeDisabled;
+  }, [onClose, focusRoots, open, closeDisabled]);
+  useLockBodyScroll(active && mounted);
 
   useEffect(() => {
-    if (!open || !mounted) return;
+    if (!active || !mounted) return;
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    setElements(() => [panelRef.current, ...(focusRootsRef.current?.() ?? [])]);
-    setOnEscape(closeOnEscape ? () => onCloseRef.current() : undefined);
+    setElements(() => [panelRef.current, ...(rootsRef.current?.() ?? [])]);
+    setOnEscape(() => { if (closeOnEscape && canCloseRef.current) onCloseRef.current(); });
     setOnOutside(undefined);
-    setOnTab((event) => trapTabInOverlay(event, [panelRef.current, ...(focusRootsRef.current?.() ?? [])]));
+    setOnTab((event) => trapTabInOverlay(event, [panelRef.current, ...(rootsRef.current?.() ?? [])]));
     const deactivate = activate("dialog");
     const frame = requestAnimationFrame(() => {
       const panel = panelRef.current;
       if (!panel) return;
       const target = panel.querySelector<HTMLElement>("[autofocus], [data-autofocus]")
-        ?? panel.querySelector<HTMLElement>("button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex='-1'])");
+        ?? panel.querySelector<HTMLElement>("input:not([disabled]), select:not([disabled]), textarea:not([disabled])")
+        ?? panel.querySelector<HTMLElement>("button:not([disabled]), a[href]");
       (target ?? panel).focus({ preventScroll: true });
     });
     return () => {
@@ -72,27 +89,19 @@ export function Modal({
       deactivate();
       setOnEscape(undefined);
       setOnTab(undefined);
+      // A nested dialog can close independently; never focus a disconnected trigger.
       if (previous?.isConnected) requestAnimationFrame(() => previous.focus({ preventScroll: true }));
     };
-  }, [open, mounted, closeOnEscape, activate, setElements, setOnEscape, setOnOutside, setOnTab]);
+  }, [active, mounted, closeOnEscape, activate, setElements, setOnEscape, setOnOutside, setOnTab]);
 
-  if (!mounted || !open) return null;
+  if (!mounted || !active) return null;
 
-  const sizeClass = {
-    sm: "max-w-md",
-    md: "max-w-xl",
-    lg: "max-w-3xl",
-    xl: "max-w-5xl",
-  }[size];
+  const sizeClass = { sm: "max-w-md", md: "max-w-xl", lg: "max-w-3xl", xl: "max-w-5xl" }[size];
 
   return createPortal(
     <OverlayParent id={layerId}>
-      <div
-        className="fixed inset-0 flex items-center justify-center p-3 sm:p-6"
-        style={{ zIndex: zIndex || 200 }}
-        data-overlay-kind="dialog"
-      >
-        <div className="absolute inset-0 bg-scrim/70 backdrop-blur-[2px]" aria-hidden="true" onMouseDown={() => { if (closeOnBackdrop) onCloseRef.current(); }} />
+      <div className={cn("premium-modal fixed inset-0 flex", placement === "drawer-left" ? "items-stretch justify-start p-0 lg:hidden" : "items-end justify-center p-2 sm:items-center sm:p-6")} style={{ zIndex: zIndex || BASE_OVERLAY_Z_INDEX }} data-overlay-kind="dialog" data-state={open ? "open" : "closed"} data-placement={placement}>
+        <div className="premium-modal-backdrop absolute inset-0 bg-black/55 dark:bg-black/75 backdrop-blur-[5px]" aria-hidden="true" onPointerDown={() => { if (closeOnBackdrop && canCloseRef.current) onCloseRef.current(); }} />
         <div
           ref={panelRef}
           role="dialog"
@@ -100,25 +109,33 @@ export function Modal({
           aria-labelledby={title ? titleId : undefined}
           aria-describedby={description ? descriptionId : undefined}
           aria-label={!title ? ariaLabel ?? "Dialog" : undefined}
+          aria-busy={loading || undefined}
           tabIndex={-1}
           className={cn(
-            "relative z-10 flex max-h-[min(90dvh,900px)] w-full flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-2xl outline-none",
-            sizeClass,
-            className,
+            "premium-modal-panel relative z-[1] flex flex-col overflow-hidden border border-border-strong bg-surface shadow-pop outline-none",
+            placement === "drawer-left" ? "h-dvh max-h-dvh w-[min(86vw,320px)] rounded-none border-y-0 border-l-0" : "max-h-[calc(100dvh-1rem)] w-full rounded-[26px] sm:max-h-[min(90dvh,920px)] sm:rounded-[28px]",
+            placement === "center" && sizeClass, className,
           )}
         >
-          {(title || description) ? (
-            <div className="shrink-0 border-b border-border px-5 py-4 sm:px-6">
-              {title ? <h2 id={titleId} className="text-lg font-semibold text-fg">{title}</h2> : null}
-              {description ? <p id={descriptionId} className="mt-1 text-sm leading-5 text-muted">{description}</p> : null}
+          <header className="relative flex shrink-0 items-start gap-4 border-b border-border bg-surface-2/45 px-5 py-4 sm:px-7 sm:py-5">
+            <div className="min-w-0 flex-1">
+              {title ? <h2 id={titleId} className="font-display text-[17px] font-semibold leading-6 tracking-tight text-fg sm:text-lg">{title}</h2> : null}
+              {description ? <p id={descriptionId} className="mt-1.5 text-[13px] leading-5 text-muted sm:text-sm">{description}</p> : null}
             </div>
-          ) : null}
-          <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 sm:px-6">{children}</div>
-          {footer ? <div className="shrink-0 border-t border-border px-5 py-3 sm:px-6">{footer}</div> : null}
+            <button type="button" aria-label="Close dialog" title="Close dialog" disabled={closeDisabled || !open} onClick={() => onCloseRef.current()}
+              className="-mr-1 -mt-1 grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-border-strong bg-surface/80 text-muted shadow-sm transition-colors hover:border-accent/40 hover:bg-surface-3 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70 disabled:opacity-50">
+              <X className="h-4.5 w-4.5" aria-hidden="true" />
+            </button>
+          </header>
+          <div className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-5 text-fg sm:px-7 sm:py-6", bodyClassName)}>
+            {loading && <p role="status" className="mb-4 flex items-center gap-2 text-sm text-muted"><Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" /> Loading…</p>}
+            {error && <div role="alert" className="mb-4 rounded-xl border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">{error}</div>}
+            {children}
+          </div>
+          {footer ? <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border bg-surface-2/35 px-5 py-3.5 sm:px-7">{footer}</footer> : null}
         </div>
       </div>
-    </OverlayParent>,
-    document.body,
+    </OverlayParent>, document.body,
   );
 }
 
@@ -166,6 +183,7 @@ export function ConfirmDialog({
       title={title}
       description={description}
       size="sm"
+      closeDisabled={loading}
       closeOnBackdrop={!loading}
       closeOnEscape={!loading}
       footer={

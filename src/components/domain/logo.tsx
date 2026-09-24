@@ -69,6 +69,7 @@ export function AmbientBackground({ intense }: { intense?: boolean }) {
 
   useEffect(() => {
     if (!appearance.parallax) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- Turning parallax off resets its previously captured scroll offset.
       setOffset(0);
       return;
     }

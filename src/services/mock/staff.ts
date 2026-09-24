@@ -1,3 +1,5 @@
+import { newestHistoryFirst } from "@/lib/staff-governance";
+import { requireDemoPermission } from "./security";
 import type { Role, StaffMember } from "@/lib/types";
 import { compareStaff, ROLE_META, ROLE_ORDER, STANDING_META, STANDING_ORDER, roleRank } from "@/lib/permissions";
 import { average, round1, uid } from "@/lib/utils";
@@ -30,9 +32,10 @@ export const mockStaffService: StaffService = {
   },
 
   async getHistory(staffId) {
+    requireDemoPermission("view:staff_history");
     await delay();
-    const all = getState().history.filter((h) => !staffId || h.staffId === staffId);
-    return clone(all).sort((a, b) => b.date.localeCompare(a.date));
+    const all = getState().history.filter((h) => !h.archivedAt && (!staffId || h.staffId === staffId));
+    return clone(newestHistoryFirst(all));
   },
 
   async getActivity(limit = 20, staffId) {

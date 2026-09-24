@@ -12,11 +12,14 @@ export type OverlayKind = "dialog" | "popover" | "search" | "critical";
  * higher component-local z-index values.
  */
 export const MAX_INTERACTIVE_OVERLAY_Z_INDEX = 1_000_000_000;
+/** Shell components stay below toasts; managed interactive portals start above them. */
+export const BASE_OVERLAY_Z_INDEX = 1000;
+export const TOAST_LAYER_Z_INDEX = 900;
 export const IMPERSONATION_INDICATOR_Z_INDEX = 2_147_483_647;
 
 /** Pure layer-order policy, shared by every managed portal and verified in tests. */
 export function computeOverlayZIndex(rootOrder: number, depth: number, sequence: number, requested?: number): number {
-  const fallback = 1000 + rootOrder * 1_000_000 + depth * 10_000 + sequence;
+  const fallback = BASE_OVERLAY_Z_INDEX + rootOrder * 1_000_000 + depth * 10_000 + sequence;
   return Math.min(MAX_INTERACTIVE_OVERLAY_Z_INDEX, Number.isFinite(requested) ? requested! : fallback);
 }
 
@@ -133,6 +136,17 @@ function onDocumentKeyDown(event: KeyboardEvent) {
   if (entry.onTab?.(event)) preventOverlayTab(event);
 }
 
+function onDocumentFocusIn(event: FocusEvent) {
+  const entry = topEntry();
+  if (!entry) return;
+  const lineage = overlayLineage(entry);
+  const dialog = lineage.find((layer) => layer.kind === "dialog");
+  if (!dialog || lineage.some((layer) => contains(layer, event.target))) return;
+  // Programmatic focus and browser shortcuts must obey the same modal boundary
+  // as Tab. A child popover is permitted through its overlay lineage.
+  (focusableWithin(entry)[0] ?? focusableWithin(dialog)[0] ?? dialog.elements()[0])?.focus({ preventScroll: true });
+}
+
 function onDocumentPointerDown(event: PointerEvent) {
   const entry = topEntry();
   if (entry?.kind === "popover" && entry.onOutside && !contains(entry, event.target)) entry.onOutside();
@@ -141,6 +155,7 @@ function onDocumentPointerDown(event: PointerEvent) {
 function ensureListeners() {
   if (listening || typeof document === "undefined") return;
   document.addEventListener("keydown", onDocumentKeyDown, true);
+  document.addEventListener("focusin", onDocumentFocusIn, true);
   document.addEventListener("pointerdown", onDocumentPointerDown, true);
   listening = true;
 }
@@ -148,6 +163,7 @@ function ensureListeners() {
 function removeListenersIfIdle() {
   if (!listening || entries.size !== 0 || typeof document === "undefined") return;
   document.removeEventListener("keydown", onDocumentKeyDown, true);
+  document.removeEventListener("focusin", onDocumentFocusIn, true);
   document.removeEventListener("pointerdown", onDocumentPointerDown, true);
   listening = false;
 }

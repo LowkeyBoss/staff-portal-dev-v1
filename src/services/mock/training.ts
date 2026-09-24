@@ -32,10 +32,10 @@ export const mockTrainingService: TrainingService = {
   },
   async getModule(moduleId) {
     await delay(0.6);
-    const module = ALL_MODULES.find((m) => m.id === moduleId);
-    if (!module) return null;
-    const track = TRAINING_TRACKS.find((t) => t.id === module.trackId)!;
-    return clone({ module, track });
+    const trainingModule = ALL_MODULES.find((m) => m.id === moduleId);
+    if (!trainingModule) return null;
+    const track = TRAINING_TRACKS.find((t) => t.id === trainingModule.trackId)!;
+    return clone({ module: trainingModule, track });
   },
   async getProgress(staffId) {
     await delay(0.6);
@@ -54,21 +54,21 @@ export const mockTrainingService: TrainingService = {
   async completeModule(staffId, moduleId, score) {
     await delay(0.8);
     const rec = getOrCreate(staffId, moduleId);
-    const module = ALL_MODULES.find((m) => m.id === moduleId);
-    const track = TRAINING_TRACKS.find((t) => t.id === module?.trackId);
+    const trainingModule = ALL_MODULES.find((m) => m.id === moduleId);
+    const track = TRAINING_TRACKS.find((t) => t.id === trainingModule?.trackId);
     rec.status = "completed";
     rec.score = score;
     rec.startedAt ??= nowIso();
     rec.completedAt = nowIso();
     syncStaffProgress(staffId);
-    if (module && track) pushActivity(staffId, "training", `${staffName(staffId)} completed ${track.title} · ${module.title}`, "/dashboard/training");
+    if (trainingModule && track) pushActivity(staffId, "training", `${staffName(staffId)} completed ${track.title} · ${trainingModule.title}`, "/dashboard/training");
     commit();
     return clone(rec);
   },
   async assign(staffId, moduleId, dueDate, assignedBy) {
     await delay();
     const rec = getOrCreate(staffId, moduleId);
-    const module = ALL_MODULES.find((m) => m.id === moduleId);
+    const trainingModule = ALL_MODULES.find((m) => m.id === moduleId);
     rec.assignedBy = assignedBy;
     rec.dueDate = dueDate;
     if (rec.status === "completed") {
@@ -76,7 +76,7 @@ export const mockTrainingService: TrainingService = {
       rec.completedAt = null;
       rec.score = null;
     }
-    pushNotification(staffId, "training", "Training assigned", `${staffName(assignedBy)} assigned you “${module?.title ?? "a module"}”.`, `/dashboard/training/${moduleId}`);
+    pushNotification(staffId, "training", "Training assigned", `${staffName(assignedBy)} assigned you “${trainingModule?.title ?? "a module"}”.`, `/dashboard/training/${moduleId}`);
     syncStaffProgress(staffId);
     commit();
     return clone(rec);
