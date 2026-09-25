@@ -1,6 +1,8 @@
 import type { ChangelogCategory } from "./types";
 
-/** Each new change is an individual dated event; version is optional metadata.
+/** One entry = one version or one dated change. A version BUNDLE carries a
+ * semantic category list (`sections`, categories with change lists — the
+ * built-in shape); a single individual change carries one `category` instead.
  * Older release bundles may have a known date but no exact time or category. */
 export interface DevelopmentLogEntry {
   id: string;
@@ -14,11 +16,16 @@ export interface DevelopmentLogEntry {
   author: string | null;
   source: string | null;
   status: "draft" | "published" | "archived";
-  legacySections?: Array<{ category: ChangelogCategory; items: string[] }>;
+  sections?: Array<{ category: ChangelogCategory; items: string[] }>;
   createdAt: string | null;
   updatedAt: string | null;
 }
-export type DevelopmentLogInput = Pick<DevelopmentLogEntry, "title" | "description" | "category" | "version" | "build" | "source"> & { status: "draft" | "published" };
+export type DevelopmentLogSection = NonNullable<DevelopmentLogEntry["sections"]>[number];
+export type DevelopmentLogInput = Pick<DevelopmentLogEntry, "title" | "description" | "category" | "version" | "build" | "source"> & {
+  status: "draft" | "published";
+  /** Bundle mode: 1–12 semantic sections (category NULL for bundle entries). */
+  sections?: DevelopmentLogSection[];
+};
 
 export const DEVELOPMENT_CATEGORIES: readonly ChangelogCategory[] = [
   "added", "changed", "fixed", "improved", "security", "deprecated", "removed", "infrastructure",
@@ -30,6 +37,27 @@ export function newestChangesFirst<T extends Pick<DevelopmentLogEntry, "id" | "r
     if (!a.recordedAt || !b.recordedAt) return a.recordedAt ? -1 : b.recordedAt ? 1 : b.id.localeCompare(a.id);
     return Date.parse(b.recordedAt) - Date.parse(a.recordedAt) || b.id.localeCompare(a.id);
   });
+}
+
+/** The seven implementation changes fold into ONE bundle entry (one entry = one
+ * version). Never invent timestamps: the folded row keeps the minimum of its
+ * source rows' recordedAt, and migration 0007 / the demo seed reuse this exact
+ * title and summary so every surface tells the same story. */
+export const IMPL_FOLD_ID = "impl-folded-bundle";
+export const IMPL_FOLD_TITLE = "Staff Records, Staff History and shared dialog systems";
+export const IMPL_FOLD_SUMMARY =
+  "Implementation pass adding restricted Staff Records, the Staff History Manager, shared premium dialogs, refreshed application dialogs, restored toast progress, single-prompt session renewal and the continuous development log.";
+const FOLD_SECTION_ORDER: readonly ChangelogCategory[] = ["added", "fixed", "improved", "changed"];
+
+/** Groups implementation rows into the folded bundle's semantic sections. */
+export function foldImplementationRows<T extends { title: string; description: string; category: ChangelogCategory | null }>(
+  rows: readonly T[],
+): Pick<DevelopmentLogEntry, "id" | "title" | "description" | "category" | "sections"> {
+  const sections = FOLD_SECTION_ORDER.map((category) => ({
+    category,
+    items: rows.filter((row) => row.category === category).map((row) => `${row.title}. ${row.description}`),
+  })).filter((section) => section.items.length > 0);
+  return { id: IMPL_FOLD_ID, title: IMPL_FOLD_TITLE, description: IMPL_FOLD_SUMMARY, category: null, sections };
 }
 
 /** Event descriptions recorded when this implementation is installed in a

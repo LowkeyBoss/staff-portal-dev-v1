@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import {
-  ArrowUpDown, CalendarCheck, CalendarClock, CheckCheck, ChevronRight, Crown, GraduationCap, Medal, Network, Search,
+  ArrowUpDown, CalendarCheck, CalendarClock, CheckCheck, ChevronRight, Crown, FileText, GraduationCap, Medal, Network, Search,
   Send, ShieldAlert, TriangleAlert, UserRoundCog, Users,
 } from "lucide-react";
 import type { EvaluationSchedule, Quarter, Role, StaffMember, StaffWarning, Team, WarningSeverity } from "@/lib/types";
@@ -440,7 +440,7 @@ function AssignMentorModal({ onClose, onDone, staff }: { onClose(): void; onDone
 /* ------------------------------------------------------------------ */
 function MemberCard({ member, warnings, schedule, readOnly, onAssign, onWarn, onCommend, onRank }: { member: StaffMember; warnings: number; schedule: EvaluationSchedule | null; readOnly: boolean; onAssign(): void; onWarn(): void; onCommend(): void; onRank(): void }) {
   const me = useCurrentUser();
-  const { can } = useAuth();
+  const { can, canAny } = useAuth();
   return (
     <Card padding="sm" className="rank-card flex flex-col p-4" style={{ "--rank": ROLE_META[member.role].hex, "--rank-2": ROLE_META[member.role].hex2 } as React.CSSProperties}>
       <div className="flex items-start gap-3">
@@ -463,8 +463,8 @@ function MemberCard({ member, warnings, schedule, readOnly, onAssign, onWarn, on
       </div>
       {!readOnly && (
         <div className="mt-3 flex flex-wrap gap-1.5 border-t border-border pt-3">
-          {can("team:assign_training") && <Button size="xs" variant="subtle" leftIcon={<GraduationCap className="h-3.5 w-3.5" />} onClick={onAssign}>Training</Button>}
-          {can("team:issue_warning") && <Button size="xs" variant="secondary" leftIcon={<ShieldAlert className="h-3.5 w-3.5" />} onClick={onWarn}>Warn</Button>}
+          {(can("manage:training") || can("team:assign_training")) && <Button size="xs" variant="subtle" leftIcon={<GraduationCap className="h-3.5 w-3.5" />} onClick={onAssign}>Training</Button>}
+          {(canAny(["team:issue_warning", "manage:warnings"]) || can("manage:staff_records")) && <Button size="xs" variant="secondary" leftIcon={<ShieldAlert className="h-3.5 w-3.5" />} onClick={onWarn}>Warn</Button>}
           {can("team:commend") && <Button size="xs" variant="ghost" leftIcon={<Medal className="h-3.5 w-3.5" />} onClick={onCommend}>Commend</Button>}
           {can("team:change_rank") && canManageRole(me.role, member.role) && <Button size="xs" variant="ghost" leftIcon={<ArrowUpDown className="h-3.5 w-3.5" />} onClick={onRank}>Rank</Button>}
         </div>
@@ -562,6 +562,7 @@ function EvaluationSchedules({ schedules, onChanged, readOnly }: { schedules: Ev
 
 /* ------------------------------------------------------------------ */
 function WarningCard({ warning, staff, issuer, showStaff, canAcknowledge, onAcknowledge }: { warning: StaffWarning; staff: StaffMember | null; issuer: StaffMember | null; showStaff?: boolean; canAcknowledge?: boolean; onAcknowledge?(): void }) {
+  const { can } = useAuth();
   const sev = SEVERITY_META[warning.severity];
   return (
     <article className="rounded-2xl border border-border bg-surface p-4 shadow-card sm:p-5" style={{ borderLeft: `3px solid ${sev.hex}` }}>
@@ -578,6 +579,11 @@ function WarningCard({ warning, staff, issuer, showStaff, canAcknowledge, onAckn
       <div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-muted">
         <span>Issued by {issuer?.displayName ?? "Administration"}</span>
         {warning.reviewDate && <span className="inline-flex items-center gap-1"><CalendarClock className="h-3.5 w-3.5" />Review {formatDate(warning.reviewDate, "medium")}</span>}
+        {warning.recordId && can("view:staff_records") && (
+          <Link href={`/dashboard/tools/staff-records?record=${encodeURIComponent(warning.recordId)}`} className="inline-flex items-center gap-1 font-medium text-accent hover:underline">
+            <FileText className="h-3.5 w-3.5" />View linked Staff Record
+          </Link>
+        )}
         {canAcknowledge && onAcknowledge && <Button size="xs" variant="subtle" className="ml-auto" leftIcon={<CheckCheck className="h-3.5 w-3.5" />} onClick={onAcknowledge}>Acknowledge</Button>}
       </div>
     </article>
@@ -614,7 +620,7 @@ function WarningModal({ staffId, onClose, onIssued }: { staffId: string | null; 
   };
 
   return (
-    <Modal open={!!staffId} onClose={onClose} size="md" title={staff ? `Record a warning: ${staff.displayName}` : "Record a warning"} description="Warnings are private to staff leadership and the member, and appear in the audit log." footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button loading={busy} onClick={() => void submit()}>Record warning</Button></>}>
+    <Modal open={!!staffId} onClose={onClose} size="md" title={staff ? `Record a warning: ${staff.displayName}` : "Record a warning"} description="Warnings are private to staff leadership and the member, and appear in the audit log. Each warning also files a linked, restricted Staff Record — visible only to authorized staff in Tools → Staff Records." footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button loading={busy} onClick={() => void submit()}>Record warning</Button></>}>
       <div className="space-y-4">
         <Field label="Severity" htmlFor="w-sev">
           <SelectMenu<WarningSeverity> ariaLabel="Severity" value={severity} onChange={setSeverity} options={(Object.keys(SEVERITY_META) as WarningSeverity[]).map((s) => ({ value: s, label: SEVERITY_META[s].label, color: SEVERITY_META[s].hex, description: SEVERITY_META[s].description }))} />

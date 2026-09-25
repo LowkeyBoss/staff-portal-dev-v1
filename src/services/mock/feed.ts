@@ -11,6 +11,7 @@ export const mockAnnouncementService: AnnouncementService = {
     return clone(getState().announcements).sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.createdAt.localeCompare(a.createdAt));
   },
   async create(input, authorId) {
+    requireDemoPermission("manage:announcements");
     await delay();
     const state = getState();
     const announcement: Announcement = { id: uid("AN"), ...input, authorId, readBy: [authorId], createdAt: nowIso(), updatedAt: nowIso() };

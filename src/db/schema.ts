@@ -338,10 +338,13 @@ export const privateStaffRecords = pgTable(
     archivedAt: timestamp("archived_at", { withTimezone: true }),
     followUpAt: timestamp("follow_up_at", { withTimezone: true }),
     internalNotes: text("internal_notes").notNull().default(""),
+    /** Legacy member-visible warning (staff_records.id) this record mirrors when
+     * it was created from the Team Manager warning workflow. NULL otherwise. */
+    sourceWarningId: text("source_warning_id"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("private_staff_records_staff_at_idx").on(t.staffId, t.occurredAt), index("private_staff_records_status_idx").on(t.status)],
+  (t) => [index("private_staff_records_staff_at_idx").on(t.staffId, t.occurredAt), index("private_staff_records_status_idx").on(t.status), index("private_staff_records_source_warning_idx").on(t.sourceWarningId)],
 );
 
 export const changelogEntries = pgTable(

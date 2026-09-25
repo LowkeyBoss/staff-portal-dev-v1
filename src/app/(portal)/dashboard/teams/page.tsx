@@ -161,10 +161,14 @@ function TeamBanner({ team, isMine, memberCount }: { team: Team; isMine: boolean
 /* ------------------------------------------------------------------ */
 function TeamOverview({ team, isMentorHere, onUpdated }: { team: Team; isMentorHere: boolean; onUpdated(t: Team): void }) {
   const me = useCurrentUser();
+  const { can } = useAuth();
   const toast = useToast();
   const { get } = useStaffDirectory();
   const [bulletin, setBulletin] = useState("");
   const [posting, setPosting] = useState(false);
+  // Mentorship role AND the explicit bulletin permission — both required
+  // (the service enforces team:post_bulletin the same way).
+  const canPostBulletins = isMentorHere && can("team:post_bulletin");
   const focus = TEAM_FOCUS_META[team.focus] ?? TEAM_FOCUS_META.training;
 
   const mentors = team.mentorIds.map(get).filter(Boolean).sort((a, b) => compareStaff(a!, b!));
@@ -240,15 +244,15 @@ function TeamOverview({ team, isMentorHere, onUpdated }: { team: Team; isMentorH
       </div>
 
       <Card className="h-fit">
-        <CardHeader title="Bulletin board" description={isMentorHere ? "Post updates for your team." : "Updates from your mentors."} icon={MessageSquarePlus} />
-        {isMentorHere && (
+        <CardHeader title="Bulletin board" description={canPostBulletins ? "Post updates for your team." : "Updates from your mentors."} icon={MessageSquarePlus} />
+        {canPostBulletins && (
           <div className="mb-4">
             <Textarea rows={3} value={bulletin} onChange={(e) => setBulletin(e.target.value)} placeholder="Share an update, a reminder or a win…" aria-label="New bulletin" />
             <Button size="sm" className="mt-2" loading={posting} leftIcon={<Send className="h-3.5 w-3.5" />} onClick={() => void post()} disabled={bulletin.trim().length < 3}>Post to board</Button>
           </div>
         )}
         {team.bulletins.length === 0 ? (
-          <EmptyState compact icon={MessageSquarePlus} title="Board is empty" description={isMentorHere ? "Post the first update for your team." : "Your mentors haven't posted yet."} />
+          <EmptyState compact icon={MessageSquarePlus} title="Board is empty" description={canPostBulletins ? "Post the first update for your team." : "Your mentors haven't posted yet."} />
         ) : (
           <ul className="space-y-2.5">
             {team.bulletins.map((b) => {
@@ -261,7 +265,7 @@ function TeamOverview({ team, isMentorHere, onUpdated }: { team: Team; isMentorH
                     {author && <Avatar name={author.displayName} src={author.avatar} size="xs" rank={author.role} />}
                     {author?.displayName ?? "Mentor"} · {formatRelative(b.createdAt)}
                   </p>
-                  {isMentorHere && (
+                  {canPostBulletins && (
                     <button type="button" aria-label="Delete bulletin" onClick={async () => { onUpdated(await teamService.removeBulletin(team.id, b.id)); toast.success("Bulletin removed"); }} className="absolute right-2 top-2 rounded-lg p-1.5 text-subtle opacity-0 transition hover:bg-surface-3 hover:text-danger group-hover:opacity-100">
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>

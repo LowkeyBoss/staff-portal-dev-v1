@@ -4,8 +4,8 @@ import type {
   EvaluationSchedule, HistoryEvent, Mentorship, Notification, PermissionOverride, ProfileLink, SessionInfo, StaffApplicationSettings,
   StaffMember, StaffRequest, StaffWarning, Suggestion, Team, TrainingProgressRecord,
 } from "@/lib/types";
-import { IMPLEMENTATION_CHANGES, type DevelopmentLogEntry } from "@/lib/development-log";
-import type { InternalStaffRecord } from "@/lib/staff-governance";
+import { IMPLEMENTATION_CHANGES, foldImplementationRows, IMPL_FOLD_ID, type DevelopmentLogEntry } from "@/lib/development-log";
+import { WARNING_RECORD_LINK, warningMirrorId, type InternalStaffRecord } from "@/lib/staff-governance";
 import { sleep, uid } from "@/lib/utils";
 import type { DocumentRevision, DocumentSlugAlias, PortalDocument } from "@/lib/documents";
 import type { ApplicationForm, ApplicationStatusEvent, ApplicationSubmission } from "@/lib/applications";
@@ -157,11 +157,41 @@ function seedAudit(staff: StaffMember[], history: HistoryEvent[], activity: Acti
 
 function seedDevelopmentLog(): DevelopmentLogEntry[] {
   const recordedAt = nowIso();
-  return IMPLEMENTATION_CHANGES.map((change) => ({
-    ...change, recordedAt, precision: "time" as const, status: "published" as const,
+  // One entry = one version: the seven implementation changes ship as a single
+  // bundle (category NULL + sections), never as seven invented dated events.
+  return [{
+    ...foldImplementationRows(IMPLEMENTATION_CHANGES),
+    recordedAt, precision: "time" as const, status: "published" as const,
     version: null, build: null, source: "Demo initialization", author: null,
     createdAt: recordedAt, updatedAt: recordedAt,
-  }));
+  }];
+}
+
+/**
+ * The restricted Staff Record that mirrors a member-visible warning — same
+ * mapping as migration 0006 and the production POST transaction. Shared by the
+ * demo seed, load-time backfill, issueWarning and the missed-evaluation sweep.
+ */
+export function makeWarningMirror(warning: StaffWarning): InternalStaffRecord {
+  const title = warning.reason.slice(0, 140);
+  const link = WARNING_RECORD_LINK[warning.severity];
+  return {
+    id: warningMirrorId(warning.id),
+    staffId: warning.staffId,
+    type: link.type,
+    title,
+    severity: link.severity,
+    description: warning.expectations?.trim() ? `${title}\n\nExpectations: ${warning.expectations.trim()}` : title,
+    occurredAt: warning.createdAt,
+    createdBy: warning.issuedBy || "system",
+    status: "open",
+    resolution: null, resolvedBy: null, resolvedAt: null, archivedAt: null,
+    followUpAt: warning.reviewDate,
+    internalNotes: `Filed from the member-visible warning workflow (${warning.id}).`,
+    sourceWarningId: warning.id,
+    createdAt: warning.createdAt,
+    updatedAt: warning.createdAt,
+  };
 }
 
 function seed(): MockState {
@@ -170,6 +200,17 @@ function seed(): MockState {
   const activity = clone(ACTIVITY_SEED);
   // One document set: revisions point at the same timestamps as the documents.
   const documents = seedDemoDocuments();
+  // Seeded warnings exist in both worlds from the start: the member-visible
+  // warning and its restricted Staff Record mirror (link recorded both ways).
+  const warnings: StaffWarning[] = [
+    { id: "WN-2", staffId: "PH-0014", issuedBy: "PH-0004", severity: "final", reason: "No contact for five weeks and unresponsive to staff pings.", expectations: "Make contact with an administrator before the review date or removal will be considered.", createdAt: new Date(Date.now() - 86_400_000 * 20).toISOString(), acknowledgedAt: null, reviewDate: new Date(Date.now() + 86_400_000 * 10).toISOString() },
+    { id: "WN-3", staffId: "PH-0019", issuedBy: "PH-0005", severity: "verbal", reason: "Posted a warning without using the template.", expectations: "Use the warning template for every formal warning.", createdAt: new Date(Date.now() - 86_400_000 * 9).toISOString(), acknowledgedAt: new Date(Date.now() - 86_400_000 * 9).toISOString(), reviewDate: null },
+  ];
+  const seededMirrors = warnings.map((warning) => {
+    const mirror = makeWarningMirror(warning);
+    warning.recordId = mirror.id;
+    return mirror;
+  });
   return {
     version: APP_CONFIG.mock.seedVersion,
     seededOn: todayKey(),
@@ -180,7 +221,7 @@ function seed(): MockState {
     requests: clone(REQUESTS_SEED),
     suggestions: clone(SUGGESTIONS_SEED),
     history,
-    privateRecords: [],
+    privateRecords: seededMirrors,
     activity,
     calendar: clone(CALENDAR_SEED),
     trainingProgress: clone(TRAINING_PROGRESS_SEED),
@@ -193,10 +234,7 @@ function seed(): MockState {
       { id: "PO-1", scope: "rank", target: "senior_mod", permission: "view:analytics", effect: "allow", note: "Senior moderators get read-only analytics during the Q3 pilot.", updatedBy: "PH-0001", updatedAt: new Date(Date.now() - 86_400_000 * 12).toISOString() },
     ],
     mentorships: staff.filter((s) => s.mentorId).map((s) => ({ id: `MN-${s.id}`, mentorId: s.mentorId!, menteeId: s.id, startedAt: s.staffSince, notes: null })),
-    warnings: [
-      { id: "WN-2", staffId: "PH-0014", issuedBy: "PH-0004", severity: "final", reason: "No contact for five weeks and unresponsive to staff pings.", expectations: "Make contact with an administrator before the review date or removal will be considered.", createdAt: new Date(Date.now() - 86_400_000 * 20).toISOString(), acknowledgedAt: null, reviewDate: new Date(Date.now() + 86_400_000 * 10).toISOString() },
-      { id: "WN-3", staffId: "PH-0019", issuedBy: "PH-0005", severity: "verbal", reason: "Posted a warning without using the template.", expectations: "Use the warning template for every formal warning.", createdAt: new Date(Date.now() - 86_400_000 * 9).toISOString(), acknowledgedAt: new Date(Date.now() - 86_400_000 * 9).toISOString(), reviewDate: null },
-    ],
+    warnings,
     sessions: [
       { id: "ses-current", ip: "203.0.113.10", userId: "PH-0001", device: "This device · Chrome · macOS", location: "New York, US", issuedAt: new Date(Date.now() - 3_600_000).toISOString(), lastActive: nowIso(), expiresAt: new Date(Date.now() + 3_600_000).toISOString(), current: true, tokenVersion: 1 },
       { id: "ses-2", ip: "198.51.100.24", userId: "PH-0001", device: "iPhone · Discord in-app browser", location: "New York, US", issuedAt: new Date(Date.now() - 86_400_000).toISOString(), lastActive: new Date(Date.now() - 3_600_000 * 19).toISOString(), expiresAt: new Date(Date.now() + 3_600_000 * 5).toISOString(), current: false, tokenVersion: 1 },
@@ -350,6 +388,43 @@ export function getState(): MockState {
           parsed.privateRecords ??= [];
           if (!parsed.developmentLog) {
             parsed.developmentLog = seedDevelopmentLog();
+            migrateApplications = true;
+          } else if (!parsed.developmentLog.some((entry) => entry.id === IMPL_FOLD_ID)) {
+            // Fold the seven individual implementation rows into one bundle
+            // entry (idempotent: skipped once the bundle exists). Timestamps
+            // are preserved as the minimum of the folded rows — never invented.
+            const implIds = new Set(IMPLEMENTATION_CHANGES.map((change) => change.id));
+            const implRows = parsed.developmentLog.filter((entry) => implIds.has(entry.id));
+            if (implRows.length) {
+              const timestamps = implRows.map((entry) => entry.recordedAt).filter((at): at is string => !!at).sort();
+              const createdAts = implRows.map((entry) => entry.createdAt).filter((at): at is string => !!at).sort();
+              const recordedAt = timestamps[0] ?? nowIso();
+              parsed.developmentLog = [
+                {
+                  ...foldImplementationRows(implRows),
+                  recordedAt, precision: "time",
+                  status: "published",
+                  version: null, build: null,
+                  source: implRows.find((entry) => entry.source)?.source ?? "Demo initialization",
+                  author: null, createdAt: createdAts[0] ?? recordedAt, updatedAt: recordedAt,
+                },
+                ...parsed.developmentLog.filter((entry) => !implIds.has(entry.id)),
+              ];
+              migrateApplications = true;
+            }
+          }
+          // Backfill: every legacy warning keeps its restricted mirror linked
+          // both ways (older stores were written before the mirror existed).
+          parsed.privateRecords ??= [];
+          for (const warning of parsed.warnings ?? []) {
+            const existing = parsed.privateRecords.find((record) => record.sourceWarningId === warning.id || record.id === warningMirrorId(warning.id));
+            if (existing) {
+              warning.recordId = existing.id;
+              continue;
+            }
+            const mirror = makeWarningMirror(warning);
+            warning.recordId = mirror.id;
+            parsed.privateRecords.push(mirror);
             migrateApplications = true;
           }
           if (!parsed.documents?.length) {

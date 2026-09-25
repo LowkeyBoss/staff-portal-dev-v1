@@ -5,7 +5,7 @@ import { staffAccounts, trainingProgress } from "@/db/schema";
 import { ALL_MODULES } from "@/data/training";
 import type { TrainingStatus } from "@/lib/types";
 import { AccessError, authorize, jsonObject, protectedEndpoint } from "@/server/authorization";
-import { assertCeiling, audit, newId, requirePermission } from "@/server/staff-service";
+import { assertCeiling, audit, newId, requireAnyPermission, requirePermission } from "@/server/staff-service";
 
 export const dynamic = "force-dynamic";
 
@@ -77,7 +77,9 @@ export const POST = protectedEndpoint(async (request) => {
   }
 
   if (action === "assign") {
-    requirePermission(auth, "manage:training");
+    // Deliverable-7 alignment: team:assign_training (team-level grant) may also
+    // assign curriculum, with the same rank ceiling as manage:training.
+    requireAnyPermission(auth, "manage:training", "team:assign_training");
     const staffId = typeof body.staffId === "string" ? body.staffId : "";
     const [target] = staffId ? await getDb().select().from(staffAccounts).where(eq(staffAccounts.id, staffId)).limit(1) : [];
     if (!target) throw new AccessError(404, "not_found", "Staff member not found.");

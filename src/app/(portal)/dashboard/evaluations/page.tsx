@@ -130,7 +130,7 @@ function Evaluations() {
         </div>
       )}
 
-      <EvaluationDetailModal evaluation={open} staff={open && open.staffId !== user.id ? get(open.staffId) : null} evaluator={open ? get(open.evaluatorId) : null} open={!!open} onClose={closeModal} canAcknowledge={open?.staffId === user.id} onAcknowledge={acknowledge} />
+      <EvaluationDetailModal evaluation={open} staff={open && open.staffId !== user.id ? get(open.staffId) : null} evaluator={open ? get(open.evaluatorId) : null} open={!!open} onClose={closeModal} canAcknowledge={!!open && (open.staffId === user.id || canManage)} onAcknowledge={acknowledge} />
       <ScheduleEvaluationModal open={scheduleOpen} onClose={() => setScheduleOpen(false)} staff={manageable} onScheduled={(e) => setData((d) => [e, ...(d ?? [])])} />
       <CompleteEvaluationModal evaluation={completing} staff={completing ? get(completing.staffId) : null} open={!!completing} onClose={() => setCompleting(null)} onCompleted={(e) => setData((d) => d?.map((x) => (x.id === e.id ? e : x)) ?? d)} />
     </div>

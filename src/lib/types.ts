@@ -485,6 +485,8 @@ export interface StaffRecord {
   resolutionNote: string | null;
   acknowledgedAt: string | null;
   reviewAt: string | null;
+  /** Linked private Staff Record (Staff Records tool) for warnings. */
+  recordId?: string | null;
 }
 
 export type ChangelogCategory = "added" | "changed" | "fixed" | "improved" | "security" | "deprecated" | "removed" | "infrastructure";
@@ -512,6 +514,9 @@ export interface StaffWarning {
   createdAt: string;
   acknowledgedAt: string | null;
   reviewDate: string | null;
+  /** Private Staff Record created for this warning (Staff Records tool). Only
+   * present for viewers authorized to see restricted records. */
+  recordId?: string | null;
 }
 
 /* ------------------------------------------------------------------ */

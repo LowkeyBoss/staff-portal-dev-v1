@@ -1,5 +1,5 @@
 import type { SessionInfo } from "@/lib/types";
-import { canManageRole, evaluatePermission, isRole, PERMISSION_KEYS, type Permission } from "@/lib/permissions";
+import { canManageRole, evaluatePermission, isRole, PERMISSION_KEYS, roleRank, type Permission } from "@/lib/permissions";
 import type { Role } from "@/lib/types";
 import { APP_CONFIG } from "@/config/app.config";
 import type {
@@ -57,7 +57,7 @@ function actor(): { id: string; role: Role; status: string } {
   return { id, role: role as Role, status: member?.account.status ?? "active" };
 }
 
-function can(permission: Permission): boolean {
+export function can(permission: Permission): boolean {
   const me = actor();
   const overrides = getState().overrides;
   const actorAllowed = evaluatePermission(me, permission, overrides);
@@ -90,6 +90,14 @@ export function requireDemoPermission(permission: Permission): void {
   if (isDemoImpersonating() && !permission.startsWith("view:")) requireDemoNotImpersonating();
 }
 
+/** Passes when the actor holds ANY of the listed permissions (fail closed),
+ * mirroring the production `requireAnyPermission` helper. */
+export function requireDemoPermissionAny(...permissions: Permission[]): void {
+  if (!permissions.some((permission) => can(permission))) {
+    throw new DemoAccessError("You do not have access to this operation.");
+  }
+}
+
 /**
  * The current demo actor with their effective permission set, so ownership-aware
  * document rules (author vs collaborator vs manager) can be evaluated in the
@@ -115,8 +123,32 @@ function assertCeiling(staffId: string): void {
   }
 }
 
+/** Exported ceiling check for demo services: self-or-below only, exactly the
+ * rule the production `assertCeiling` enforces (via `canManageRole`). */
+export function assertDemoCeiling(staffId: string, what = "administer"): void {
+  const me = actor();
+  const target = findStaff(staffId);
+  if (!target) throw new DemoAccessError("Account not found.");
+  if (target.id !== me.id && !canManageRole(me.role, target.role)) {
+    throw new DemoAccessError(`You can't ${what} an account at or above your own rank.`);
+  }
+}
+
+/** Mentor-level ceiling for warnings: the actor must outrank the subject.
+ * Owner is exempt. Mirrors the production `assertStrictlyAbove` helper. */
+export function assertDemoStrictlyAbove(staffId: string, what: string): void {
+  const me = actor();
+  if (me.role === "owner") return;
+  const target = findStaff(staffId);
+  if (!target) throw new DemoAccessError("Account not found.");
+  if (!isRole(target.role) || !isRole(me.role) || roleRank(me.role) <= roleRank(target.role)) {
+    throw new DemoAccessError(`You can't ${what} a member at or above your own rank.`);
+  }
+}
+
 /** Sessions belong to `userId`; legacy demo rows without one belong to the demo account. */
-const ownerOf = (s: SessionInfo) => s.userId ?? APP_CONFIG.demoUser.id;
+export const sessionOwner = (s: SessionInfo) => s.userId ?? APP_CONFIG.demoUser.id;
+const ownerOf = sessionOwner;
 
 /** IP fields are only ever included for holders of the explicit permission. */
 function stripIp<T extends Record<string, unknown>>(row: T): T {

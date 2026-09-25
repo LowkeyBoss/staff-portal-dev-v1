@@ -177,7 +177,7 @@ export function DocumentWorkbench({
             <Button
               variant="primary"
               size="sm"
-              disabled={acknowledging}
+              loading={acknowledging}
               onClick={async () => {
                 setAcknowledging(true);
                 try {
@@ -190,7 +190,7 @@ export function DocumentWorkbench({
                 }
               }}
             >
-              {acknowledging ? "Acknowledging…" : "Acknowledge invitation"}
+              Acknowledge invitation
             </Button>
           </div>
         ) : null}
@@ -382,11 +382,11 @@ function EditorPane({
           <span className="text-xs text-subtle">about {words} min read</span>
           <div className="ml-auto flex items-center gap-1.5">
             {dirty ? <Badge tone="warning" size="sm">Unsaved changes</Badge> : <Badge tone="neutral" size="sm">Draft matches saved copy</Badge>}
-            <Button variant="secondary" size="sm" leftIcon={<Save className="h-4 w-4" />} disabled={!canEdit || !dirty || saving || busy} onClick={() => void save()}>
-              {saving ? "Saving…" : "Save draft"}
+            <Button variant="secondary" size="sm" leftIcon={<Save className="h-4 w-4" />} loading={saving} disabled={!canEdit || !dirty || busy} onClick={() => void save()}>
+              Save draft
             </Button>
             <Button variant="primary" size="sm" leftIcon={<Send className="h-4 w-4" />} disabled={!canPublish || busy} onClick={onPublish} title={canPublish ? undefined : "Only the author can publish this document"}>
-              Publish…
+              Publish
             </Button>
           </div>
         </div>
@@ -580,8 +580,8 @@ function PublishDialog({
       footer={
         <>
           <Button variant="ghost" size="sm" onClick={onClose}>Cancel</Button>
-          <Button variant="primary" size="sm" leftIcon={<Globe className="h-4 w-4" />} onClick={() => void publish()} disabled={publishing}>
-            {publishing ? "Publishing…" : "Publish now"}
+          <Button variant="primary" size="sm" leftIcon={<Globe className="h-4 w-4" />} loading={publishing} onClick={() => void publish()}>
+            Publish now
           </Button>
         </>
       }

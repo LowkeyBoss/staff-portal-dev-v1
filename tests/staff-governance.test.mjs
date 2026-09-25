@@ -229,3 +229,193 @@ test("production governance: private records, history, permissions, timestamped 
     await h.pool.end();
   }
 });
+
+test("warning↔record mirroring, warnings-only reads and bundle changelog editing stay permission-true", async (t) => {
+  const h = await makeHarness();
+  const { db, schema, routes, response: run, permission } = h;
+  try {
+    await t.test("issuing a warning files the restricted mirror and projects recordId only for authorized non-self readers", async () => {
+      const created = await run(routes.legacyRecords, "POST", "senior_mod", "/api/records", {
+        staffId: "junior_mod", kind: "warning", severity: "documented",
+        title: "Missed moderation shifts", body: "Two shifts missed without notice.", reviewAt: "2026-11-01",
+      });
+      assert.equal(created.status, 200, JSON.stringify(created.data));
+      const warningId = created.data.record.id;
+      assert.equal(created.data.record.recordId, `pr-warn-${warningId}`, "POST returns the mirror id");
+      const [mirror] = await db.select().from(schema.privateStaffRecords).where(eq(schema.privateStaffRecords.sourceWarningId, warningId));
+      assert.ok(mirror, "the mirror exists");
+      assert.equal(mirror.id, `pr-warn-${warningId}`);
+      assert.equal(mirror.type, "formal_warning");
+      assert.equal(mirror.severity, "moderate");
+      assert.equal(mirror.description, "Missed moderation shifts\n\nExpectations: Two shifts missed without notice.");
+      assert.equal(mirror.followUpAt?.toISOString().slice(0, 10), "2026-11-01", "review date becomes follow-up");
+      assert.equal(mirror.occurredAt.toISOString(), mirror.createdAt.toISOString(), "mirror keeps the warning's own timestamps");
+      assert.match(mirror.internalNotes, /Filed from the member-visible warning workflow/);
+      assert.equal(mirror.status, "open");
+
+      // An owner note proves the canPrivate projection difference.
+      assert.equal((await run(routes.legacyRecords, "POST", "owner", "/api/records", {
+        staffId: "junior_mod", kind: "note", title: "Admin note", body: "Context for leadership only.",
+      })).status, 200);
+
+      // Senior: manage:warnings WITHOUT view:staff_records → 200 warnings-only, no recordId.
+      const seniorView = await run(routes.legacyRecords, "GET", "senior_mod", "/api/records?staffId=junior_mod");
+      assert.equal(seniorView.status, 200, JSON.stringify(seniorView.data));
+      assert.ok(seniorView.data.records.length >= 1);
+      assert.ok(seniorView.data.records.every((r) => r.kind === "warning"), "warnings-only readers never see notes or concerns");
+      assert.ok(seniorView.data.records.every((r) => !("recordId" in r)), "recordId stays hidden without view:staff_records");
+
+      // Admin (view:staff_records) non-self → full kinds + recordId pointer.
+      const adminView = await run(routes.legacyRecords, "GET", "admin", "/api/records?staffId=junior_mod");
+      assert.equal(adminView.status, 200);
+      assert.ok(adminView.data.records.some((r) => r.kind === "note"), "restricted holders see every kind");
+      assert.equal(adminView.data.records.find((r) => r.id === warningId)?.recordId, `pr-warn-${warningId}`);
+
+      // Fail closed for everyone else; self view never gets the pointer.
+      assert.equal((await run(routes.legacyRecords, "GET", "moderator", "/api/records?staffId=junior_mod")).status, 403);
+      const selfView = await run(routes.legacyRecords, "GET", "junior_mod", "/api/records?staffId=junior_mod");
+      assert.equal(selfView.status, 200);
+      assert.ok(selfView.data.records.every((r) => r.kind === "warning"));
+      assert.ok(selfView.data.records.every((r) => !("recordId" in r)), "self-service warnings never expose the restricted pointer");
+
+      // Senior list without a selected member: rank ceiling + no recordId.
+      const seniorList = await run(routes.legacyRecords, "GET", "senior_mod", "/api/records");
+      assert.equal(seniorList.status, 200);
+      assert.ok(seniorList.data.records.every((r) => r.staffId === "junior_mod"), "list view only includes members strictly below the reader");
+      assert.ok(seniorList.data.records.every((r) => !("recordId" in r)));
+      assert.equal((await run(routes.legacyRecords, "GET", "moderator", "/api/records")).status, 403, "members fail closed on the list view too");
+    });
+
+    await t.test("team:issue_warning is an explicit allow/deny override on the warning path", async () => {
+      const denied = { staffId: "junior_mod", kind: "warning", severity: "verbal", title: "Override probe", body: "Default grants only." };
+      assert.equal((await run(routes.legacyRecords, "POST", "moderator", "/api/records", denied)).status, 403, "moderator holds none of the warning-authority permissions by default");
+      await permission("moderator", "team:issue_warning", "allow");
+      const allowed = await run(routes.legacyRecords, "POST", "moderator", "/api/records", denied);
+      assert.equal(allowed.status, 200, JSON.stringify(allowed.data), "the grant is sufficient — still under the rank ceiling");
+      assert.ok(allowed.data.record.recordId, "granted issuers still file the mirror");
+      await permission("moderator", "team:issue_warning", "deny");
+      assert.equal((await run(routes.legacyRecords, "POST", "moderator", "/api/records", denied)).status, 403, "revoking the grant closes the path again");
+    });
+
+    await t.test("resolve cascades to the mirror, mirror resolve cascades back, delete leaves the warning intact", async () => {
+      const first = await run(routes.legacyRecords, "POST", "senior_mod", "/api/records", {
+        staffId: "junior_mod", kind: "warning", severity: "final", title: "Escalated conduct", body: "Final step before review.",
+      });
+      assert.equal(first.status, 200);
+      const warningId = first.data.record.id;
+      assert.equal((await run(routes.legacyRecords, "PATCH", "senior_mod", "/api/records", {
+        action: "resolve", id: warningId, resolutionNote: "Coaching completed.",
+      })).status, 200);
+      const [resolvedMirror] = await db.select().from(schema.privateStaffRecords).where(eq(schema.privateStaffRecords.sourceWarningId, warningId));
+      assert.equal(resolvedMirror.status, "resolved", "resolving the warning resolves its restricted mirror in the same transaction");
+      assert.equal(resolvedMirror.resolution, "Coaching completed.");
+      assert.ok(resolvedMirror.resolvedAt);
+
+      // Reverse direction: resolve the mirror via the staff-records API.
+      const second = await run(routes.legacyRecords, "POST", "admin", "/api/records", {
+        staffId: "moderator", kind: "warning", severity: "documented", title: "Late reports", body: "Reports late three weeks running.",
+      });
+      assert.equal(second.status, 200);
+      const mirrorId = second.data.record.recordId;
+      assert.equal((await run(routes.records, "PATCH", "owner", "/api/staff-records", {
+        id: mirrorId, action: "resolve", resolution: "Attendance plan agreed.",
+      })).status, 200);
+      const [legacy] = await db.select().from(schema.staffRecords).where(eq(schema.staffRecords.id, second.data.record.id));
+      assert.equal(legacy.status, "resolved", "resolving the restricted record resolves the member-visible warning");
+      assert.equal(legacy.resolutionNote, "Attendance plan agreed.");
+
+      // Deleting the mirror never destroys the member-visible warning.
+      assert.equal((await run(routes.records, "DELETE", "owner", `/api/staff-records?id=${mirrorId}`)).status, 200);
+      const [stillThere] = await db.select().from(schema.staffRecords).where(eq(schema.staffRecords.id, second.data.record.id));
+      assert.ok(stillThere, "the warning and its acknowledgement history survive the internal delete");
+      const gone = await db.select().from(schema.privateStaffRecords).where(eq(schema.privateStaffRecords.id, mirrorId));
+      assert.equal(gone.length, 0);
+    });
+
+    await t.test("changelog bundles: sections POST/PATCH round-trip, category-NULL stays editable, validation fails closed", async () => {
+      const bundle = {
+        title: "Q3 governance bundle", description: "Permissions, records and modal polish in one version.",
+        status: "published",
+        sections: [
+          { category: "added", items: ["Restricted staff records tool.", "Linked warning mirrors."] },
+          { category: "fixed", items: ["Modal freeze during close."] },
+        ],
+      };
+      const created = await run(routes.changelog, "POST", "owner", "/api/changelogs", bundle);
+      assert.equal(created.status, 201, JSON.stringify(created.data));
+      const entry = created.data.entry;
+      assert.equal(entry.category, null, "bundle entries are category-NULL");
+      assert.deepEqual(entry.sections, bundle.sections, "sections round-trip unchanged");
+      assert.ok(entry.recordedAt, "the server still stamps the bundle's recorded time");
+
+      // Category-NULL bundle rows are EDITABLE — the old 409 is gone.
+      const renamed = await run(routes.changelog, "PATCH", "owner", "/api/changelogs", { id: entry.id, title: "Q3 governance bundle v2" });
+      assert.equal(renamed.status, 200, JSON.stringify(renamed.data));
+      assert.equal(renamed.data.entry.title, "Q3 governance bundle v2");
+
+      const sections2 = [{ category: "added", items: ["One thing."] }];
+      const patched = await run(routes.changelog, "PATCH", "owner", "/api/changelogs", { id: entry.id, sections: sections2 });
+      assert.equal(patched.status, 200, JSON.stringify(patched.data));
+      assert.deepEqual(patched.data.entry.sections, sections2);
+      assert.equal(patched.data.entry.category, null, "bundles stay category-NULL");
+
+      // Invariants: a bundle cannot take a single category; validation fails closed.
+      assert.equal((await run(routes.changelog, "PATCH", "owner", "/api/changelogs", { id: entry.id, category: "fixed" })).status, 400, "bundles use sections, not a single category");
+      assert.equal((await run(routes.changelog, "POST", "owner", "/api/changelogs", { ...bundle, sections: Array.from({ length: 13 }, () => ({ category: "added", items: ["x"] })) })).status, 400, "1–12 sections");
+      assert.equal((await run(routes.changelog, "POST", "owner", "/api/changelogs", { ...bundle, sections: [{ category: "added", items: [] }] })).status, 400, "every section lists changes");
+      assert.equal((await run(routes.changelog, "POST", "owner", "/api/changelogs", { ...bundle, sections: [{ category: "nope", items: ["x"] }] })).status, 400, "semantic categories only");
+
+      // Single-category back-compat keeps working, and cannot drop to category NULL without sections.
+      const single = await run(routes.changelog, "POST", "owner", "/api/changelogs", { title: "Single change", description: "One row.", category: "fixed", status: "draft" });
+      assert.equal(single.status, 201, JSON.stringify(single.data));
+      assert.equal(single.data.entry.category, "fixed");
+      assert.ok(!single.data.entry.sections, "single changes carry no sections");
+      assert.equal((await run(routes.changelog, "PATCH", "owner", "/api/changelogs", { id: single.data.entry.id, category: null })).status, 400, "a lone row needs a category or sections");
+      const converted = await run(routes.changelog, "PATCH", "owner", "/api/changelogs", { id: single.data.entry.id, sections: [{ category: "fixed", items: ["Converted."] }] });
+      assert.equal(converted.status, 200, JSON.stringify(converted.data));
+      assert.equal(converted.data.entry.category, null, "supplying sections converts the row into a bundle");
+      assert.equal((await run(routes.changelog, "DELETE", "owner", `/api/changelogs?id=${entry.id}`)).status, 200, "managers can remove bundles too");
+    });
+  } finally {
+    await h.pool.end();
+  }
+});
+
+test("0006/0007 migrations are statement-split with idempotent guards and journal entries", () => {
+  const read = (file) => readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
+  const split = (sql) => sql.split("--> statement-breakpoint").map((part) => part.trim()).filter(Boolean);
+  const sql6 = read("drizzle/0006_warning_staff_record_link.sql");
+  const sql7 = read("drizzle/0007_changelog_bundle_fold.sql");
+  assert.ok(split(sql6).length >= 3, "0006 is breakpoint-delimited for the test harness");
+  assert.equal(split(sql7).length, 2, "0007 is breakpoint-delimited (insert, then delete)");
+  // 0006: add-column/index guarded, backfill guarded on both link directions,
+  // exact mirror mapping shared with the runtime code.
+  assert.match(sql6, /ADD COLUMN IF NOT EXISTS "source_warning_id"/);
+  assert.match(sql6, /CREATE INDEX IF NOT EXISTS/);
+  assert.match(sql6, /NOT EXISTS \(/);
+  assert.match(sql6, /'pr-warn-' \|\| sr\."id"/);
+  assert.match(sql6, /'verbal_warning'/);
+  assert.match(sql6, /'formal_warning'/);
+  assert.match(sql6, /'final_warning'/);
+  assert.match(sql6, /Expectations:/);
+  assert.match(sql6, /Filed from the member-visible warning workflow/);
+  assert.match(sql6, /COALESCE\(sr\."created_by", 'system'\)/);
+  // 0007: runs only while the individual rows exist, keeps the earliest times,
+  // folds into exactly one bundle with the four semantic sections.
+  assert.match(sql7, /WHERE EXISTS \(/);
+  assert.match(sql7, /'impl-folded-bundle'/);
+  assert.match(sql7, /min\("recorded_at"\)/);
+  assert.match(sql7, /min\("created_at"\)/);
+  assert.match(sql7, /'category', 'added'/);
+  assert.match(sql7, /'category', 'fixed'/);
+  assert.match(sql7, /'category', 'improved'/);
+  assert.match(sql7, /'category', 'changed'/);
+  assert.match(sql7, /DELETE FROM "changelog_entries"\s*\nWHERE "id" IN \('impl-toast-progress'/);
+  const journal = JSON.parse(read("drizzle/meta/_journal.json"));
+  const idx6 = journal.entries.find((e) => e.tag === "0006_warning_staff_record_link");
+  const idx7 = journal.entries.find((e) => e.tag === "0007_changelog_bundle_fold");
+  assert.equal(idx6?.idx, 6, "0006 occupies journal idx 6");
+  assert.equal(idx7?.idx, 7, "0007 occupies journal idx 7");
+  assert.equal(idx6?.breakpoints, true);
+  assert.equal(idx7?.breakpoints, true);
+});

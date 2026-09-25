@@ -263,6 +263,44 @@ test("PostgreSQL: staff data, evaluations, standing separation, training, mentor
       assert.ok(oldHistory.rows[0].n > 0, "migration preserves existing profile history");
     });
 
+    await t.test("0006 warning links and 0007 bundle fold are idempotent and never invent timestamps", async () => {
+      const implWhere = "('impl-toast-progress','impl-session-renewal','impl-staff-records','impl-staff-history','impl-modal-system','impl-app-modals','impl-development-log')";
+      // Capture the earliest original recorded_at BEFORE folding so the fold can be
+      // proven to preserve it (this test must run after the 0005 assertions above).
+      const minBefore = (await pool.query(`select min(recorded_at) as m from changelog_entries where id in ${implWhere}`)).rows[0].m;
+      assert.ok(minBefore instanceof Date, "0005 seeded the implementation rows first");
+      const runFile = async (file) => {
+        const text = readFileSync(new URL(`../drizzle/${file}`, import.meta.url), "utf8");
+        for (const statement of text.split("--> statement-breakpoint").map((part) => part.trim()).filter(Boolean)) await pool.query(statement);
+      };
+      // 0006 twice: existing warnings gain mirrors exactly once, linked both ways.
+      await runFile("0006_warning_staff_record_link.sql");
+      const first = (await pool.query("select id, source_warning_id, type, severity, follow_up_at from private_staff_records where source_warning_id is not null")).rows;
+      assert.ok(first.length > 0, "existing member-visible warnings must gain restricted mirrors");
+      await runFile("0006_warning_staff_record_link.sql");
+      const second = (await pool.query("select id from private_staff_records where source_warning_id is not null")).rows;
+      assert.equal(second.length, first.length, "retrying 0006 must not duplicate mirrors");
+      assert.match(first[0].id, /^pr-warn-/, "mirror ids follow the shared pr-warn- convention");
+      assert.ok(["verbal_warning", "formal_warning", "final_warning"].includes(first[0].type));
+      assert.ok(["low", "moderate", "high"].includes(first[0].severity));
+      assert.ok((await pool.query("select 1 from private_staff_records p join staff_records r on r.id = p.source_warning_id where r.kind <> 'warning' limit 1")).rowCount === 0, "only warnings are mirrored");
+
+      // 0007 twice: one bundle, four semantic sections, earliest timestamps intact.
+      await runFile("0007_changelog_bundle_fold.sql");
+      const folded = (await pool.query("select id, category, recorded_at, created_at, sections from changelog_entries where id = 'impl-folded-bundle'")).rows;
+      assert.equal(folded.length, 1, "the fold creates exactly one bundle entry");
+      assert.equal(folded[0].category, null, "bundle entries are category-NULL");
+      assert.equal(new Date(folded[0].recorded_at).getTime(), new Date(minBefore).getTime(), "the earliest original recorded_at is preserved, never invented");
+      const sections = folded[0].sections;
+      assert.equal(sections.length, 4);
+      assert.deepEqual(sections.map((s) => s.category), ["added", "fixed", "improved", "changed"]);
+      assert.ok(sections.every((s) => Array.isArray(s.items) && s.items.length > 0));
+      assert.equal((await pool.query(`select count(*)::int as n from changelog_entries where id in ${implWhere}`)).rows[0].n, 0, "the seven individual rows are folded away");
+      await runFile("0007_changelog_bundle_fold.sql");
+      assert.equal((await pool.query("select count(*)::int as n from changelog_entries where id = 'impl-folded-bundle'")).rows[0].n, 1, "retrying 0007 is a no-op");
+      assert.equal((await pool.query(`select count(*)::int as n from changelog_entries where id in ${implWhere}`)).rows[0].n, 0, "retry never resurrects individual rows");
+    });
+
     await t.test("a failed restricted-record audit rolls back the sensitive mutation", async () => {
       const endpoint = load("src/app/api/staff-records/route.ts");
       const input = { staffId: "junior_mod", type: "formal_warning", title: "Rollback test", severity: "low", description: "Private text", occurredAt: new Date().toISOString() };

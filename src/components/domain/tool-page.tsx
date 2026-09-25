@@ -7,10 +7,11 @@ import type { LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 /**
- * Shared shell for every tool sub-page: a "Back to tools" link plus a consistent header,
- * mirroring the directory → staff profile pattern.
+ * Shared shell for every tool sub-page: a "Back to Tools" link plus a consistent header,
+ * mirroring the directory → staff profile pattern. Every tool subpage uses this
+ * default so back-navigation wording and placement stay identical everywhere.
  */
-export function ToolPage({ title, description, icon: Icon, actions, children, backHref = "/dashboard/tools", backLabel = "Back to tools", className }: { title: string; description?: string; icon?: LucideIcon; actions?: ReactNode; children: ReactNode; backHref?: string; backLabel?: string; className?: string }) {
+export function ToolPage({ title, description, icon: Icon, actions, children, backHref = "/dashboard/tools", backLabel = "Back to Tools", className }: { title: string; description?: string; icon?: LucideIcon; actions?: ReactNode; children: ReactNode; backHref?: string; backLabel?: string; className?: string }) {
   return (
     <div className={className}>
       <Link href={backHref} className="group mb-4 inline-flex items-center gap-1.5 text-sm font-medium text-muted transition hover:text-fg">

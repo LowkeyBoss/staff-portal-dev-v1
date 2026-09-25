@@ -181,5 +181,9 @@ export const PERMISSION_CATALOG: PermissionGroup[] = [
 export const ALL_PERMISSIONS: PermissionInfo[] = PERMISSION_CATALOG.flatMap((g) => g.items);
 
 export function permissionInfo(id: Permission): PermissionInfo {
-  return ALL_PERMISSIONS.find((p) => p.id === id) ?? { id, label: id, description: "", kind: "view" };
+  // Fail closed for unknown keys: never render a blank description that could
+  // be mistaken for a benign permission — say plainly that it grants nothing.
+  return ALL_PERMISSIONS.find((p) => p.id === id) ?? {
+    id, label: id, description: "Unknown permission — not in the active catalog. It grants no access (fail closed).", kind: "view",
+  };
 }
