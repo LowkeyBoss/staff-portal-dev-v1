@@ -3,6 +3,30 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { loader } from "./helpers/load-ts.mjs";
 
+test("curated library keeps every original ID and image URL with the canonical display names only", () => {
+  const { LIBRARY_BACKGROUNDS } = loader()("src/config/backgrounds.ts");
+  const expected = [
+    ["library-anime-cat-wallpaper", "Blueprint Companions", "https://i.pinimg.com/1200x/bd/90/a6/bd90a6c8ea07dc7390e461b655a8b1c6.jpg"],
+    ["library-cat-art", "Skywatchers", "https://i.pinimg.com/1200x/ae/b1/d2/aeb1d2d560705a8f7620b34c35966999.jpg"],
+    ["library-amy", "Amy's Picnic Day", "https://i.pinimg.com/1200x/59/2a/55/592a5532986b30c081b0640764944518.jpg"],
+    ["library-adventure-time", "Midnight Voyage", "https://i.pinimg.com/1200x/e3/d1/b5/e3d1b59477b20d63c0a75db5b0c24127.jpg"],
+    ["library-adventure-time-sunset", "Golden Horizon", "https://i.pinimg.com/1200x/be/de/dc/bededc00fac939c0046488060d15d1e4.jpg"],
+    ["library-sonic-shadow", "Rivalry Night", "https://i.pinimg.com/1200x/1c/02/2c/1c022cb5c0a35e7e8e9288b3a8fbbbde.jpg"],
+    ["library-sleep-cuddles", "Dreamland Companions", "https://i.pinimg.com/1200x/bc/c9/f6/bcc9f6beb131c3d6a673d1663f4c3d4b.jpg"],
+    ["library-sailor-moon", "Moonlit Reverie", "https://i.pinimg.com/1200x/24/20/33/242033c6394228a538ab6c6e73a4b714.jpg"],
+    ["library-in-the-pool", "Reze's Summer Splash", "https://i.pinimg.com/1200x/52/f9/9c/52f99cd9821f3489b1b61649604fd947.jpg"],
+    ["library-reze-tongue-out", "Playful Reze", "https://i.pinimg.com/736x/56/d1/ac/56d1acb2593616e93bc0887fc9c0ab95.jpg"],
+    ["library-reze-flower-mirror", "Shattered Reflection", "https://i.pinimg.com/736x/03/41/55/034155da2c2c89482296959aad4583ad.jpg"],
+    ["library-reze-guitar", "Reze After Dark", "https://i.pinimg.com/1200x/5d/90/35/5d9035fee91c755cfac6858530b87cba.jpg"],
+    ["library-bakugou", "After the Battle", "https://i.pinimg.com/736x/18/9b/56/189b5631f265f73bae0265de0e0cb8ce.jpg"],
+    ["library-bakugou-smile", "A Rare Smile", "https://i.pinimg.com/736x/14/02/59/140259e2d7ad7ac443c4474bda91375d.jpg"],
+    ["library-chainsaw-man", "Chaos on the Road", "https://i.pinimg.com/1200x/7a/9a/22/7a9a22e584b8f787f384bbc3aee99dcc.jpg"],
+    ["library-frieren", "A Quiet Memory", "https://i.pinimg.com/1200x/d8/bb/e6/d8bbe63666c32d46eef9a453fb01eab7.jpg"],
+  ];
+  assert.deepEqual(LIBRARY_BACKGROUNDS.map(({ id, label, image }) => [id, label, image]), expected);
+  assert.ok(LIBRARY_BACKGROUNDS.every((entry) => !Object.hasOwn(entry, "description")));
+});
+
 test("background fit and position defaults and normalization", () => {
   const load = loader();
   const { DEFAULT_APPEARANCE } = load("src/lib/types.ts");

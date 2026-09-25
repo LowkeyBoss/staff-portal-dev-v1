@@ -225,27 +225,26 @@ export const BACKGROUNDS: BackgroundDef[] = [
 export interface LibraryBackground {
   id: string;
   label: string;
-  description: string;
   image: string;
 }
 
 export const LIBRARY_BACKGROUNDS: readonly LibraryBackground[] = [
-  { id: "library-anime-cat-wallpaper", label: "Anime Cat Wallpaper", description: "Two cats at a table covered in blueprints, looking toward the viewer.", image: "https://i.pinimg.com/1200x/bd/90/a6/bd90a6c8ea07dc7390e461b655a8b1c6.jpg" },
-  { id: "library-cat-art", label: "Cat Art", description: "Five cats on a ledge watching birds cross a cloudy sky.", image: "https://i.pinimg.com/1200x/ae/b1/d2/aeb1d2d560705a8f7620b34c35966999.jpg" },
-  { id: "library-amy", label: "Amy", description: "Pixel-art-inspired Amy from Sonic, smiling beside a picnic basket in a scenic setting.", image: "https://i.pinimg.com/1200x/59/2a/55/592a5532986b30c081b0640764944518.jpg" },
-  { id: "library-adventure-time", label: "Adventure Time", description: "Finn, Jake and BMO together on a boat beneath the night sky.", image: "https://i.pinimg.com/1200x/e3/d1/b5/e3d1b59477b20d63c0a75db5b0c24127.jpg" },
-  { id: "library-adventure-time-sunset", label: "Adventure Time: Sunset", description: "Finn, Jake and BMO looking out toward the sunset.", image: "https://i.pinimg.com/1200x/be/de/dc/bededc00fac939c0046488060d15d1e4.jpg" },
-  { id: "library-sonic-shadow", label: "Sonic & Shadow", description: "Sonic and Shadow getting increasingly competitive over video games.", image: "https://i.pinimg.com/1200x/1c/02/2c/1c022cb5c0a35e7e8e9288b3a8fbbbde.jpg" },
-  { id: "library-sleep-cuddles", label: "Sleep Cuddles", description: "Anime-style scene of two people asleep in bed with a monkey plush nearby.", image: "https://i.pinimg.com/1200x/bc/c9/f6/bcc9f6beb131c3d6a673d1663f4c3d4b.jpg" },
-  { id: "library-sailor-moon", label: "Sailor Moon", description: "Pastel artwork of Sailor Moon facing the viewer.", image: "https://i.pinimg.com/1200x/24/20/33/242033c6394228a538ab6c6e73a4b714.jpg" },
-  { id: "library-in-the-pool", label: "In the Pool", description: "Reze from Chainsaw Man smiling and pointing from a pool, in a film-inspired scene.", image: "https://i.pinimg.com/1200x/52/f9/9c/52f99cd9821f3489b1b61649604fd947.jpg" },
-  { id: "library-reze-tongue-out", label: "Reze: Tongue Out", description: "Playful artwork of Reze from Chainsaw Man sticking out her tongue.", image: "https://i.pinimg.com/736x/56/d1/ac/56d1acb2593616e93bc0887fc9c0ab95.jpg" },
-  { id: "library-reze-flower-mirror", label: "Reze: Flower & Broken Mirror", description: "Reze with a flower in her mouth beside a broken-mirror composition.", image: "https://i.pinimg.com/736x/03/41/55/034155da2c2c89482296959aad4583ad.jpg" },
-  { id: "library-reze-guitar", label: "Reze: Guitar", description: "Reze from Chainsaw Man in a guitar-themed composition.", image: "https://i.pinimg.com/1200x/5d/90/35/5d9035fee91c755cfac6858530b87cba.jpg" },
-  { id: "library-bakugou", label: "Bakugou", description: "Bakugou from My Hero Academia looking toward the viewer after a battle.", image: "https://i.pinimg.com/736x/18/9b/56/189b5631f265f73bae0265de0e0cb8ce.jpg" },
-  { id: "library-bakugou-smile", label: "Bakugou: Smile", description: "Bakugou from My Hero Academia smiling in his room.", image: "https://i.pinimg.com/736x/14/02/59/140259e2d7ad7ac443c4474bda91375d.jpg" },
-  { id: "library-chainsaw-man", label: "Chainsaw Man", description: "Denji and Aki from Chainsaw Man dragging Power along.", image: "https://i.pinimg.com/1200x/7a/9a/22/7a9a22e584b8f787f384bbc3aee99dcc.jpg" },
-  { id: "library-frieren", label: "Frieren", description: "Frieren and Himmel sitting together in a peaceful scene.", image: "https://i.pinimg.com/1200x/d8/bb/e6/d8bbe63666c32d46eef9a453fb01eab7.jpg" },
+  { id: "library-anime-cat-wallpaper", label: "Blueprint Companions", image: "https://i.pinimg.com/1200x/bd/90/a6/bd90a6c8ea07dc7390e461b655a8b1c6.jpg" },
+  { id: "library-cat-art", label: "Skywatchers", image: "https://i.pinimg.com/1200x/ae/b1/d2/aeb1d2d560705a8f7620b34c35966999.jpg" },
+  { id: "library-amy", label: "Amy's Picnic Day", image: "https://i.pinimg.com/1200x/59/2a/55/592a5532986b30c081b0640764944518.jpg" },
+  { id: "library-adventure-time", label: "Midnight Voyage", image: "https://i.pinimg.com/1200x/e3/d1/b5/e3d1b59477b20d63c0a75db5b0c24127.jpg" },
+  { id: "library-adventure-time-sunset", label: "Golden Horizon", image: "https://i.pinimg.com/1200x/be/de/dc/bededc00fac939c0046488060d15d1e4.jpg" },
+  { id: "library-sonic-shadow", label: "Rivalry Night", image: "https://i.pinimg.com/1200x/1c/02/2c/1c022cb5c0a35e7e8e9288b3a8fbbbde.jpg" },
+  { id: "library-sleep-cuddles", label: "Dreamland Companions", image: "https://i.pinimg.com/1200x/bc/c9/f6/bcc9f6beb131c3d6a673d1663f4c3d4b.jpg" },
+  { id: "library-sailor-moon", label: "Moonlit Reverie", image: "https://i.pinimg.com/1200x/24/20/33/242033c6394228a538ab6c6e73a4b714.jpg" },
+  { id: "library-in-the-pool", label: "Reze's Summer Splash", image: "https://i.pinimg.com/1200x/52/f9/9c/52f99cd9821f3489b1b61649604fd947.jpg" },
+  { id: "library-reze-tongue-out", label: "Playful Reze", image: "https://i.pinimg.com/736x/56/d1/ac/56d1acb2593616e93bc0887fc9c0ab95.jpg" },
+  { id: "library-reze-flower-mirror", label: "Shattered Reflection", image: "https://i.pinimg.com/736x/03/41/55/034155da2c2c89482296959aad4583ad.jpg" },
+  { id: "library-reze-guitar", label: "Reze After Dark", image: "https://i.pinimg.com/1200x/5d/90/35/5d9035fee91c755cfac6858530b87cba.jpg" },
+  { id: "library-bakugou", label: "After the Battle", image: "https://i.pinimg.com/736x/18/9b/56/189b5631f265f73bae0265de0e0cb8ce.jpg" },
+  { id: "library-bakugou-smile", label: "A Rare Smile", image: "https://i.pinimg.com/736x/14/02/59/140259e2d7ad7ac443c4474bda91375d.jpg" },
+  { id: "library-chainsaw-man", label: "Chaos on the Road", image: "https://i.pinimg.com/1200x/7a/9a/22/7a9a22e584b8f787f384bbc3aee99dcc.jpg" },
+  { id: "library-frieren", label: "A Quiet Memory", image: "https://i.pinimg.com/1200x/d8/bb/e6/d8bbe63666c32d46eef9a453fb01eab7.jpg" },
 ];
 
 export function findLibraryBackground(id: string): LibraryBackground | undefined {

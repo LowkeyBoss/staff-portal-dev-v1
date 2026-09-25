@@ -121,7 +121,7 @@ function CurrentScene({ appearance, saved, allowed }: { appearance: AppearanceSe
           <div className="max-w-[90%] rounded-2xl border border-white/15 bg-black/40 p-3.5 text-white shadow-lg backdrop-blur-xl sm:max-w-[62%] sm:p-4">
             <span className="text-[10px] font-semibold uppercase tracking-[0.18em] text-white/70">Current canvas</span>
             <p className="mt-1 truncate font-display text-lg font-semibold tracking-tight sm:text-xl">{activeName(appearance, saved, allowed)}</p>
-            <p className="mt-0.5 truncate text-xs text-white/80">{showAnimated ? "Motion behind your workspace" : library ? "Curated library" : appearance.backgroundId === "custom" && showStatic ? "Personal image" : "Pride Haven original"}</p>
+            {(showAnimated || !library) && <p className="mt-0.5 truncate text-xs text-white/80">{showAnimated ? "Motion behind your workspace" : appearance.backgroundId === "custom" && showStatic ? "Personal image" : "Pride Haven original"}</p>}
           </div>
         </div>
       </Artwork>
@@ -245,7 +245,6 @@ function LibraryCard({ item, active, busy, disabled, onApply }: { item: typeof L
       </Artwork>
       <div className="px-1 pb-1 pt-3">
         <p className="truncate text-sm font-semibold text-fg">{item.label}</p>
-        <p className="mt-0.5 min-h-9 text-xs leading-[18px] text-muted">{item.description}</p>
         <Button size="sm" variant={active ? "subtle" : "secondary"} disabled={disabled || active || failed} loading={busy} className="mt-3 w-full" onClick={onApply}>{active ? "In use" : failed ? "Image unavailable" : "Apply background"}</Button>
       </div>
     </div>
@@ -560,9 +559,9 @@ export function BackgroundSection() {
         </>}
         {visibleShelf === "library" && <>
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"><div><h3 className="text-lg font-semibold text-fg">The curated library</h3><p className="text-sm text-muted">Image backgrounds selected by Pride Haven. No uploads required.</p></div><Input type="search" value={librarySearch} onChange={(e) => setLibrarySearch(e.target.value)} placeholder="Find a background…" aria-label="Search library backgrounds" className="sm:w-56" /></div>
-          {LIBRARY_BACKGROUNDS.filter((item) => `${item.label} ${item.description}`.toLowerCase().includes(librarySearch.trim().toLowerCase())).length === 0 ? <EmptyState compact title="No matching artwork" description="Try a different search." icon={Images} /> : (
+          {LIBRARY_BACKGROUNDS.filter((item) => item.label.toLowerCase().includes(librarySearch.trim().toLowerCase())).length === 0 ? <EmptyState compact title="No matching artwork" description="Try a different search." icon={Images} /> : (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 2xl:grid-cols-3">
-              {LIBRARY_BACKGROUNDS.filter((item) => `${item.label} ${item.description}`.toLowerCase().includes(librarySearch.trim().toLowerCase())).map((item) => <LibraryCard key={item.id} item={item} active={appearance.backgroundId === item.id && (!appearance.animatedBackground.enabled || !allowedAnimated)} busy={busyKey === item.id} disabled={disabled} onApply={() => void apply(item.id, `${item.label} applied`, { backgroundId: item.id, backgroundFit: "cover", backgroundPosition: "50% 50%", selectedBackgroundId: null, animatedBackground: stopAnimation })} />)}
+              {LIBRARY_BACKGROUNDS.filter((item) => item.label.toLowerCase().includes(librarySearch.trim().toLowerCase())).map((item) => <LibraryCard key={item.id} item={item} active={appearance.backgroundId === item.id && (!appearance.animatedBackground.enabled || !allowedAnimated)} busy={busyKey === item.id} disabled={disabled} onApply={() => void apply(item.id, `${item.label} applied`, { backgroundId: item.id, backgroundFit: "cover", backgroundPosition: "50% 50%", selectedBackgroundId: null, animatedBackground: stopAnimation })} />)}
             </div>
           )}
         </>}

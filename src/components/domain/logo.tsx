@@ -7,7 +7,7 @@ import { getSessionMedia } from "@/lib/media-session";
 import { BACKGROUNDS, findBackground, findLibraryBackground, type BackgroundLayer } from "@/config/backgrounds";
 import { isAnimatedImageUrl } from "@/lib/background-presets";
 import { useBackgroundMotionReduced } from "@/hooks/use-background-motion";
-import { useOptionalAuth } from "@/providers/auth-provider";
+import { useAuth } from "@/providers/auth-provider";
 import { useTheme } from "@/providers/theme-provider";
 import { BackgroundMedia } from "@/components/ui/media";
 
@@ -64,7 +64,7 @@ const ANIMATION: Record<NonNullable<BackgroundLayer["animate"]>, string> = {
  */
 export function AmbientBackground({ intense }: { intense?: boolean }) {
   const { appearance } = useTheme();
-  const auth = useOptionalAuth();
+  const auth = useAuth();
   const [offset, setOffset] = useState(0);
   const [failedMediaUrl, setFailedMediaUrl] = useState<string | null>(null);
   const [failedCustomUrl, setFailedCustomUrl] = useState<string | null>(null);
@@ -78,7 +78,7 @@ export function AmbientBackground({ intense }: { intense?: boolean }) {
   }, []);
 
   useEffect(() => {
-    if (!appearance.parallax || reducedMotion) {
+    if (auth.status !== "authenticated" || !appearance.parallax || reducedMotion) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- Turning parallax off resets its previously captured scroll offset.
       setOffset(0);
       return;
@@ -86,12 +86,12 @@ export function AmbientBackground({ intense }: { intense?: boolean }) {
     const onScroll = () => setOffset(getPageScrollTop() * 0.06);
     onScroll();
     return addPageScrollListener(onScroll);
-  }, [appearance.parallax, reducedMotion]);
+  }, [auth.status, appearance.parallax, reducedMotion]);
 
   const curated = findLibraryBackground(appearance.backgroundId);
   const selectedDef = findBackground(appearance.backgroundId) ?? BACKGROUNDS[0]!;
   const staticUrl = curated?.image ?? (selectedDef.id === "custom" ? appearance.backgroundImage : null);
-  const animatedAllowed = auth?.can("manage:animated_backgrounds") ?? false;
+  const animatedAllowed = auth.can("manage:animated_backgrounds");
   // Legacy custom GIF URLs keep working for authorized users, but must not
   // sidestep the animated permission or the reduced-motion fallback.
   const staticIsGif = !!staticUrl && isAnimatedImageUrl(staticUrl);
@@ -112,6 +112,10 @@ export function AmbientBackground({ intense }: { intense?: boolean }) {
   // GIFs can't be paused, so under reduced motion we drop to the static library.
   const showMedia = Boolean(mediaUrl) && !(mediaIsVideo ? false : reducedMotion);
   const mediaFilter = `saturate(${appearance.saturation}%)`;
+
+  // Dashboard artwork is never a public/login background, even during an
+  // unauthenticated portal redirect or a sign-out transition.
+  if (auth.status !== "authenticated") return null;
 
   return (
     <div className="pointer-events-none fixed inset-0 -z-10 overflow-hidden" aria-hidden style={{ transform: appearance.parallax && !reducedMotion ? `translate3d(0, ${-offset}px, 0)` : undefined }}>

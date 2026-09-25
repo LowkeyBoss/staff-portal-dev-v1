@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import React, { act } from "react";
 import { randomUUID } from "node:crypto";
-import { portalLoader, renderPortalComponent } from "./helpers/portal-harness.mjs";
+import { accountAppearance, portalLoader, renderPortalComponent } from "./helpers/portal-harness.mjs";
 import { browserDom, mount, serviceRegistry } from "./helpers/dom.mjs";
 
 const image = "https://example.org/works/colourful.png";
@@ -64,8 +64,9 @@ test("Background library UI: all collections, independently broken art, create/a
     assert.match(tab(r, "mine").textContent, /My Backgrounds2/);
     await r.click(() => tab(r, "library"));
     assert.match(r.text(), /The curated library/);
-    assert.ok(r.text().includes(s.library[0].description));
     const target = s.library[0];
+    assert.equal(Object.hasOwn(target, "description"), false);
+    assert.equal([...r.container.querySelectorAll(".group")].filter((card) => card.querySelector("img")).length, 16);
     // One broken remote image must not blank the whole grid or other art.
     const second = s.library[1];
     const secondCard = [...r.container.querySelectorAll(".group")].find((el) => el.querySelector("img")?.getAttribute("src") === second.image);
@@ -75,11 +76,18 @@ test("Background library UI: all collections, independently broken art, create/a
     assert.equal(secondCard.querySelector("button").disabled, true);
     assert.ok(r.text().includes(target.label), "the first image stays available");
     const firstCard = [...r.container.querySelectorAll(".group")].find((el) => el.querySelector("img")?.getAttribute("src") === target.image);
+    assert.deepEqual([...firstCard.querySelectorAll("p")].map((p) => p.textContent), [target.label], "curated cards show no captions");
     await r.click(() => firstCard.querySelector("button"));
     assert.equal(s.writes.at(-1).backgroundId, target.id);
     assert.equal(s.writes.at(-1).selectedBackgroundId, null);
     assert.equal(r.container.querySelector("#background-collection-panel img")?.getAttribute("src"), target.image);
     assert.deepEqual(r.errors, []);
+    const search = r.container.querySelector('input[aria-label="Search library backgrounds"]');
+    await r.type(search, "Skywatchers");
+    assert.deepEqual([...r.container.querySelectorAll(".group p")].map((p) => p.textContent), ["Skywatchers"],
+      "search uses the new canonical names even when a preview failed independently");
+    await r.type(search, "Anime Cat Wallpaper");
+    assert.match(r.text(), /No matching artwork/, "original labels are no longer searchable or displayed");
 
     await r.click(() => tab(r, "mine"));
     const brokenCard = [...r.container.querySelectorAll(".group")].find((el) => el.querySelector("img")?.getAttribute("src") === s.seeded[1].mediaUrl);
@@ -224,14 +232,15 @@ test("missing animated storage offers a session-only preview and never persists 
   dom.window.localStorage.setItem("ph.session", JSON.stringify({ userId: "PH-0001" }));
   const { load: serviceLoad, services } = serviceRegistry();
   const { load } = portalLoader({ services, extraStubs: { "@/lib/background-presets": serviceLoad("src/lib/background-presets.ts") } });
-  const { ThemeProvider } = load("src/providers/theme-provider.tsx");
+  const theme = load("src/providers/theme-provider.tsx");
+  const { ThemeProvider } = theme;
   const { ToastProvider } = load("src/components/ui/toast.tsx");
   const { BackgroundSection } = load("src/components/domain/background-settings.tsx");
   const session = load("src/lib/media-session.ts");
   let r;
   try {
-    r = await mount(React.createElement(ThemeProvider, null,
-      React.createElement(ToastProvider, null, React.createElement(BackgroundSection))), { settleMs: 250, steps: 3 });
+    r = await mount(React.createElement(ThemeProvider, null, accountAppearance(theme, "PH-0001",
+      React.createElement(ToastProvider, null, React.createElement(BackgroundSection)))), { settleMs: 250, steps: 3 });
     await r.click(() => tab(r, "animated"));
     await r.click(() => button(r, "Upload"));
     const input = r.container.querySelector('input[type="file"][aria-label="Choose GIF"]');
@@ -264,30 +273,41 @@ test("missing animated storage offers a session-only preview and never persists 
   assert.ok(revoked.includes("blob:https://portal.test/session-gif"), "the session's object URL is released");
 });
 
-test("cached custom images do not change the first client paint before hydration", async () => {
+test("public hydration ignores even an owned cached image; portal restores it only after authentication", async () => {
   const { renderToString } = await import("react-dom/server");
   const { hydrateRoot } = await import("react-dom/client");
   const { services } = serviceRegistry();
+  let loads = 0;
   const graph = portalLoader({ services: {
-    ...services, settingsService: { ...services.settingsService, load: async () => null },
+    ...services, settingsService: { ...services.settingsService, load: async () => { loads++; return null; } },
   } });
-  const { ThemeProvider, useTheme } = graph.load("src/providers/theme-provider.tsx");
+  const theme = graph.load("src/providers/theme-provider.tsx");
+  const { ThemeProvider, useTheme } = theme;
   function Readout() { return React.createElement("span", null, useTheme().appearance.backgroundId); }
-  const element = React.createElement(ThemeProvider, null, React.createElement(Readout));
-  const serverMarkup = renderToString(element);
+  const publicElement = React.createElement(ThemeProvider, null, React.createElement(Readout));
+  const serverMarkup = renderToString(publicElement);
   assert.match(serverMarkup, /aurora/);
   const dom = browserDom();
   const rootElement = dom.document.querySelector("#root");
   rootElement.innerHTML = serverMarkup;
   dom.window.localStorage.setItem("ph.appearance", JSON.stringify({ backgroundId: "custom", backgroundImage: image }));
+  dom.window.localStorage.setItem("ph.appearance-owner", "PH-0001");
   const errors = [];
   const previousError = console.error;
   console.error = (...args) => { errors.push(args.map(String).join(" ")); };
   let root;
   try {
-    await act(async () => { root = hydrateRoot(rootElement, element); });
+    await act(async () => { root = hydrateRoot(rootElement, publicElement); });
     await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
-    assert.equal(rootElement.textContent, "custom", "the cached choice is restored just after hydration");
+    dom.window.dispatchEvent(new dom.window.Event("focus"));
+    assert.equal(rootElement.textContent, "aurora", "public route never restores ph.appearance");
+    assert.equal(loads, 0, "public route never fetches authenticated settings");
+    await act(async () => { root.render(React.createElement(ThemeProvider, null, accountAppearance(theme, "PH-0001", React.createElement(Readout)))); });
+    assert.equal(rootElement.textContent, "custom", "only the authenticated account may restore its cached choice");
+    assert.equal(loads, 1);
+    await act(async () => { root.render(publicElement); });
+    assert.equal(rootElement.textContent, "aurora", "returning to public route clears the rendered account appearance");
+    assert.equal(dom.window.localStorage.getItem("ph.appearance-owner"), "PH-0001", "the saved cache remains intact");
     assert.equal(errors.some((error) => /Hydration failed|server rendered HTML didn't match/.test(error)), false,
       "the server and first client paint must have the same background");
   } finally {

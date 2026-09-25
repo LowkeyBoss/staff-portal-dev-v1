@@ -1,10 +1,11 @@
-import { AmbientBackground, Logo } from "@/components/domain/logo";
+import { Logo } from "@/components/domain/logo";
+import { PublicLoginBackground } from "@/components/domain/public-login-background";
 import { LinkButton } from "@/components/ui/button";
 
 export default function NotFound() {
   return (
     <div className="grid min-h-screen place-items-center px-6 text-center">
-      <AmbientBackground />
+      <PublicLoginBackground />
       <div className="animate-fade-up">
         <Logo size={56} className="mx-auto" />
         <p className="mt-6 text-xs font-semibold uppercase tracking-[0.2em] text-accent">404</p>
