@@ -108,21 +108,10 @@ function Settings() {
 /*  Account                                                            */
 /* ------------------------------------------------------------------ */
 function AccountSection() {
-  const [accountTab, setAccountTab] = useState<"profile" | "privacy">("profile");
+  // Account now contains only Profile settings — Privacy moved to Privacy & Security.
   return (
     <div className="space-y-5">
-      <Tabs<"profile" | "privacy">
-        value={accountTab}
-        onChange={setAccountTab}
-        variant="pills"
-        ariaLabel="Account settings sections"
-        idPrefix="account-settings"
-        panelId="account-settings-panel"
-        items={[{ value: "profile", label: "Profile", icon: User }, { value: "privacy", label: "Privacy", icon: ShieldCheck }]}
-      />
-      <div id="account-settings-panel" role="tabpanel" aria-labelledby={`account-settings-tab-${accountTab}`} tabIndex={0}>
-        {accountTab === "profile" ? <AccountProfileSection /> : <AccountPrivacySection />}
-      </div>
+      <AccountProfileSection />
     </div>
   );
 }
@@ -311,29 +300,55 @@ function LanguageCard() {
 /* ------------------------------------------------------------------ */
 function InterfaceSection() {
   const { appearance, setAppearance } = useTheme();
-  const [search, setSearch] = useState("");
-  void search;
+  const toast = useToast();
   return (
     <>
       <Card>
-        <CardHeader title="Link destination previews" description="What hovering a link in the portal shows you before you open it." />
-        <div className="space-y-4">
-          <Field label="Preview behaviour" hint="Applies to internal portal links: the sidebar, cards and in-page actions.">
-            <SelectMenu
-              ariaLabel="Link preview behaviour"
-              value={appearance.linkPreviewBehavior}
-              onChange={(value) => setAppearance({ linkPreviewBehavior: value as AppearanceSettings["linkPreviewBehavior"] })}
-              options={[
-                { value: "disabled", label: "Disabled (default)", description: "Links behave normally: no extra preview is shown." },
-                { value: "hover", label: "Show a preview on hover and keyboard focus", description: "A small card names the destination inside the portal." },
-              ]}
-            />
+        <CardHeader title="Interface" description="Scrollbars, density and the URL bar." />
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          <Field label="Scrollbars" hint="Hidden by default; accent tinting follows your accent colour.">
+            <SelectMenu ariaLabel="Scrollbar style" value={appearance.scrollbars} onChange={(v) => setAppearance({ scrollbars: v })} options={[{ value: "hidden", label: "Hidden", description: "No visible scrollbars anywhere" }, { value: "default", label: "Default", description: "Subtle neutral scrollbars" }, { value: "accent", label: "Accent coloured", description: "Scrollbars follow your accent" }]} />
           </Field>
-          <div className="rounded-xl border border-border bg-surface-2/40 p-3 text-sm leading-6 text-muted">
-            <p><span className="font-medium text-fg">What this controls:</span> an in-app card, drawn by the dashboard, that names the page a link opens. It exists only inside the portal.</p>
-            <p className="mt-2"><span className="font-medium text-fg">What it cannot control:</span> your browser&apos;s own link behaviour — the status-bar URL, tab previews, hover banners or the context menu. Those belong to the browser and the portal has no access to them. Turning previews off here does not turn them off in your browser, and turning them on here adds nothing outside the portal.</p>
-          </div>
+          <Field label="Density">
+            <SelectMenu ariaLabel="Interface density" value={appearance.density} onChange={(v) => setAppearance({ density: v })} options={[{ value: "comfortable", label: "Comfortable", description: "Default spacing" }, { value: "compact", label: "Compact", description: "Tighter spacing, more on screen" }]} />
+          </Field>
+          <Field label="Time format" hint="Examples show your device's actual local time and update every minute.">
+            <TimeFormatSelect value={appearance.timeFormat} onChange={(v) => setAppearance({ timeFormat: v })} />
+          </Field>
+          <Field label="Week starts on" hint="Used by the calendar and birthday views.">
+            <SelectMenu ariaLabel="Week start" value={appearance.weekStartsOn} onChange={(v) => setAppearance({ weekStartsOn: v })} options={[{ value: "sunday", label: "Sunday" }, { value: "monday", label: "Monday" }]} />
+          </Field>
+          <Field label="Profile picture shape" hint="Applies to every avatar in the portal.">
+            <SelectMenu ariaLabel="Avatar shape" value={appearance.avatarShape} onChange={(v) => setAppearance({ avatarShape: v })} options={[{ value: "circle", label: "Circle" }, { value: "rounded", label: "Rounded square" }, { value: "squircle", label: "Squircle" }, { value: "square", label: "Square" }, { value: "hex", label: "Hexagon" }]} />
+          </Field>
+          <Field label="Navigation position" hint="Where the persistent sidebar docks on desktop.">
+            <SelectMenu ariaLabel="Navigation position" value={appearance.sidebarOrientation} onChange={(v) => { setAppearance({ sidebarOrientation: v }); toast.success(`Navigation moved to the ${v} side`); }} options={[{ value: "left", label: "Left (default)" }, { value: "right", label: "Right" }]} />
+          </Field>
         </div>
+        <div className="mt-4 grid gap-3 border-t border-border pt-4">
+          <Switch checked={appearance.urlBar} onChange={(v) => setAppearance({ urlBar: v })} label="Show URL / breadcrumb bar" description="Displays the current route and breadcrumb trail under the top navigation. Off by default." />
+          <Switch checked={appearance.compactTables} onChange={(v) => setAppearance({ compactTables: v })} label="Compact tables" description="Reduce row height in data tables." />
+          <Switch checked={appearance.confirmDestructive} onChange={(v) => setAppearance({ confirmDestructive: v })} label="Confirm destructive actions" description="Always ask before removing staff, denying requests or clearing data." />
+          <Switch checked={appearance.autoMarkAnnouncementsRead} onChange={(v) => setAppearance({ autoMarkAnnouncementsRead: v })} label="Auto-mark announcements read" description="Mark announcements as read when you expand them." />
+        </div>
+      </Card>
+
+      <Card>
+        <CardHeader title="Back to top" description="A floating shortcut that appears once you scroll down, and returns you to the top with a smooth animation." />
+        <Switch checked={appearance.backToTop.enabled} onChange={(v) => setAppearance({ backToTop: { ...appearance.backToTop, enabled: v } })} label="Enable the back-to-top button" description="Disabled by default. It follows your accent colour and never overlaps the sidebar or navigation." />
+        {appearance.backToTop.enabled && (
+          <div className="mt-4 grid gap-4 border-t border-border pt-4 sm:grid-cols-3">
+            <Field label="Position">
+              <SelectMenu ariaLabel="Button position" value={appearance.backToTop.position} onChange={(v) => setAppearance({ backToTop: { ...appearance.backToTop, position: v } })} options={[{ value: "bottom-right", label: "Bottom right" }, { value: "bottom-left", label: "Bottom left" }, { value: "bottom-center", label: "Bottom centre" }]} />
+            </Field>
+            <Field label="Icon">
+              <SelectMenu ariaLabel="Button icon" value={appearance.backToTop.icon} onChange={(v) => setAppearance({ backToTop: { ...appearance.backToTop, icon: v } })} options={[{ value: "arrow", label: "Arrow" }, { value: "chevron", label: "Chevron" }, { value: "caret", label: "Caret" }, { value: "rocket", label: "Rocket" }]} />
+            </Field>
+            <Field label="Shape">
+              <SelectMenu ariaLabel="Button shape" value={appearance.backToTop.shape} onChange={(v) => setAppearance({ backToTop: { ...appearance.backToTop, shape: v } })} options={[{ value: "circle", label: "Circle" }, { value: "rounded", label: "Rounded" }, { value: "square", label: "Square" }, { value: "pill", label: "Pill" }]} />
+            </Field>
+          </div>
+        )}
       </Card>
     </>
   );
@@ -409,66 +424,31 @@ function AppearanceSection() {
           </div>
         ))}
         <div className="mt-5 flex flex-col gap-3 border-t border-border pt-4 sm:flex-row sm:items-end">
-          <Field label="Custom accent" htmlFor="st-hex" hint="Enter any hex code." className="flex-1">
-            <div className="flex gap-2">
+          <Field label="Custom accent" htmlFor="st-hex" hint="Enter any hex code — previews as a true gradient." className="flex-1">
+            <div className="flex items-center gap-2">
               <input id="st-hex" type="color" value={isHex(hex) ? hex : "#7c3aed"} onChange={(e) => setHex(e.target.value)} className="h-10 w-12 shrink-0 cursor-pointer rounded-xl border border-border bg-surface-2 p-1" aria-label="Custom accent colour picker" />
               <Input value={hex} onChange={(e) => setHex(e.target.value)} placeholder="#7c3aed" invalid={!!hex && !isHex(hex)} />
+              {isHex(hex) && (() => {
+                const preview = customAccent(hex);
+                return <span className="h-10 w-10 shrink-0 rounded-xl ring-1 ring-border-strong" style={{ background: `linear-gradient(135deg, ${preview.from}, ${preview.to})` }} aria-hidden />;
+              })()}
             </div>
           </Field>
           <Button disabled={!isHex(hex)} onClick={() => { setAccent("custom", hex); toast.success("Custom accent applied"); }}>Apply accent</Button>
         </div>
-        {accentId === "custom" && accentCustom && (
-          <p className="mt-3 text-xs text-muted">Active custom accent: <span className="font-mono text-fg">{accentCustom}</span> · {Object.entries(accentVars(customAccent(accentCustom), resolvedTheme === "dark")).map(([k, v]) => `${k} ${v}`).join(" · ")}</p>
-        )}
+        {accentId === "custom" && accentCustom && (() => {
+          const def = customAccent(accentCustom);
+          const isGrad = isGradientAccent(def);
+          return (
+            <div className="mt-3 flex items-center gap-2.5 rounded-xl border border-border bg-surface-2 p-2.5">
+              <span className="h-8 w-8 shrink-0 rounded-full ring-2 ring-surface" style={{ background: isGrad ? `linear-gradient(135deg, ${def.from}, ${def.to})` : def.from }} aria-hidden />
+              <p className="text-xs text-muted">Active custom accent: <span className="font-mono text-fg">{accentCustom}</span> → gradient <span className="font-mono text-fg">{def.from} → {def.to}</span> · {Object.entries(accentVars(def, resolvedTheme === "dark")).map(([k, v]) => `${k} ${v}`).join(" · ")}</p>
+            </div>
+          );
+        })()}
       </Card>
 
-      <Card>
-        <CardHeader title="Interface" description="Scrollbars, density and the URL bar." />
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          <Field label="Scrollbars" hint="Hidden by default; accent tinting follows your accent colour.">
-            <SelectMenu ariaLabel="Scrollbar style" value={appearance.scrollbars} onChange={(v) => setAppearance({ scrollbars: v })} options={[{ value: "hidden", label: "Hidden", description: "No visible scrollbars anywhere" }, { value: "default", label: "Default", description: "Subtle neutral scrollbars" }, { value: "accent", label: "Accent coloured", description: "Scrollbars follow your accent" }]} />
-          </Field>
-          <Field label="Density">
-            <SelectMenu ariaLabel="Interface density" value={appearance.density} onChange={(v) => setAppearance({ density: v })} options={[{ value: "comfortable", label: "Comfortable", description: "Default spacing" }, { value: "compact", label: "Compact", description: "Tighter spacing, more on screen" }]} />
-          </Field>
-          <Field label="Time format" hint="Examples show your device's actual local time and update every minute.">
-            <TimeFormatSelect value={appearance.timeFormat} onChange={(v) => setAppearance({ timeFormat: v })} />
-          </Field>
-          <Field label="Week starts on" hint="Used by the calendar and birthday views.">
-            <SelectMenu ariaLabel="Week start" value={appearance.weekStartsOn} onChange={(v) => setAppearance({ weekStartsOn: v })} options={[{ value: "sunday", label: "Sunday" }, { value: "monday", label: "Monday" }]} />
-          </Field>
-          <Field label="Profile picture shape" hint="Applies to every avatar in the portal.">
-            <SelectMenu ariaLabel="Avatar shape" value={appearance.avatarShape} onChange={(v) => setAppearance({ avatarShape: v })} options={[{ value: "circle", label: "Circle" }, { value: "rounded", label: "Rounded square" }, { value: "squircle", label: "Squircle" }, { value: "square", label: "Square" }, { value: "hex", label: "Hexagon" }]} />
-          </Field>
-          <Field label="Navigation position" hint="Where the persistent sidebar docks on desktop.">
-            <SelectMenu ariaLabel="Navigation position" value={appearance.sidebarOrientation} onChange={(v) => { setAppearance({ sidebarOrientation: v }); toast.success(`Navigation moved to the ${v} side`); }} options={[{ value: "left", label: "Left (default)" }, { value: "right", label: "Right" }]} />
-          </Field>
-        </div>
-        <div className="mt-4 grid gap-3 border-t border-border pt-4">
-          <Switch checked={appearance.urlBar} onChange={(v) => setAppearance({ urlBar: v })} label="Show URL / breadcrumb bar" description="Displays the current route and breadcrumb trail under the top navigation. Off by default." />
-          <Switch checked={appearance.compactTables} onChange={(v) => setAppearance({ compactTables: v })} label="Compact tables" description="Reduce row height in data tables." />
-          <Switch checked={appearance.confirmDestructive} onChange={(v) => setAppearance({ confirmDestructive: v })} label="Confirm destructive actions" description="Always ask before removing staff, denying requests or clearing data." />
-          <Switch checked={appearance.autoMarkAnnouncementsRead} onChange={(v) => setAppearance({ autoMarkAnnouncementsRead: v })} label="Auto-mark announcements read" description="Mark announcements as read when you expand them." />
-        </div>
-      </Card>
-
-      <Card>
-        <CardHeader title="Back to top" description="A floating shortcut that appears once you scroll down, and returns you to the top with a smooth animation." />
-        <Switch checked={appearance.backToTop.enabled} onChange={(v) => setAppearance({ backToTop: { ...appearance.backToTop, enabled: v } })} label="Enable the back-to-top button" description="Disabled by default. It follows your accent colour and never overlaps the sidebar or navigation." />
-        {appearance.backToTop.enabled && (
-          <div className="mt-4 grid gap-4 border-t border-border pt-4 sm:grid-cols-3">
-            <Field label="Position">
-              <SelectMenu ariaLabel="Button position" value={appearance.backToTop.position} onChange={(v) => setAppearance({ backToTop: { ...appearance.backToTop, position: v } })} options={[{ value: "bottom-right", label: "Bottom right" }, { value: "bottom-left", label: "Bottom left" }, { value: "bottom-center", label: "Bottom centre" }]} />
-            </Field>
-            <Field label="Icon">
-              <SelectMenu ariaLabel="Button icon" value={appearance.backToTop.icon} onChange={(v) => setAppearance({ backToTop: { ...appearance.backToTop, icon: v } })} options={[{ value: "arrow", label: "Arrow" }, { value: "chevron", label: "Chevron" }, { value: "caret", label: "Caret" }, { value: "rocket", label: "Rocket" }]} />
-            </Field>
-            <Field label="Shape">
-              <SelectMenu ariaLabel="Button shape" value={appearance.backToTop.shape} onChange={(v) => setAppearance({ backToTop: { ...appearance.backToTop, shape: v } })} options={[{ value: "circle", label: "Circle" }, { value: "rounded", label: "Rounded" }, { value: "square", label: "Square" }, { value: "pill", label: "Pill" }]} />
-            </Field>
-          </div>
-        )}
-      </Card>
+      
 
       <Card>
         <CardHeader title="Motion &amp; effects" description="Full effects by default. Reduced softens motion (and follows your system preference); Disabled removes it." />
@@ -810,8 +790,9 @@ function PermissionsSection() {
 /* ------------------------------------------------------------------ */
 /*  Security                                                           */
 /* ------------------------------------------------------------------ */
+
 function SecuritySection() {
-  const { user, readOnly } = useAuth();
+  const { user, readOnly, can } = useAuth();
   const toast = useToast();
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
@@ -820,11 +801,28 @@ function SecuritySection() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmOthers, setConfirmOthers] = useState(false);
+  const canViewSessions = can("view:sessions") || user?.role === "owner";
+  const canViewLoginHistory = can("view:login_history") || user?.role === "owner";
+
   const { data, loading, reload, setData } = useAsync(async () => {
     if (!user) return { sessions: [], logins: [] };
-    const [sessions, logins] = await Promise.all([authService.listSessions(user.id), authService.getLoginHistory(user.id)]);
-    return { sessions, logins };
-  }, [user?.id]);
+    // Only fetch what user is allowed to see — server also enforces permission.
+    const tasks: Promise<any>[] = [];
+    const keys: string[] = [];
+    if (canViewSessions) {
+      tasks.push(authService.listSessions(user.id));
+      keys.push("sessions");
+    }
+    if (canViewLoginHistory) {
+      tasks.push(authService.getLoginHistory(user.id));
+      keys.push("logins");
+    }
+    if (tasks.length === 0) return { sessions: [], logins: [] };
+    const results = await Promise.all(tasks);
+    const out: any = { sessions: [], logins: [] };
+    keys.forEach((k, i) => { out[k] = results[i]; });
+    return out;
+  }, [user?.id, canViewSessions, canViewLoginHistory]);
 
   if (!user) return null;
   const eyeButton = (
@@ -855,7 +853,7 @@ function SecuritySection() {
   const revoke = async (sessionId: string) => {
     try {
       await authService.revokeSession(sessionId, user.id);
-      setData((d) => (d ? { ...d, sessions: d.sessions.filter((s) => s.id !== sessionId) } : d));
+      setData((d: any) => (d ? { ...d, sessions: d.sessions.filter((s: any) => s.id !== sessionId) } : d));
       toast.success("Session revoked", "That device must sign in again.");
     } catch (err) {
       toast.error("Unable to revoke session", err instanceof Error ? err.message : undefined);
@@ -878,6 +876,9 @@ function SecuritySection() {
         </div>
       </Card>
 
+      {/* Privacy settings moved from Account → Privacy & Security */}
+      <AccountPrivacySection />
+
       <form onSubmit={change} noValidate>
         <Card>
           <CardHeader title="Password" description="Use at least 10 characters with a mix of letters and numbers." icon={KeyRound} />
@@ -898,42 +899,46 @@ function SecuritySection() {
         <p className="text-sm leading-6 text-muted">2FA is provisioned through Discord once the backend is connected. Until then, access is protected by short-lived signed tokens, per-account token versioning and revocable sessions.</p>
       </Card>
 
-      <Card>
-        <CardHeader title="Active sessions" description="Every device currently holding a valid access token. Revoking one signs that device out immediately; it disappears from this list and must authenticate again." icon={Laptop} action={<Button size="xs" variant="secondary" onClick={() => setConfirmOthers(true)}>Sign out everywhere else</Button>} />
-        {loading || !data ? <SkeletonList rows={3} /> : data.sessions.length === 0 ? <EmptyState compact title="No other sessions" description="You're only signed in here." /> : (
-          <ul className="divide-y divide-border">
-            {data.sessions.map((s) => {
-              const expired = new Date(s.expiresAt) < new Date();
-              return (
-                <li key={s.id} className="flex flex-wrap items-center gap-3 py-3 first:pt-0 last:pb-0">
-                  <span className="grid h-9 w-9 place-items-center rounded-xl bg-surface-2 text-muted">{/iphone|android|mobile/i.test(s.device) ? <Smartphone className="h-4 w-4" /> : <Laptop className="h-4 w-4" />}</span>
-                  <span className="min-w-0 flex-1">
-                    <span className="flex flex-wrap items-center gap-2"><span className="text-sm font-medium text-fg">{s.device}</span>{s.current && <Badge tone="success" size="sm">This session</Badge>}{expired && <Badge tone="danger" size="sm">Expired</Badge>}</span>
-                    <span className="block text-xs text-muted">{s.location} · active {formatRelative(s.lastActive)} · token v{s.tokenVersion}</span>
-                  </span>
-                  {!s.current && <Button size="xs" variant="ghost" leftIcon={<LogOut className="h-3.5 w-3.5" />} onClick={() => void revoke(s.id)}>Revoke</Button>}
+      {canViewSessions && (
+        <Card>
+          <CardHeader title="Active sessions" description="Every device currently holding a valid access token. Revoking one signs that device out immediately; it disappears from this list and must authenticate again." icon={Laptop} action={<Button size="xs" variant="secondary" onClick={() => setConfirmOthers(true)}>Sign out everywhere else</Button>} />
+          {loading || !data ? <SkeletonList rows={3} /> : data.sessions.length === 0 ? <EmptyState compact title="No other sessions" description="You're only signed in here." /> : (
+            <ul className="divide-y divide-border">
+              {data.sessions.map((s: any) => {
+                const expired = new Date(s.expiresAt) < new Date();
+                return (
+                  <li key={s.id} className="flex flex-wrap items-center gap-3 py-3 first:pt-0 last:pb-0">
+                    <span className="grid h-9 w-9 place-items-center rounded-xl bg-surface-2 text-muted">{/iphone|android|mobile/i.test(s.device) ? <Smartphone className="h-4 w-4" /> : <Laptop className="h-4 w-4" />}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex flex-wrap items-center gap-2"><span className="text-sm font-medium text-fg">{s.device}</span>{s.current && <Badge tone="success" size="sm">This session</Badge>}{expired && <Badge tone="danger" size="sm">Expired</Badge>}</span>
+                      <span className="block text-xs text-muted">{s.location} · active {formatRelative(s.lastActive)} · token v{s.tokenVersion}</span>
+                    </span>
+                    {!s.current && <Button size="xs" variant="ghost" leftIcon={<LogOut className="h-3.5 w-3.5" />} onClick={() => void revoke(s.id)}>Revoke</Button>}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </Card>
+      )}
+
+      {canViewLoginHistory && (
+        <Card>
+          <CardHeader title="Login history" description="Recent sign-in attempts against your account, including failures." />
+          {loading || !data ? <SkeletonList rows={3} /> : (
+            <ul className="divide-y divide-border">
+              {data.logins.length === 0 ? <li className="py-3 text-sm text-muted">No login history recorded yet.</li> : data.logins.map((l: any) => (
+                <li key={l.id} className="flex flex-wrap items-center justify-between gap-3 py-2.5 text-sm first:pt-0 last:pb-0">
+                  <span className="text-fg">{l.device} · <span className="text-muted">{l.location}</span></span>
+                  <span className="flex items-center gap-2 text-xs text-muted"><Badge tone={l.success ? "success" : "danger"} size="sm">{l.success ? "Success" : "Failed"}</Badge>{formatDate(l.at, "datetime")}</span>
                 </li>
-              );
-            })}
-          </ul>
-        )}
-      </Card>
+              ))}
+            </ul>
+          )}
+        </Card>
+      )}
 
-      <Card>
-        <CardHeader title="Login history" description="Recent sign-in attempts against your account, including failures." />
-        {loading || !data ? <SkeletonList rows={3} /> : (
-          <ul className="divide-y divide-border">
-            {data.logins.map((l) => (
-              <li key={l.id} className="flex flex-wrap items-center justify-between gap-3 py-2.5 text-sm first:pt-0 last:pb-0">
-                <span className="text-fg">{l.device} · <span className="text-muted">{l.location}</span></span>
-                <span className="flex items-center gap-2 text-xs text-muted"><Badge tone={l.success ? "success" : "danger"} size="sm">{l.success ? "Success" : "Failed"}</Badge>{formatDate(l.at, "datetime")}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Card>
-
-      <ConfirmDialog open={confirmOthers} onClose={() => setConfirmOthers(false)} tone="danger" confirmLabel="Sign out everywhere else" title="Revoke all other sessions?" description="Every other device holding a token for your account will be signed out immediately and will need to authenticate again." onConfirm={async () => { await authService.revokeOtherSessions(user.id); setData((d) => (d ? { ...d, sessions: d.sessions.filter((s) => s.current) } : d)); setConfirmOthers(false); toast.success("Other sessions revoked"); }} />
+      <ConfirmDialog open={confirmOthers} onClose={() => setConfirmOthers(false)} tone="danger" confirmLabel="Sign out everywhere else" title="Revoke all other sessions?" description="Every other device holding a token for your account will be signed out immediately and will need to authenticate again." onConfirm={async () => { await authService.revokeOtherSessions(user.id); setData((d: any) => (d ? { ...d, sessions: d.sessions.filter((s: any) => s.current) } : d)); setConfirmOthers(false); toast.success("Other sessions revoked"); }} />
     </>
   );
 }

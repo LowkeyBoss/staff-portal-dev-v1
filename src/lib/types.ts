@@ -652,16 +652,6 @@ export interface AppearanceSettings {
   density: "comfortable" | "compact";
   /** Show the in-app breadcrumb/location strip under the top navigation; unrelated to native browser status chrome. */
   urlBar: boolean;
-  /**
-   * In-app destination preview for internal portal links: when enabled, hovering
-   * or keyboard-focusing a dashboard link shows what it opens (page name and
-   * description) inside the portal. Default "disabled".
-   *
-   * This is portal UI only. It cannot and does not change the browser's own link
-   * previews (the status bar, tab peek or jump-list entries) — those are the
-   * browser's, not the dashboard's.
-   */
-  linkPreviewBehavior: "disabled" | "hover";
   reduceMotion: boolean;
   confirmDestructive: boolean;
   compactTables: boolean;
@@ -699,7 +689,6 @@ export const DEFAULT_APPEARANCE: AppearanceSettings = {
   autoMarkAnnouncementsRead: false,
   avatarShape: "circle",
   backToTop: { enabled: false, position: "bottom-right", icon: "arrow", shape: "circle" },
-  linkPreviewBehavior: "disabled",
 };
 
 /** Everything persisted per-account (mirrored to the backend so it follows the user). */

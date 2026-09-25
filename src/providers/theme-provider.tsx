@@ -89,7 +89,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   const accent = useMemo<AccentDef>(() => {
     if (accentId === "custom" && accentCustom && isHex(accentCustom)) {
-      return { ...customAccent(accentCustom), from: accentCustom, to: shiftHue(accentCustom, 28) };
+      return customAccent(accentCustom);
     }
     return findAccent(accentId) ?? ACCENTS[0]!;
   }, [accentId, accentCustom]);

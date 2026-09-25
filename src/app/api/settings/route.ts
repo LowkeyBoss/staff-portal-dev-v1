@@ -11,7 +11,7 @@ import { writeAudit } from "@/server/auth";
 
 export const dynamic = "force-dynamic";
 
-const APPEARANCE_KEYS = new Set(["backgroundId", "backgroundImage", "blur", "opacity", "saturation", "speed", "scrim", "effectsIntensity", "vignette", "parallax", "sidebarOrientation", "animatedBackground", "effects", "scrollbars", "density", "urlBar", "reduceMotion", "confirmDestructive", "compactTables", "timeFormat", "weekStartsOn", "autoMarkAnnouncementsRead", "avatarShape", "backToTop", "linkPreviewBehavior"]);
+const APPEARANCE_KEYS = new Set(["backgroundId", "backgroundImage", "blur", "opacity", "saturation", "speed", "scrim", "effectsIntensity", "vignette", "parallax", "sidebarOrientation", "animatedBackground", "effects", "scrollbars", "density", "urlBar", "reduceMotion", "confirmDestructive", "compactTables", "timeFormat", "weekStartsOn", "autoMarkAnnouncementsRead", "avatarShape", "backToTop"]);
 
 function sanitizeAppearance(value: unknown): typeof DEFAULT_APPEARANCE | null {
   if (value === undefined) return null;
@@ -19,6 +19,7 @@ function sanitizeAppearance(value: unknown): typeof DEFAULT_APPEARANCE | null {
   const input = { ...(value as Record<string, unknown>) };
   // Retire the old fake browser-status toggle without breaking older clients.
   delete input.linkPreview;
+  delete (input as any).linkPreviewBehavior;
   // Strict allowlist: unknown keys, wrong types and invalid enum values are
   // rejected outright so nothing is ever silently mutated.
   for (const key of Object.keys(input)) {

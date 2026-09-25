@@ -213,96 +213,56 @@ test("demo training service: assignment, history and completion behaviour", asyn
   });
 });
 
-test("Settings → Interface: the link preview preference defaults off and fails closed", async () => {
+test("Settings → Interface: link destination preview feature is completely removed", async () => {
   const load = loader();
   const { DEFAULT_APPEARANCE } = load("src/lib/types.ts");
   const { normalizeAppearance } = load("src/lib/appearance.ts");
+  const fs = await import("node:fs");
+  const { readFileSync } = fs;
 
-  assert.equal(DEFAULT_APPEARANCE.linkPreviewBehavior, "disabled", "the preference is disabled by default");
-  assert.equal(normalizeAppearance({}).linkPreviewBehavior, "disabled");
-  assert.equal(normalizeAppearance({ linkPreviewBehavior: "hover" }).linkPreviewBehavior, "hover");
-  // Unknown or malformed values never enable a feature: fail closed.
-  assert.equal(normalizeAppearance({ linkPreviewBehavior: "always" }).linkPreviewBehavior, "disabled");
-  assert.equal(normalizeAppearance({ linkPreviewBehavior: 1 }).linkPreviewBehavior, "disabled");
-  // The retired fake browser toggle is still stripped from stored state.
-  assert.ok(!("linkPreview" in normalizeAppearance({ linkPreview: true })), "the retired browser-status toggle stays removed");
+  // DEFAULT_APPEARANCE must not contain linkPreviewBehavior
+  assert.equal(DEFAULT_APPEARANCE.linkPreviewBehavior, undefined, "linkPreviewBehavior must be removed from defaults");
+  assert.equal(Object.hasOwn(DEFAULT_APPEARANCE, "linkPreviewBehavior"), false);
+
+  // normalizeAppearance must strip both legacy fields
+  assert.equal(Object.hasOwn(normalizeAppearance({}), "linkPreviewBehavior"), false);
+  assert.equal(Object.hasOwn(normalizeAppearance({ linkPreviewBehavior: "hover" }), "linkPreviewBehavior"), false);
+  assert.ok(!("linkPreview" in normalizeAppearance({ linkPreview: true })), "retired browser-status toggle stays removed");
+  assert.ok(!("linkPreviewBehavior" in normalizeAppearance({ linkPreviewBehavior: "hover" })), "retired preview behavior stays removed");
+
+  // Settings page must not contain link preview UI
+  const settingsPage = readFileSync(new URL("../src/app/(portal)/dashboard/settings/page.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(settingsPage, /Link destination previews/);
+  assert.doesNotMatch(settingsPage, /linkPreviewBehavior/);
+
+  // API route must not accept linkPreviewBehavior
+  const settingsRoute = readFileSync(new URL("../src/app/api/settings/route.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(settingsRoute, /APPEARANCE_KEYS.*linkPreviewBehavior/);
+  assert.match(settingsRoute, /delete.*linkPreviewBehavior/);
+
+  // Component file must not exist
+  const { existsSync } = fs;
+  assert.equal(existsSync(new URL("../src/components/domain/link-preview.tsx", import.meta.url).pathname), false, "link-preview component must be removed");
+
+  // app-shell must not render LinkPreviewLayer
+  const appShell = readFileSync(new URL("../src/components/layout/app-shell.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(appShell, /LinkPreviewLayer/);
 });
 
-test("link destination previews: off by default, in-portal card only when the account opts in", async () => {
-  const { DEFAULT_APPEARANCE } = loader()("src/lib/types.ts");
-  const restoreGlobals = () => {
-    for (const key of ["window", "document", "HTMLElement", "Node", "Event", "MouseEvent", "KeyboardEvent", "requestAnimationFrame", "cancelAnimationFrame", "localStorage", "sessionStorage", "IS_REACT_ACT_ENVIRONMENT", "getComputedStyle", "MutationObserver", "ResizeObserver", "IntersectionObserver"]) {
-      delete globalThis[key];
-    }
-  };
+test("dashboard does not intentionally render its own bottom-left link destination preview", async () => {
+  const { readFileSync } = await import("node:fs");
+  const appShell = readFileSync(new URL("../src/components/layout/app-shell.tsx", import.meta.url), "utf8");
+  const settingsPage = readFileSync(new URL("../src/app/(portal)/dashboard/settings/page.tsx", import.meta.url), "utf8");
+  const appearance = readFileSync(new URL("../src/lib/appearance.ts", import.meta.url), "utf8");
 
-  /** Mounts the real ThemeProvider + LinkPreviewLayer with a chosen stored preference. */
-  const setup = async (preference) => {
-    const dom = browserDom("https://portal.test/dashboard");
-    const services = serviceRegistry().services;
-    // The provider loads the account preference on mount; this stub is that
-    // stored preference, so the layer is exercised through the real provider.
-    services.settingsService.load = async () => ({ appearance: { ...DEFAULT_APPEARANCE, linkPreviewBehavior: preference } });
-    services.settingsService.saveAppearance = async () => undefined;
-    const load = loader({ stubs: { "@/services": services } });
-    const theme = load("src/providers/theme-provider.tsx");
-    const { LinkPreviewLayer } = load("src/components/domain/link-preview.tsx");
-    const rendered = await mount(
-      React.createElement(
-        theme.ThemeProvider,
-        null,
-        React.createElement(
-          React.Fragment,
-          null,
-          React.createElement("a", { href: "/dashboard/tools/training" }, "Training Builder"),
-          React.createElement("a", { href: "https://example.com", target: "_blank" }, "External"),
-          React.createElement(LinkPreviewLayer, null),
-        ),
-      ),
-      { settleMs: 500, steps: 5 },
-    );
-    const hover = async (selector) => {
-      const anchor = rendered.container.querySelector(selector);
-      anchor.dispatchEvent(new globalThis.MouseEvent("pointerover", { bubbles: true, clientX: 40, clientY: 40 }));
-      await rendered.settle(400);
-    };
-    return { rendered, hover, dom };
-  };
+  // No dashboard component should render a custom link preview
+  assert.doesNotMatch(appShell, /LinkPreviewLayer/);
+  assert.doesNotMatch(settingsPage, /Link destination previews/);
+  // appearance.ts may mention retired fields for legacy stripping, but must not implement active preview behavior
+  assert.match(appearance, /linkPreview/);
+  assert.doesNotMatch(appearance, /if\s*\(\s*base\.linkPreviewBehavior/);
 
-  // Default (disabled): the layer attaches nothing, so no card can ever appear.
-  {
-    const { rendered, hover, dom } = await setup("disabled");
-    try {
-      assert.equal(document.querySelector("[data-link-preview]"), null, "no preview exists while the preference is off");
-      await hover('a[href="/dashboard/tools/training"]');
-      assert.equal(document.querySelector("[data-link-preview]"), null, "hovering changes nothing while the preference is off");
-    } finally {
-      await rendered.unmount();
-      dom.restore();
-      restoreGlobals();
-    }
-  }
-
-  // Opted in: the in-portal card names the destination, dismisses with Escape,
-  // and never claims off-portal links.
-  {
-    const { rendered, hover, dom } = await setup("hover");
-    try {
-      await hover('a[href="/dashboard/tools/training"]');
-      const card = await rendered.waitFor(() => document.querySelector("[data-link-preview]"));
-      assert.ok(card, "the in-portal card appears on hover when the account enables it");
-      const text = document.querySelector("[data-link-preview]").textContent;
-      assert.match(text, /Tools › Training/, "the card names the destination derived from the link itself");
-      assert.match(text, /Portal path \/dashboard\/tools\/training/, "and shows the exact portal path it will open");
-      assert.equal(document.querySelector("[data-link-preview]").getAttribute("role"), "tooltip");
-      document.dispatchEvent(new globalThis.KeyboardEvent("keydown", { key: "Escape" }));
-      assert.ok(await rendered.waitFor(() => !document.querySelector("[data-link-preview]")), "Escape dismisses the card");
-      await hover('a[href^="https://example.com"]');
-      assert.equal(document.querySelector("[data-link-preview]"), null, "new-tab/off-portal links are never previewed by the portal");
-    } finally {
-      await rendered.unmount();
-      dom.restore();
-      restoreGlobals();
-    }
-  }
+  // ShellLink must document that browser-native previews belong to the browser
+  const shellLink = readFileSync(new URL("../src/components/layout/shell-link.tsx", import.meta.url), "utf8");
+  assert.match(shellLink, /Native destination previews\/status-bar UI belong to the browser/);
 });
