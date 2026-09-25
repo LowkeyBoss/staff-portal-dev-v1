@@ -16,6 +16,15 @@ export function normalizeAppearance(
     : {};
   const base: AppearanceSettings = { ...DEFAULT_APPEARANCE, ...saved };
   if (base.sidebarOrientation !== "right") base.sidebarOrientation = "left";
+  // Backward compat for new background fit/position fields
+  if (base.backgroundFit !== "contain") base.backgroundFit = "cover";
+  if (typeof base.backgroundPosition !== "string" || !base.backgroundPosition.trim() || base.backgroundPosition.length > 64) {
+    base.backgroundPosition = "50% 50%";
+  } else {
+    // Basic sanitization: allow only safe characters for object-position (percent, px, keywords)
+    const pos = base.backgroundPosition.trim();
+    if (!/^[a-z0-9%\s.,-]+$/i.test(pos)) base.backgroundPosition = "50% 50%";
+  }
   base.animatedBackground = { ...DEFAULT_APPEARANCE.animatedBackground, ...(base.animatedBackground ?? {}) };
   base.backToTop = { ...DEFAULT_APPEARANCE.backToTop, ...(base.backToTop ?? {}) };
   return base;

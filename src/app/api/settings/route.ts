@@ -11,7 +11,7 @@ import { writeAudit } from "@/server/auth";
 
 export const dynamic = "force-dynamic";
 
-const APPEARANCE_KEYS = new Set(["backgroundId", "backgroundImage", "blur", "opacity", "saturation", "speed", "scrim", "effectsIntensity", "vignette", "parallax", "sidebarOrientation", "animatedBackground", "effects", "scrollbars", "density", "urlBar", "reduceMotion", "confirmDestructive", "compactTables", "timeFormat", "weekStartsOn", "autoMarkAnnouncementsRead", "avatarShape", "backToTop"]);
+const APPEARANCE_KEYS = new Set(["backgroundId", "backgroundImage", "backgroundFit", "backgroundPosition", "blur", "opacity", "saturation", "speed", "scrim", "effectsIntensity", "vignette", "parallax", "sidebarOrientation", "animatedBackground", "effects", "scrollbars", "density", "urlBar", "reduceMotion", "confirmDestructive", "compactTables", "timeFormat", "weekStartsOn", "autoMarkAnnouncementsRead", "avatarShape", "backToTop"]);
 
 function sanitizeAppearance(value: unknown): typeof DEFAULT_APPEARANCE | null {
   if (value === undefined) return null;
@@ -118,6 +118,16 @@ function sanitizeAppearance(value: unknown): typeof DEFAULT_APPEARANCE | null {
       if (image === undefined) throw new AccessError(400, "invalid_input", "Custom background must be an https URL or a small data image.");
       clean.backgroundImage = image;
     } else throw new AccessError(400, "invalid_input", "Invalid custom background.");
+  }
+  if ("backgroundFit" in input) {
+    if (input.backgroundFit !== "cover" && input.backgroundFit !== "contain") throw new AccessError(400, "invalid_input", "Invalid background fit.");
+    clean.backgroundFit = input.backgroundFit;
+  }
+  if ("backgroundPosition" in input) {
+    if (typeof input.backgroundPosition !== "string" || input.backgroundPosition.length > 64) throw new AccessError(400, "invalid_input", "Invalid background position.");
+    // Allow only safe characters for CSS object-position
+    if (!/^[a-z0-9%\s.,-]+$/i.test(input.backgroundPosition)) throw new AccessError(400, "invalid_input", "Invalid background position format.");
+    clean.backgroundPosition = input.backgroundPosition;
   }
   if ("backToTop" in input) {
     const btt = input.backToTop;

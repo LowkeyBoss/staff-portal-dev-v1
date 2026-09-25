@@ -628,6 +628,10 @@ export interface AppearanceSettings {
   backgroundId: string;
   /** Custom background image (URL or data URL). */
   backgroundImage: string | null;
+  /** How a custom background image fills the viewport. Default "cover". */
+  backgroundFit: "cover" | "contain";
+  /** Focal point for custom background, CSS object-position syntax e.g. "50% 50%". Default "50% 50%". */
+  backgroundPosition: string;
   /**
    * Permission-gated animated background (GIF / MP4 upload / media URL).
    * `mediaUrl` holds a persistent URL (Cloudinary or pasted). In environments
@@ -667,6 +671,8 @@ export interface AppearanceSettings {
 export const DEFAULT_APPEARANCE: AppearanceSettings = {
   backgroundId: "aurora",
   backgroundImage: null,
+  backgroundFit: "cover",
+  backgroundPosition: "50% 50%",
   animatedBackground: { enabled: false, source: "video", mediaUrl: null },
   blur: 120,
   opacity: 100,
