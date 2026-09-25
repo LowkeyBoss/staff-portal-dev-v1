@@ -110,7 +110,7 @@ Permission sets (`src/lib/permissions.ts`) with the Global Permissions Manager (
 2. **Production-unavailable surfaces** (demo-only, correctly excluded from the production tools hub and/or handled by page-level try/catch): `teamService`, `announcementService`, `dashboardService`, `requestService`, `suggestionService`, `analyticsService`, `uploadService`, `moderationService`, `searchService` map to `unavailableService` in production. The **Mentorship page** stays out of `PRODUCTION_TOOLS` for the same reason — in production its team-data calls reject and the page degrades to caught errors; warnings/acknowledgements do work in production (records API). Data export in production exports only what production services return (no fake team payload); analytics likewise.
 3. **Acknowledge-on-behalf is owner-level** by design (`manage:staff_records` is owner-only): admins cannot acknowledge another member's warnings — only resolve/archive flows (admin grants) or the member themselves. Flagged here because it is stricter than it may first appear.
 4. **Demo self-target nuance:** the demo ceiling helper exempts self-targeted management actions (mirrors existing demo settings flows); the production `assertCeiling` compares ranks strictly. UI already blocks self-management rows, and `setAccountStatus` carries an explicit self-ban on both sides.
-5. **`gh` CLI is unauthenticated (401)** in this environment — PR state could not be updated from here: **PR #9 is open** (`arena/01a0d18f`), **PR #10 is merged (= HEAD `171aa82`)**. Reconnect GitHub in Arena to manage PRs.
+5. **PR state:** **PR #9 is open** (`arena/01a0d18f`), **PR #10 is merged (= HEAD `171aa82` baseline)**, and **PR #11 is this pass** (`arena/01a0d246-staff-portal-dev-v1`). An earlier `gh` 401 was transient — authentication worked when PR #11 was opened.
 6. Seed warning `WN-2` targets a **moderator** (PH-0014) and `WN-3` a junior (PH-0019); senior moderators sit above both — tests depend on these rank relationships.
 7. Loading-label source-scan bans ellipsis ternaries, but arbitrary future `…` placeholders are not policed beyond the audited patterns.
 
@@ -145,6 +145,6 @@ Permission sets (`src/lib/permissions.ts`) with the Global Permissions Manager (
 **Operations**
 - ⬜ Set `NEXT_PUBLIC_APP_ENV=production` + `AUTH_SECRET` rotation policy; confirm every demo-badge tool is hidden (automatic via `PRODUCTION_TOOLS`).
 - ⬜ Decide the roadmap for production implementations of the demo-only surfaces listed in §4.2 (or keep them permanently demo-flagged).
-- ⬜ Reconnect GitHub in Arena (401) to reconcile PR #9/#10 and branch protection.
+- ⬜ Reconcile PR #9 (open) and branch protection as part of the merge process.
 
 **Bottom line:** all nine deliverables are implemented and verified by the runnable suite (typecheck, lint, 166 tests, build). The permission model fails closed on both API and UI, warning/record linkage is transactional and idempotent, and the changelog preserves every legitimate timestamp it was given. Remaining items are operator steps (real-database migrations/integration runs, staging verification) — not silent gaps — and this pass makes no claim beyond what the tests and code above actually demonstrate.
