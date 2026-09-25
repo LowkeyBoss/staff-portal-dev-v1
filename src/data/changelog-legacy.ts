@@ -64,5 +64,5 @@ export const BUILT_IN_LOG: DevelopmentLogEntry[] = [V2_1, V2_INITIAL].map((entry
   id: entry.id, title: entry.title, description: entry.summary,
   category: null, recordedAt: null, precision: null, status: "published",
   version: entry.version, build: null, author: null, source: "Built-in historical context",
-  legacySections: entry.sections, createdAt: null, updatedAt: null,
+  sections: entry.sections, createdAt: null, updatedAt: null,
 }));

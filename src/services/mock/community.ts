@@ -27,6 +27,7 @@ export const mockRequestService: RequestService = {
     return clone(request);
   },
   async updateStatus(id, status, reviewerId, note) {
+    requireDemoPermission("manage:requests");
     await delay();
     const r = getState().requests.find((x) => x.id === id);
     if (!r) throw new Error("Request not found.");
@@ -63,6 +64,7 @@ export const mockSuggestionService: SuggestionService = {
     return clone(s);
   },
   async updateStatus(id, status) {
+    requireDemoPermission("manage:suggestions");
     await delay(0.5);
     const s = getState().suggestions.find((x) => x.id === id);
     if (!s) throw new Error("Suggestion not found.");

@@ -4,15 +4,19 @@ import { average, round1, uid } from "@/lib/utils";
 import { ALL_MODULES, TRAINING_TRACKS } from "@/data/training";
 import { REQUEST_STATUS_META, SUGGESTION_STATUS_META } from "@/data/community";
 import type { AnalyticsService, AuditService, MentorshipService, PermissionsService, PortalMetrics, SessionService } from "../types";
-import { clone, commit, delay, findStaff, getState, nowIso, pushAudit, pushNotification, staffName } from "./store";
-import { mockAdminSessions } from "./security";
+import { clone, commit, delay, findStaff, getState, makeWarningMirror, nowIso, pushAudit, pushNotification, staffName } from "./store";
+import { assertDemoCeiling, assertDemoStrictlyAbove, can, DemoAccessError, demoActor, isDemoImpersonating, mockAdminSessions, requireDemoPermission, requireDemoPermissionAny, sessionOwner } from "./security";
 
 /* ------------------------------------------------------------------ */
 /*  Audit log                                                          */
 /* ------------------------------------------------------------------ */
 export const mockAuditService: AuditService = {
   async list(params = {}) {
+    // Reading the audit trail is an explicit, privacy-sensitive permission
+    // (mirrors production /api/audit).
+    requireDemoPermission("view:audit");
     await delay();
+    const canSeeIp = can("view:ip_details");
     const q = params.query?.trim().toLowerCase();
     let rows = getState().audit;
     if (params.action && params.action !== "all") rows = rows.filter((r) => r.action === params.action);
@@ -20,13 +24,21 @@ export const mockAuditService: AuditService = {
     if (params.actorId) rows = rows.filter((r) => r.actorId === params.actorId);
     if (params.targetId) rows = rows.filter((r) => r.targetId === params.targetId);
     if (q) rows = rows.filter((r) => `${r.summary} ${r.actorName} ${r.targetName ?? ""} ${r.action} ${r.detail ?? ""}`.toLowerCase().includes(q));
-    return clone([...rows].sort((a, b) => b.at.localeCompare(a.at)).slice(0, params.limit ?? 500));
+    return clone([...rows].sort((a, b) => b.at.localeCompare(a.at)).slice(0, params.limit ?? 500)).map((row) => {
+      // Network detail is stripped for everyone without view:ip_details — the key
+      // is removed entirely (not left as null) so privacy is testable.
+      if (!canSeeIp) delete (row as Partial<AuditEntry>).ip;
+      return row;
+    });
   },
   async record(entry) {
     pushAudit(entry);
     commit();
   },
   async stats() {
+    // Aggregates reveal the same sensitive trail (counts, actors, actions) —
+    // gate them exactly like the list (production stats are list-based).
+    requireDemoPermission("view:audit");
     await delay(0.8);
     const rows = getState().audit;
     const today = new Date().toDateString();
@@ -103,28 +115,50 @@ export const mockPermissionsService: PermissionsService = {
 /*  Sessions                                                           */
 /* ------------------------------------------------------------------ */
 export const mockSessionService: SessionService = {
-  async list(userId) {
+  async list() {
     await delay(0.4);
-    const account = findStaff(userId);
-    return clone(getState().sessions).map((s) => ({ ...s, tokenVersion: s.current ? account?.account.tokenVersion ?? 1 : s.tokenVersion }));
+    // The self-service endpoint returns ONLY the caller's sessions, exactly like
+    // production GET /api/auth/sessions (regardless of the argument), and strips
+    // IP detail for anyone without view:ip_details.
+    const me = demoActor();
+    const account = findStaff(me.id);
+    const canSeeIp = can("view:ip_details");
+    return clone(getState().sessions.filter((s) => sessionOwner(s) === me.id)).map((s) => {
+      const row = { ...s, tokenVersion: s.current ? account?.account.tokenVersion ?? 1 : s.tokenVersion };
+      if (!canSeeIp) delete (row as { ip?: string }).ip;
+      return row;
+    });
   },
   async revoke(sessionId, actorId) {
     await delay();
+    const me = demoActor();
     const s = getState();
     const target = s.sessions.find((x) => x.id === sessionId);
-    s.sessions = s.sessions.filter((x) => x.id !== sessionId || x.current);
-    pushAudit({ actorId, action: "auth.session_revoked", targetType: "session", targetId: sessionId, severity: "warning", summary: `Revoked session “${target?.device ?? sessionId}”`, detail: target?.location ?? null });
-    commit();
+    // Own-session revocation only: another member's session id is a no-op
+    // (production's UPDATE is scoped to the caller's userId), and revoking the
+    // currently-used session is rejected just like the API does.
+    if (target && sessionOwner(target) === me.id) {
+      if (target.current) throw new Error("You can't revoke the session you're currently using.");
+      s.sessions = s.sessions.filter((x) => x.id !== sessionId);
+      pushAudit({ actorId, action: "auth.session_revoked", targetType: "session", targetId: sessionId, severity: "warning", summary: `Revoked session “${target.device}”`, detail: target.location ?? null });
+      commit();
+    }
   },
-  async revokeOthers(userId, actorId) {
+  async revokeOthers(_userId, actorId) {
     await delay();
+    // Signs out only the caller's own other sessions — never anyone else's.
+    const me = demoActor();
     const s = getState();
-    const removed = s.sessions.filter((x) => !x.current).length;
-    s.sessions = s.sessions.filter((x) => x.current);
-    pushAudit({ actorId: actorId ?? userId, action: "auth.session_revoked", targetType: "session", severity: "warning", summary: `Signed out ${removed} other session(s)` });
+    const removed = s.sessions.filter((x) => sessionOwner(x) === me.id && !x.current).length;
+    s.sessions = s.sessions.filter((x) => sessionOwner(x) !== me.id || x.current);
+    pushAudit({ actorId: actorId ?? me.id, action: "auth.session_revoked", targetType: "session", severity: "warning", summary: `Signed out ${removed} other session(s)` });
     commit();
   },
   async rotateTokenVersion(staffId, actorId) {
+    // Rotating invalidates every token for the account — management permission
+    // plus the usual rank ceiling (mirrors production PATCH /auth/sessions).
+    requireDemoPermission("manage:sessions");
+    assertDemoCeiling(staffId, "rotate the token version of");
     await delay();
     const s = getState();
     const target = findStaff(staffId);
@@ -137,6 +171,11 @@ export const mockSessionService: SessionService = {
     return target.account.tokenVersion;
   },
   async setAccountStatus(staffId, status, reason, actorId) {
+    // Account-status control needs an explicit management permission, the rank
+    // ceiling, and a hard self-ban: nobody disables or terminates themselves.
+    requireDemoPermission("manage:account_status");
+    assertDemoCeiling(staffId, "change the account status of");
+    if (staffId === demoActor().id && status !== "active") throw new Error("You can't disable or terminate your own account.");
     await delay();
     const target = findStaff(staffId);
     if (!target) throw new Error("Staff member not found.");
@@ -160,33 +199,42 @@ export const mockSessionService: SessionService = {
 /* ------------------------------------------------------------------ */
 export const mockMentorshipService: MentorshipService = {
   async listMentorships() {
+    requireDemoPermission("view:mentorship");
     await delay();
     return clone(getState().mentorships);
   },
   async extendAssignment(mentorshipId) {
+    requireDemoPermission("manage:mentorship");
     const a = getState().mentorships.find((m) => m.id === mentorshipId);
     if (!a) throw new Error("Assignment not found.");
+    assertDemoCeiling(a.menteeId, "extend a mentorship for");
     a.extendedUntil = new Date(Math.min(Date.now() + 14 * 86400000, new Date(a.expectedEnd ?? a.startedAt).getTime() + 56 * 86400000)).toISOString();
     commit();
     return clone(a);
   },
   async graduate(mentorshipId) {
+    requireDemoPermission("manage:mentorship");
     const a = getState().mentorships.find((m) => m.id === mentorshipId);
     if (!a) throw new Error("Assignment not found.");
+    assertDemoCeiling(a.menteeId, "graduate a mentorship for");
     a.status = "graduated";
     a.endedAt = nowIso();
     commit();
     return clone(a);
   },
   async endAssignment(mentorshipId, reason) {
+    requireDemoPermission("manage:mentorship");
     const a = getState().mentorships.find((m) => m.id === mentorshipId);
     if (!a) throw new Error("Assignment not found.");
+    assertDemoCeiling(a.menteeId, "end a mentorship for");
     a.status = "ended";
     a.endedAt = nowIso();
     a.notes = reason;
     commit();
   },
   async assignMentor(menteeId, mentorId, actorId) {
+    requireDemoPermission("manage:mentorship");
+    assertDemoCeiling(menteeId, "assign a mentorship to");
     await delay();
     const s = getState();
     const mentee = findStaff(menteeId);
@@ -202,12 +250,44 @@ export const mockMentorshipService: MentorshipService = {
   },
   async listWarnings(staffId) {
     await delay(0.6);
-    return clone(getState().warnings.filter((w) => !staffId || w.staffId === staffId)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    // Mirror the legacy records GET: self is free (except owner, which uses the
+    // admin path), otherwise view:staff_records OR manage:warnings with a strict
+    // rank ceiling; readers without view:staff_records never receive recordId.
+    const me = demoActor();
+    const selfOnly = !isDemoImpersonating() && !!staffId && staffId === me.id && me.role !== "owner";
+    const canPrivate = can("view:staff_records");
+    const canWarnings = can("manage:warnings");
+    if (!selfOnly && !canPrivate && !canWarnings) throw new DemoAccessError("You do not have access to this records view.");
+    if (staffId && !selfOnly) assertDemoStrictlyAbove(staffId, "read warnings for");
+    let warnings = getState().warnings;
+    if (staffId) warnings = warnings.filter((w) => w.staffId === staffId);
+    else if (me.role !== "owner") {
+      // List view (no selected member): same ceiling as production — only
+      // members strictly below the reader. Owner sees everyone.
+      warnings = warnings.filter((w) => {
+        const target = findStaff(w.staffId);
+        return target && me.role !== "owner" && roleRank(me.role) < roleRank(target.role);
+      });
+    }
+    const projectLinks = canPrivate && !selfOnly;
+    return clone(warnings).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).map((w) => {
+      if (!projectLinks) delete (w as { recordId?: string | null }).recordId;
+      return w;
+    });
   },
   async issueWarning(input, actorId) {
+    // Any of the warning-authority permissions, then the rank ceiling
+    // (owner exempt) — matches requireAnyPermission + assertStrictlyAbove.
+    requireDemoPermissionAny("team:issue_warning", "manage:warnings", "manage:staff_records");
+    assertDemoStrictlyAbove(input.staffId, "issue a warning for");
     await delay();
     const s = getState();
     const warning: StaffWarning = { id: uid("WN"), ...input, issuedBy: actorId, createdAt: nowIso(), acknowledgedAt: null, reviewDate: input.reviewDate ?? null };
+    // Filed twice on purpose: the member-visible warning AND the restricted
+    // Staff Record mirror (same link the production POST creates in its tx).
+    const mirror = makeWarningMirror(warning);
+    warning.recordId = mirror.id;
+    s.privateRecords.push(mirror);
     s.warnings.unshift(warning);
     pushAudit({ actorId, action: "warning.issued", targetType: "warning", targetId: input.staffId, severity: input.severity === "final" ? "critical" : "warning", summary: `${severityLabel(input.severity)} warning issued to ${staffName(input.staffId)}`, detail: input.reason });
     pushNotification(input.staffId, "warning", `${severityLabel(input.severity)} warning recorded`, input.reason, "/dashboard/mentorship");
@@ -218,6 +298,9 @@ export const mockMentorshipService: MentorshipService = {
     await delay(0.4);
     const w = getState().warnings.find((x) => x.id === id);
     if (!w) throw new Error("Warning not found.");
+    // The subject acknowledges their own; anyone else needs
+    // manage:staff_records (mirrors production PATCH /api/records).
+    if (w.staffId !== demoActor().id) requireDemoPermission("manage:staff_records");
     w.acknowledgedAt = nowIso();
     pushAudit({ actorId: staffId, action: "warning.acknowledged", targetType: "warning", targetId: staffId, severity: "notice", summary: "Warning acknowledged" });
     commit();

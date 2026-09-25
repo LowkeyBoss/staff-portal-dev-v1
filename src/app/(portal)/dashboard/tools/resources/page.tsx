@@ -212,8 +212,8 @@ function CreateResourceModal({
       footer={
         <>
           <Button variant="ghost" size="sm" onClick={onClose}>Cancel</Button>
-          <Button variant="primary" size="sm" onClick={() => void submit()} disabled={!title.trim() || creating}>
-            {creating ? "Creating…" : "Create resource"}
+          <Button variant="primary" size="sm" loading={creating} disabled={!title.trim()} onClick={() => void submit()}>
+            Create resource
           </Button>
         </>
       }

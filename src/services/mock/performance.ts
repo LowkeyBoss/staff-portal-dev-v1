@@ -4,6 +4,7 @@ import { uid } from "@/lib/utils";
 import { overallFromScores } from "@/data/evaluations";
 import type { EvaluationService } from "../types";
 import { clone, commit, delay, findStaff, getState, nowIso, pushActivity, pushHistory, pushNotification, staffName } from "./store";
+import { assertDemoCeiling, demoActor, requireDemoPermission } from "./security";
 
 const byDateDesc = (a: Evaluation, b: Evaluation) => b.evaluationDate.localeCompare(a.evaluationDate);
 
@@ -25,12 +26,17 @@ export const mockEvaluationService: EvaluationService = {
     await delay(0.6);
     const e = getState().evaluations.find((x) => x.id === id);
     if (!e) throw new Error("Evaluation not found.");
+    // Own evaluation is self-service; acknowledging someone else's needs
+    // manage:evaluations (mirrors production POST /api/evaluations ack).
+    if (e.staffId !== demoActor().id) requireDemoPermission("manage:evaluations");
     e.acknowledged = true;
     e.updatedAt = nowIso();
     commit();
     return clone(e);
   },
   async schedule(input) {
+    requireDemoPermission("manage:evaluations");
+    assertDemoCeiling(input.staffId, "schedule an evaluation for");
     await delay();
     const staff = findStaff(input.staffId);
     if (!staff) throw new Error("Staff member not found.");
@@ -62,6 +68,12 @@ export const mockEvaluationService: EvaluationService = {
     await delay(1.2);
     const e = getState().evaluations.find((x) => x.id === id);
     if (!e) throw new Error("Evaluation not found.");
+    // The assigned evaluator may complete their own; anyone else needs
+    // manage:evaluations plus the rank ceiling (production complete rule).
+    if (e.evaluatorId !== demoActor().id) {
+      requireDemoPermission("manage:evaluations");
+      assertDemoCeiling(e.staffId, "complete an evaluation for");
+    }
     const staff = findStaff(e.staffId);
     if (!staff) throw new Error("Staff member not found.");
     const overall = overallFromScores(input.scores);

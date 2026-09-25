@@ -1,7 +1,8 @@
-import type { Commendation, EvaluationSchedule, Quarter, Team, TeamStats } from "@/lib/types";
+import type { Commendation, EvaluationSchedule, Quarter, StaffWarning, Team, TeamStats } from "@/lib/types";
 import { average, round1, uid } from "@/lib/utils";
 import type { TeamService } from "../types";
-import { clone, commit, delay, findStaff, getState, nowIso, pushAudit, pushNotification, quarterEnd, quarterOf, quarterStart, staffName } from "./store";
+import { clone, commit, delay, findStaff, getState, makeWarningMirror, nowIso, pushAudit, pushNotification, quarterEnd, quarterOf, quarterStart, staffName } from "./store";
+import { assertDemoStrictlyAbove, requireDemoPermission } from "./security";
 
 const slugify = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
 
@@ -24,6 +25,7 @@ export const mockTeamService: TeamService = {
   },
 
   async create(input, actorId) {
+    requireDemoPermission("manage:teams");
     await delay(0.9);
     const state = getState();
     if (!input.name.trim()) throw new Error("Give the team a name.");
@@ -58,6 +60,7 @@ export const mockTeamService: TeamService = {
   },
 
   async update(teamId, patch, actorId) {
+    requireDemoPermission("manage:teams");
     await delay(0.6);
     const team = getState().teams.find((t) => t.id === teamId);
     if (!team) throw new Error("Team not found.");
@@ -69,6 +72,7 @@ export const mockTeamService: TeamService = {
   },
 
   async setArchived(teamId, archived, actorId) {
+    requireDemoPermission("manage:teams");
     await delay(0.5);
     const team = getState().teams.find((t) => t.id === teamId);
     if (!team) throw new Error("Team not found.");
@@ -79,6 +83,7 @@ export const mockTeamService: TeamService = {
   },
 
   async remove(teamId, actorId) {
+    requireDemoPermission("manage:teams");
     await delay(0.6);
     const state = getState();
     const team = state.teams.find((t) => t.id === teamId);
@@ -93,6 +98,7 @@ export const mockTeamService: TeamService = {
   },
 
   async setMembers(teamId, memberIds, actorId) {
+    requireDemoPermission("manage:teams");
     await delay(0.6);
     const state = getState();
     const team = state.teams.find((t) => t.id === teamId);
@@ -120,6 +126,7 @@ export const mockTeamService: TeamService = {
   },
 
   async setMentors(teamId, mentorIds, actorId) {
+    requireDemoPermission("manage:teams");
     await delay(0.6);
     const team = getState().teams.find((t) => t.id === teamId);
     if (!team) throw new Error("Team not found.");
@@ -136,6 +143,7 @@ export const mockTeamService: TeamService = {
   },
 
   async postBulletin(teamId, body, authorId) {
+    requireDemoPermission("team:post_bulletin");
     await delay(0.5);
     const team = getState().teams.find((t) => t.id === teamId);
     if (!team) throw new Error("Team not found.");
@@ -145,6 +153,7 @@ export const mockTeamService: TeamService = {
   },
 
   async removeBulletin(teamId, bulletinId) {
+    requireDemoPermission("team:post_bulletin");
     await delay(0.3);
     const team = getState().teams.find((t) => t.id === teamId);
     if (!team) throw new Error("Team not found.");
@@ -187,6 +196,9 @@ export const mockTeamService: TeamService = {
   },
 
   async commend(input, actorId) {
+    requireDemoPermission("team:commend");
+    // Commends are team-scoped: only strictly below you, target + reason recorded.
+    assertDemoStrictlyAbove(input.staffId, `commending ${input.title}`);
     await delay(0.6);
     const c: Commendation = { id: uid("CM"), ...input, issuedBy: actorId, createdAt: nowIso() };
     getState().commendations.unshift(c);
@@ -207,6 +219,7 @@ export const mockTeamService: TeamService = {
   },
 
   async publishSchedule(id, actorId) {
+    requireDemoPermission("team:publish_evaluation");
     await delay(0.5);
     const row = getState().schedules.find((s) => s.id === id);
     if (!row) throw new Error("Scheduled evaluation not found.");
@@ -219,6 +232,7 @@ export const mockTeamService: TeamService = {
 
   /** The date may only move inside its own quarter window. */
   async rescheduleSchedule(id, date, actorId) {
+    requireDemoPermission("team:schedule_evaluation");
     await delay(0.5);
     const row = getState().schedules.find((s) => s.id === id);
     if (!row) throw new Error("Scheduled evaluation not found.");
@@ -240,6 +254,9 @@ export const mockTeamService: TeamService = {
    * warning against the mentor responsible.
    */
   async sweepMissed(actorId) {
+    // Sweep creates documented warnings — management permission plus the same
+    // restricted-record mirror the Team Manager warning flow files.
+    requireDemoPermission("manage:evaluations");
     await delay(0.6);
     const state = getState();
     const now = new Date();
@@ -252,7 +269,7 @@ export const mockTeamService: TeamService = {
       row.missed = true;
       flagged += 1;
       if (row.mentorId) {
-        state.warnings.unshift({
+        const warning: StaffWarning = {
           id: uid("WN"),
           staffId: row.mentorId,
           issuedBy: actorId ?? "SYSTEM",
@@ -262,7 +279,11 @@ export const mockTeamService: TeamService = {
           createdAt: nowIso(),
           acknowledgedAt: null,
           reviewDate: null,
-        });
+        };
+        const mirror = makeWarningMirror(warning);
+        warning.recordId = mirror.id;
+        state.privateRecords.push(mirror);
+        state.warnings.unshift(warning);
         pushNotification(row.mentorId, "warning", "Missed evaluation recorded", `Q${row.quarter} evaluation for ${staffName(row.staffId)} was not completed in time.`, "/dashboard/mentorship");
         pushAudit({ actorId: actorId ?? null, action: "warning.issued", targetType: "warning", targetId: row.mentorId, severity: "warning", summary: `System warning: missed Q${row.quarter} evaluation for ${staffName(row.staffId)}` });
       }

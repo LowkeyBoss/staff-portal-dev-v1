@@ -4,6 +4,7 @@ import { uid } from "@/lib/utils";
 import { ALL_MODULES, TRAINING_TRACKS } from "@/data/training";
 import type { TrainingService } from "../types";
 import { clone, commit, delay, findStaff, getState, nowIso, pushActivity, pushNotification, staffName } from "./store";
+import { assertDemoCeiling, requireDemoPermissionAny } from "./security";
 
 /** Recompute the staff member's aggregate training % across tracks up to their role. */
 function syncStaffProgress(staffId: string): void {
@@ -66,6 +67,9 @@ export const mockTrainingService: TrainingService = {
     return clone(rec);
   },
   async assign(staffId, moduleId, dueDate, assignedBy) {
+    // Same any-of + ceiling as the production training API.
+    requireDemoPermissionAny("manage:training", "team:assign_training");
+    assertDemoCeiling(staffId, "assign training to");
     await delay();
     const rec = getOrCreate(staffId, moduleId);
     const trainingModule = ALL_MODULES.find((m) => m.id === moduleId);

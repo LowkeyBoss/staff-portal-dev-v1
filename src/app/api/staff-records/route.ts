@@ -1,7 +1,7 @@
 import { and, desc, eq, ilike, inArray, or } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/db";
-import { privateStaffRecords, staffAccounts } from "@/db/schema";
+import { privateStaffRecords, staffAccounts, staffRecords } from "@/db/schema";
 import { roleRank, isRole } from "@/lib/permissions";
 import { normalizeRecordInput, optionalText, requiredText, type InternalRecordStatus } from "@/lib/staff-governance";
 import type { Role } from "@/lib/types";
@@ -19,7 +19,8 @@ function project(row: Row) {
     createdBy: row.createdBy, status: row.status as InternalRecordStatus,
     resolution: row.resolution, resolvedBy: row.resolvedBy, resolvedAt: row.resolvedAt?.toISOString() ?? null,
     archivedAt: row.archivedAt?.toISOString() ?? null, followUpAt: row.followUpAt?.toISOString() ?? null,
-    internalNotes: row.internalNotes, createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString(),
+    internalNotes: row.internalNotes, sourceWarningId: row.sourceWarningId ?? null,
+    createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString(),
   };
 }
 
@@ -118,6 +119,13 @@ export const PATCH = protectedEndpoint(async (request) => {
   const updated = await getDb().transaction(async (tx) => {
     const [saved] = await tx.update(privateStaffRecords).set(patch).where(and(eq(privateStaffRecords.id, row.id), eq(privateStaffRecords.updatedAt, row.updatedAt))).returning();
     if (!saved) throw new AccessError(409, "conflict", "This record changed since it was opened. Refresh and try again.");
+    // Resolving a warning-mirrored record also resolves the member-visible
+    // warning it came from, in the same transaction (bidirectional link).
+    if (action === "resolve" && row.sourceWarningId) {
+      await tx.update(staffRecords)
+        .set({ status: "resolved", resolvedAt: now, resolvedBy: auth.actor.id, resolutionNote: patch.resolution ?? null })
+        .where(and(eq(staffRecords.id, row.sourceWarningId), eq(staffRecords.status, "open")));
+    }
     await governanceAudit(tx, auth, `staff.internal_record_${action === "edit" ? "updated" : action === "resolve" ? "resolved" : action === "archive" ? "archived" : "restored"}`, `${action} restricted staff record`, target);
     return saved;
   });
@@ -130,6 +138,9 @@ export const DELETE = protectedEndpoint(async (request) => {
   const row = await findRow(new URL(request.url).searchParams.get("id"));
   const target = await targetFor(auth, row.staffId);
   await getDb().transaction(async (tx) => {
+    // Deleting the restricted mirror intentionally leaves the member-visible
+    // warning intact: the member's acknowledgement history is never destroyed
+    // by an internal bookkeeping delete.
     const [deleted] = await tx.delete(privateStaffRecords).where(eq(privateStaffRecords.id, row.id)).returning({ id: privateStaffRecords.id });
     if (!deleted) throw new AccessError(404, "not_found", "Record not found.");
     await governanceAudit(tx, auth, "staff.internal_record_deleted", "Deleted a restricted staff record", target, "staff", "warning");

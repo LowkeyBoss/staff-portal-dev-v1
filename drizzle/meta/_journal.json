@@ -43,6 +43,20 @@
       "when": 1790227945000,
       "tag": "0005_staff_governance_log",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1790252820000,
+      "tag": "0006_warning_staff_record_link",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1790252880000,
+      "tag": "0007_changelog_bundle_fold",
+      "breakpoints": true
     }
   ]
 }

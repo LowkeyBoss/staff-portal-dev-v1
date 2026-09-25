@@ -1,7 +1,7 @@
 import { newestHistoryFirst } from "@/lib/staff-governance";
-import { requireDemoPermission } from "./security";
+import { assertDemoCeiling, demoActor, requireDemoPermission } from "./security";
 import type { Role, StaffMember } from "@/lib/types";
-import { compareStaff, ROLE_META, ROLE_ORDER, STANDING_META, STANDING_ORDER, roleRank } from "@/lib/permissions";
+import { assignableRoles, compareStaff, ROLE_META, ROLE_ORDER, STANDING_META, STANDING_ORDER, roleRank } from "@/lib/permissions";
 import { average, round1, uid } from "@/lib/utils";
 import { TRAINING_TRACKS } from "@/data/training";
 import type { StaffService, TeamAnalytics } from "../types";
@@ -75,6 +75,9 @@ export const mockStaffService: StaffService = {
   },
 
   async changeRole(staffId, role, actorId, note) {
+    requireDemoPermission("manage:staff");
+    assertDemoCeiling(staffId, "change the role of");
+    if (!assignableRoles(demoActor().role).includes(role)) throw new Error("Choose a rank you can assign.");
     await delay();
     const s = findStaff(staffId);
     if (!s) throw new Error("Staff member not found.");
@@ -91,6 +94,8 @@ export const mockStaffService: StaffService = {
   },
 
   async changeStanding(staffId, standing, score, actorId, note) {
+    requireDemoPermission("manage:standing");
+    assertDemoCeiling(staffId, "change the standing of");
     await delay();
     const s = findStaff(staffId);
     if (!s) throw new Error("Staff member not found.");
@@ -109,6 +114,8 @@ export const mockStaffService: StaffService = {
   },
 
   async setStatus(staffId, status, actorId, note) {
+    requireDemoPermission("manage:staff");
+    assertDemoCeiling(staffId, "change the status of");
     await delay();
     const s = findStaff(staffId);
     if (!s) throw new Error("Staff member not found.");
@@ -123,6 +130,8 @@ export const mockStaffService: StaffService = {
   },
 
   async remove(staffId, actorId, note) {
+    requireDemoPermission("manage:staff");
+    assertDemoCeiling(staffId, "remove");
     await delay();
     const state = getState();
     const s = findStaff(staffId);
@@ -134,6 +143,9 @@ export const mockStaffService: StaffService = {
   },
 
   async add(input, actorId) {
+    // New members must be strictly below the actor's own rank.
+    requireDemoPermission("manage:staff");
+    if (!assignableRoles(demoActor().role).includes(input.role as Role)) throw new Error("New staff must be added at a rank below your own.");
     await delay(1.3);
     const state = getState();
     const username = input.username.trim().toLowerCase();

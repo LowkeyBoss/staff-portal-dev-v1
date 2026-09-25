@@ -100,7 +100,7 @@ function Management() {
         eyebrow="Management"
         title="Staff Management"
         description="Roles, standing, leave, accounts, evaluations and training. Every sensitive action is confirmed and written to the audit log."
-        actions={<Button leftIcon={<UserPlus className="h-4 w-4" />} onClick={() => setAddOpen(true)} disabled={readOnly}>Add staff member</Button>}
+        actions={<Button leftIcon={<UserPlus className="h-4 w-4" />} onClick={() => setAddOpen(true)} disabled={readOnly || !can("manage:staff")}>Add staff member</Button>}
       />
 
       {loading ? <SkeletonStats /> : (
@@ -165,16 +165,18 @@ function Management() {
                         <DropdownItem icon={Users} href={`/dashboard/teams`}>View team</DropdownItem>
                         <DropdownItem icon={Eye} onSelect={() => (can("view:impersonation") ? setAction({ kind: "impersonate", staff: s }) : undefined)} disabled={!can("view:impersonation")}>Impersonate (read-only)</DropdownItem>
                         <DropdownSeparator className="col-span-full" />
-                        <DropdownItem icon={ArrowUpDown} onSelect={() => setAction({ kind: "role", staff: s })}>Change rank</DropdownItem>
-                        <DropdownItem icon={Crown} onSelect={() => setAction({ kind: "standing", staff: s })}>Change standing</DropdownItem>
-                        <DropdownItem icon={ClipboardList} onSelect={() => setAction({ kind: "evaluation", staff: s })}>Assign evaluation</DropdownItem>
-                        <DropdownItem icon={GraduationCap} onSelect={() => setAction({ kind: "training", staff: s })}>Assign training</DropdownItem>
+                        {/* Every sensitive item is gated by its own permission so a
+                            partial grant can never leak a forbidden action. */}
+                        <DropdownItem icon={ArrowUpDown} disabled={!can("manage:staff")} onSelect={() => (can("manage:staff") ? setAction({ kind: "role", staff: s }) : undefined)}>Change rank</DropdownItem>
+                        <DropdownItem icon={Crown} disabled={!can("manage:standing")} onSelect={() => (can("manage:standing") ? setAction({ kind: "standing", staff: s }) : undefined)}>Change standing</DropdownItem>
+                        <DropdownItem icon={ClipboardList} disabled={!can("manage:evaluations")} onSelect={() => (can("manage:evaluations") ? setAction({ kind: "evaluation", staff: s }) : undefined)}>Assign evaluation</DropdownItem>
+                        <DropdownItem icon={GraduationCap} disabled={!(can("manage:training") || can("team:assign_training"))} onSelect={() => (can("manage:training") || can("team:assign_training") ? setAction({ kind: "training", staff: s }) : undefined)}>Assign training</DropdownItem>
                         <DropdownSeparator className="col-span-full" />
-                        {s.status === "on_leave" ? <DropdownItem icon={Play} onSelect={() => setAction({ kind: "return", staff: s })}>Return from leave</DropdownItem> : <DropdownItem icon={Pause} onSelect={() => setAction({ kind: "leave", staff: s })}>Place on leave</DropdownItem>}
-                        <DropdownItem icon={ShieldAlert} onSelect={() => setAction({ kind: s.account.status === "disabled" ? "enable" : "disable", staff: s })}>{s.account.status === "disabled" ? "Re-enable account" : "Disable account"}</DropdownItem>
-                        <DropdownItem icon={KeyRound} onSelect={() => setAction({ kind: "rotate", staff: s })}>Rotate token version</DropdownItem>
-                        <DropdownItem icon={ShieldAlert} danger onSelect={() => setAction({ kind: "terminate", staff: s })}>Terminate account</DropdownItem>
-                        <DropdownItem icon={Trash2} danger onSelect={() => setAction({ kind: "remove", staff: s })}>Remove from staff</DropdownItem>
+                        {s.status === "on_leave" ? <DropdownItem icon={Play} disabled={!can("manage:staff")} onSelect={() => (can("manage:staff") ? setAction({ kind: "return", staff: s }) : undefined)}>Return from leave</DropdownItem> : <DropdownItem icon={Pause} disabled={!can("manage:staff")} onSelect={() => (can("manage:staff") ? setAction({ kind: "leave", staff: s }) : undefined)}>Place on leave</DropdownItem>}
+                        <DropdownItem icon={ShieldAlert} disabled={!can("manage:account_status")} onSelect={() => (can("manage:account_status") ? setAction({ kind: s.account.status === "disabled" ? "enable" : "disable", staff: s }) : undefined)}>{s.account.status === "disabled" ? "Re-enable account" : "Disable account"}</DropdownItem>
+                        <DropdownItem icon={KeyRound} disabled={!can("manage:sessions")} onSelect={() => (can("manage:sessions") ? setAction({ kind: "rotate", staff: s }) : undefined)}>Rotate token version</DropdownItem>
+                        <DropdownItem icon={ShieldAlert} danger disabled={!can("manage:account_status")} onSelect={() => (can("manage:account_status") ? setAction({ kind: "terminate", staff: s }) : undefined)}>Terminate account</DropdownItem>
+                        <DropdownItem icon={Trash2} danger disabled={!can("manage:staff")} onSelect={() => (can("manage:staff") ? setAction({ kind: "remove", staff: s }) : undefined)}>Remove from staff</DropdownItem>
                       </Dropdown>
                     ) : (
                       <span className="text-xs text-subtle" title={readOnly ? "Read-only while impersonating" : s.id === me.id ? "You can't manage your own account" : "Above your management authority"}>—</span>

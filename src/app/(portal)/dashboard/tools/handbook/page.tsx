@@ -123,8 +123,8 @@ function HandbookManager() {
                   <Button variant="ghost" size="sm" leftIcon={<RotateCcw className="h-4 w-4" />} onClick={() => setOrder(null)} disabled={savingOrder}>
                     Discard
                   </Button>
-                  <Button variant="primary" size="sm" leftIcon={<Check className="h-4 w-4" />} onClick={() => void saveOrder()} disabled={savingOrder}>
-                    {savingOrder ? "Saving…" : "Save order"}
+                  <Button variant="primary" size="sm" leftIcon={<Check className="h-4 w-4" />} loading={savingOrder} onClick={() => void saveOrder()}>
+                    Save order
                   </Button>
                 </>
               ) : (
@@ -310,8 +310,8 @@ function CreateChapterModal({
       footer={
         <>
           <Button variant="ghost" size="sm" onClick={onClose}>Cancel</Button>
-          <Button variant="primary" size="sm" onClick={() => void submit()} disabled={!title.trim() || creating}>
-            {creating ? "Creating…" : "Create chapter"}
+          <Button variant="primary" size="sm" loading={creating} disabled={!title.trim()} onClick={() => void submit()}>
+            Create chapter
           </Button>
         </>
       }

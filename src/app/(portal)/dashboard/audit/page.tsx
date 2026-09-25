@@ -209,8 +209,8 @@ function Audit() {
                 </div>
               </div>
 
-              {/* People: actor, impersonator, target */}
-              <dl className="grid gap-3 sm:grid-cols-2">
+              {/* People: actor always; target only when this action recorded one */}
+              <dl className={cn("grid gap-3", (open.targetName || open.targetId) && "sm:grid-cols-2")}>
                 <div className="rounded-xl border border-border p-3">
                   <dt className="text-[11px] font-semibold uppercase tracking-wider text-subtle">Actor</dt>
                   <dd className="mt-1.5 flex min-w-0 items-center gap-2">
@@ -218,16 +218,14 @@ function Audit() {
                     <span className="min-w-0"><span className="block truncate text-sm font-medium text-fg">{open.actorName}</span>{open.actorId && <span className="block truncate font-mono text-[11px] text-subtle">{open.actorId}</span>}</span>
                   </dd>
                 </div>
-                <div className="rounded-xl border border-border p-3">
-                  <dt className="text-[11px] font-semibold uppercase tracking-wider text-subtle">Target</dt>
-                  <dd className="mt-1.5 min-w-0">
-                    {open.targetName ? (
-                      <span className="block truncate text-sm font-medium text-fg">{open.targetName}{open.targetId && <span className="ml-1.5 font-mono text-[11px] text-subtle">{open.targetId}</span>}</span>
-                    ) : (
-                      <span className="text-sm text-subtle">No specific target</span>
-                    )}
-                  </dd>
-                </div>
+                {(open.targetName || open.targetId) && (
+                  <div className="rounded-xl border border-border p-3">
+                    <dt className="text-[11px] font-semibold uppercase tracking-wider text-subtle">Target</dt>
+                    <dd className="mt-1.5 min-w-0">
+                      <span className="block truncate text-sm font-medium text-fg">{open.targetName ?? open.targetId}{open.targetName && open.targetId && <span className="ml-1.5 font-mono text-[11px] text-subtle">{open.targetId}</span>}</span>
+                    </dd>
+                  </div>
+                )}
               </dl>
               {open.impersonating && (
                 <div className="flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-fg">
@@ -236,15 +234,18 @@ function Audit() {
                 </div>
               )}
 
-              {/* Detail block */}
-              <div className="rounded-xl border border-border p-3">
-                <p className="text-[11px] font-semibold uppercase tracking-wider text-subtle">Detail</p>
-                <p className={cn("mt-1.5 break-words text-sm leading-6", open.detail ? "text-fg" : "text-subtle")}>{open.detail ?? "No additional detail was recorded."}</p>
-              </div>
-              {can("view:ip_details") && (
+              {/* Detail only when this action recorded one — never a filler placeholder */}
+              {open.detail && (
+                <div className="rounded-xl border border-border p-3">
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-subtle">Detail</p>
+                  <p className="mt-1.5 break-words text-sm leading-6 text-fg">{open.detail}</p>
+                </div>
+              )}
+              {/* Network detail requires view:ip_details AND an actual recorded value */}
+              {can("view:ip_details") && open.ip && (
                 <div className="rounded-xl border border-border p-3">
                   <p className="text-[11px] font-semibold uppercase tracking-wider text-subtle">IP address</p>
-                  <p className="mt-1.5 break-words font-mono text-sm text-fg">{open.ip ?? "Not recorded"}</p>
+                  <p className="mt-1.5 break-words font-mono text-sm text-fg">{open.ip}</p>
                 </div>
               )}
             </div>

@@ -60,7 +60,7 @@ const TOOLS: Tool[] = [
 
 const GROUPS: Array<Tool["group"]> = ["Governance", "Team operations", "Documentation", "Portal", "Data"];
 /** Only link to workflows that already have production backends and route gates. */
-const PRODUCTION_TOOLS = new Set(["permissions", "handbook-manager", "resource-manager", "article-manager", "calendar-manager", "staff-records", "staff-history", "applications", "audit", "appearance"]);
+const PRODUCTION_TOOLS = new Set(["permissions", "handbook-manager", "resource-manager", "article-manager", "calendar-manager", "staff-records", "staff-history", "applications", "audit", "appearance", "sessions", "login-history"]);
 
 export default function ToolsPage() {
   return (
@@ -86,7 +86,8 @@ function ToolsHub() {
       const stats = can("view:audit") ? await auditService.stats().catch(() => null) : null;
       return { apps, teams: null, stats };
     }
-    const [teams, stats] = await Promise.all([teamService.list(true), auditService.stats()]);
+    // Demo stats reveal the audit trail's shape — only fetch them with view:audit.
+    const [teams, stats] = await Promise.all([teamService.list(true), can("view:audit") ? auditService.stats().catch(() => null) : Promise.resolve(null)]);
     return { apps, teams, stats };
   }, [can], { key: "tools:summary" });
 
@@ -108,7 +109,9 @@ function ToolsHub() {
   };
 
   const exportData = async () => {
-    const [teams, stats] = await Promise.all([teamService.list(true), auditService.stats()]);
+    // export:data holders still export without view:audit — audit stats are
+    // simply omitted (they're a privacy-sensitive projection of the log).
+    const [teams, stats] = await Promise.all([teamService.list(true), can("view:audit") ? auditService.stats().catch(() => null) : Promise.resolve(null)]);
     const payload = { exportedAt: new Date().toISOString(), environment: APP_CONFIG.environment, teams, auditStats: stats };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
     const a = document.createElement("a");

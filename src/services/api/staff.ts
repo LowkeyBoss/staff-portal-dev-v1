@@ -170,13 +170,17 @@ export const apiMentorshipService: MentorshipService = {
     return records.filter((record) => record.kind === "warning").map((record) => ({
       id: record.id, staffId: record.staffId, issuedBy: record.createdBy, severity: (record.severity ?? "documented") as WarningSeverity,
       reason: record.title, expectations: record.body, createdAt: record.createdAt, acknowledgedAt: record.acknowledgedAt,
-      reviewDate: record.reviewAt,
+      reviewDate: record.reviewAt, recordId: record.recordId ?? null,
     }));
   },
   async issueWarning(input: { staffId: string; severity: WarningSeverity; reason: string; expectations: string; reviewDate: string | null }) {
-    await apiRecordsService.create({ staffId: input.staffId, kind: "warning", severity: input.severity, title: input.reason, body: input.expectations, reviewAt: input.reviewDate });
+    const created = await apiRecordsService.create({ staffId: input.staffId, kind: "warning", severity: input.severity, title: input.reason, body: input.expectations, reviewAt: input.reviewDate });
     const warnings = await apiMentorshipService.listWarnings(input.staffId);
-    return warnings[warnings.length - 1]!;
+    // Find the warning that mirrors the record we just created — never assume
+    // list order (createdAt-desc would hand back the OLDEST warning otherwise).
+    const issued = warnings.find((w) => w.id === created.id);
+    if (!issued) throw new Error("Warning not found after creation.");
+    return issued;
   },
   async acknowledgeWarning(id: string, staffId: string) {
     await apiRecordsService.acknowledge(id);
@@ -193,9 +197,10 @@ export const apiRecordsService: RecordsService = {
     return records;
   },
   async create(input: { staffId: string; kind: StaffRecordKind; severity?: WarningSeverity | null; title: string; body: string; reviewAt?: string | null }) {
-    await governanceRequest("/records", { method: "POST", body: JSON.stringify(input) });
+    const { record } = await governanceRequest<{ record: { id: string } }>("/records", { method: "POST", body: JSON.stringify(input) });
     const records = await apiRecordsService.list(input.staffId);
-    return records[0]!;
+    // Locate the exact row the POST created instead of trusting list order.
+    return records.find((r) => r.id === record.id) ?? records[0]!;
   },
   async resolve(id: string, resolutionNote: string) {
     await governanceRequest("/records", { method: "PATCH", body: JSON.stringify({ action: "resolve", id, resolutionNote }) });

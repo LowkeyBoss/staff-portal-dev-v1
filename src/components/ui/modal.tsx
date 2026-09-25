@@ -31,6 +31,9 @@ export interface ModalProps {
   focusRoots?: () => (HTMLElement | null)[];
 }
 
+/** Props frozen across the exit animation so the shell never shows fallbacks. */
+type ModalSnapshot = { title?: ReactNode; description?: ReactNode; children?: ReactNode; footer?: ReactNode; error?: ReactNode; loading?: boolean };
+
 /** Dashboard dialog system. One managed portal owns stacking, scroll, focus,
  * Escape, outside dismissal and presence for every dialog, including confirms. */
 export function Modal({
@@ -68,8 +71,28 @@ export function Modal({
   }, [onClose, focusRoots, open, closeDisabled]);
   useLockBodyScroll(active && mounted);
 
+  /** Freeze the last open content for the exit transition. A dialog whose caller
+   * clears its data on close (e.g. `open={!!record}` + `setRecord(null)`) must
+   * never render an empty/fallback "ghost" shell while fading out — that reads
+   * as a duplicate modal and confuses assistive tech. Snapshot into state during
+   * render (guarded so it settles) rather than writing a ref mid-render. */
+  const [frozen, setFrozen] = useState<ModalSnapshot>({ title, description, children, footer, error, loading });
+  if (open && (
+    frozen.title !== title || frozen.description !== description
+    || frozen.children !== children || frozen.footer !== footer
+    || frozen.error !== error || frozen.loading !== loading
+  )) {
+    setFrozen({ title, description, children, footer, error, loading });
+  }
+  const content: ModalSnapshot = open
+    ? { title, description, children, footer, error, loading }
+    : frozen;
+
+  /** Register the overlay layer only while OPEN (not during the exit animation):
+   * an exiting dialog must stop swallowing Escape/focus for the dialog beneath
+   * it, and must not steal focusin once its replacement is on top. */
   useEffect(() => {
-    if (!active || !mounted) return;
+    if (!open || !mounted) return;
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setElements(() => [panelRef.current, ...(rootsRef.current?.() ?? [])]);
     setOnEscape(() => { if (closeOnEscape && canCloseRef.current) onCloseRef.current(); });
@@ -92,7 +115,7 @@ export function Modal({
       // A nested dialog can close independently; never focus a disconnected trigger.
       if (previous?.isConnected) requestAnimationFrame(() => previous.focus({ preventScroll: true }));
     };
-  }, [active, mounted, closeOnEscape, activate, setElements, setOnEscape, setOnOutside, setOnTab]);
+  }, [open, mounted, closeOnEscape, activate, setElements, setOnEscape, setOnOutside, setOnTab]);
 
   if (!mounted || !active) return null;
 
@@ -100,16 +123,16 @@ export function Modal({
 
   return createPortal(
     <OverlayParent id={layerId}>
-      <div className={cn("premium-modal fixed inset-0 flex", placement === "drawer-left" ? "items-stretch justify-start p-0 lg:hidden" : "items-end justify-center p-2 sm:items-center sm:p-6")} style={{ zIndex: zIndex || BASE_OVERLAY_Z_INDEX }} data-overlay-kind="dialog" data-state={open ? "open" : "closed"} data-placement={placement}>
+      <div className={cn("premium-modal fixed inset-0 flex", !open && "pointer-events-none", placement === "drawer-left" ? "items-stretch justify-start p-0 lg:hidden" : "items-end justify-center p-2 sm:items-center sm:p-6")} style={{ zIndex: zIndex || BASE_OVERLAY_Z_INDEX }} data-overlay-kind="dialog" data-state={open ? "open" : "closed"} data-placement={placement}>
         <div className="premium-modal-backdrop absolute inset-0 bg-black/55 dark:bg-black/75 backdrop-blur-[5px]" aria-hidden="true" onPointerDown={() => { if (closeOnBackdrop && canCloseRef.current) onCloseRef.current(); }} />
         <div
           ref={panelRef}
           role="dialog"
           aria-modal="true"
-          aria-labelledby={title ? titleId : undefined}
-          aria-describedby={description ? descriptionId : undefined}
-          aria-label={!title ? ariaLabel ?? "Dialog" : undefined}
-          aria-busy={loading || undefined}
+          aria-labelledby={content.title ? titleId : undefined}
+          aria-describedby={content.description ? descriptionId : undefined}
+          aria-label={!content.title ? ariaLabel ?? "Dialog" : undefined}
+          aria-busy={content.loading || undefined}
           tabIndex={-1}
           className={cn(
             "premium-modal-panel relative z-[1] flex flex-col overflow-hidden border border-border-strong bg-surface shadow-pop outline-none",
@@ -119,8 +142,8 @@ export function Modal({
         >
           <header className="relative flex shrink-0 items-start gap-4 border-b border-border bg-surface-2/45 px-5 py-4 sm:px-7 sm:py-5">
             <div className="min-w-0 flex-1">
-              {title ? <h2 id={titleId} className="font-display text-[17px] font-semibold leading-6 tracking-tight text-fg sm:text-lg">{title}</h2> : null}
-              {description ? <p id={descriptionId} className="mt-1.5 text-[13px] leading-5 text-muted sm:text-sm">{description}</p> : null}
+              {content.title ? <h2 id={titleId} className="font-display text-[17px] font-semibold leading-6 tracking-tight text-fg sm:text-lg">{content.title}</h2> : null}
+              {content.description ? <p id={descriptionId} className="mt-1.5 text-[13px] leading-5 text-muted sm:text-sm">{content.description}</p> : null}
             </div>
             <button type="button" aria-label="Close dialog" title="Close dialog" disabled={closeDisabled || !open} onClick={() => onCloseRef.current()}
               className="-mr-1 -mt-1 grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-border-strong bg-surface/80 text-muted shadow-sm transition-colors hover:border-accent/40 hover:bg-surface-3 hover:text-fg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/70 disabled:opacity-50">
@@ -128,11 +151,11 @@ export function Modal({
             </button>
           </header>
           <div className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-5 text-fg sm:px-7 sm:py-6", bodyClassName)}>
-            {loading && <p role="status" className="mb-4 flex items-center gap-2 text-sm text-muted"><Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" /> Loading…</p>}
-            {error && <div role="alert" className="mb-4 rounded-xl border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">{error}</div>}
-            {children}
+            {content.loading && <p role="status" className="mb-4 flex items-center gap-2 text-sm text-muted"><Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" /> Loading</p>}
+            {content.error && <div role="alert" className="mb-4 rounded-xl border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger">{content.error}</div>}
+            {content.children}
           </div>
-          {footer ? <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border bg-surface-2/35 px-5 py-3.5 sm:px-7">{footer}</footer> : null}
+          {content.footer ? <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border bg-surface-2/35 px-5 py-3.5 sm:px-7">{content.footer}</footer> : null}
         </div>
       </div>
     </OverlayParent>, document.body,

@@ -1,32 +1,47 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import { Archive, Clock3, Eye, History, Pencil, Plus, RotateCcw, Search, Trash2 } from "lucide-react";
 import { RequirePermission } from "@/components/domain/require-permission";
+import { ToolPage } from "@/components/domain/tool-page";
 import { StaffHistoryTimeline, historyTitle } from "@/components/domain/staff-history-timeline";
-import { Card, CardHeader, PageHeader } from "@/components/ui/card";
+import { Card, CardHeader } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState, ErrorState, Skeleton } from "@/components/ui/feedback";
-import { Field, Input, Select, Textarea } from "@/components/ui/form";
+import { Field, Input, Textarea } from "@/components/ui/form";
+import { SelectMenu, type SelectOption } from "@/components/ui/select-menu";
 import { ConfirmDialog, Modal } from "@/components/ui/modal";
+import { MetaIcon } from "@/components/ui/icon";
 import { timelineDateLabel } from "@/components/ui/timeline";
 import { useAsync } from "@/hooks/use-async";
 import { useDebouncedValue } from "@/hooks/use-misc";
 import { HISTORY_TYPES, newestHistoryFirst, type HistoryInput } from "@/lib/staff-governance";
 import type { HistoryEvent, HistoryEventType, StaffMember } from "@/lib/types";
-import type { IconName } from "@/config/icons";
+import { ICONS, type IconName } from "@/config/icons";
 import { useAuth } from "@/providers/auth-provider";
 import { staffHistoryManagerService, staffService } from "@/services";
 import { useToast } from "@/components/ui/toast";
 
 const types = Object.entries(HISTORY_TYPES) as [HistoryEventType, typeof HISTORY_TYPES[HistoryEventType]][];
-const icons = [...new Set(types.map(([, option]) => option.icon))];
 const localDateTime = (value: string) => {
   const date = new Date(value);
   return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 };
 const today = () => localDateTime(new Date().toISOString()).slice(0, 10);
+
+/** "historyPromotion" → "History promotion" — readable names, never raw keys. */
+function iconLabel(key: string): string {
+  const words = key.replace(/([A-Z])/g, " $1").trim().toLowerCase().split(/\s+/);
+  return words.map((word, index) => (index === 0 ? word.charAt(0).toUpperCase() + word.slice(1) : word)).join(" ");
+}
+/** Group the flat registry by its prefix ("history", "rank", …) for quick browsing. */
+function iconGroup(key: string): string {
+  const prefix = /^[a-z]+?(?=[A-Z])/.exec(key)?.[0] ?? "misc";
+  return iconLabel(prefix);
+}
+const iconOptions: SelectOption<IconName>[] = (Object.keys(ICONS) as IconName[])
+  .map((value) => ({ value, label: iconLabel(value), icon: value, group: iconGroup(value), keywords: value }));
 
 export default function StaffHistoryPage() {
   return <RequirePermission permission="view:staff_history"><HistoryManager /></RequirePermission>;
@@ -50,6 +65,14 @@ function HistoryManager() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const name = (id: string) => staff?.find((person) => person.id === id)?.displayName ?? id;
+  const staffOptions = useMemo<SelectOption[]>(() => [
+    { value: "", label: "All staff" },
+    ...(staff ?? []).map((person) => ({ value: person.id, label: person.displayName, description: person.modId })),
+  ], [staff]);
+  const typeOptions = useMemo<SelectOption[]>(() => [
+    { value: "", label: "All types" },
+    ...types.map(([key, meta]) => ({ value: key, label: meta.label, icon: meta.icon })),
+  ], []);
 
   const run = async (id: string, operation: () => Promise<unknown>, label: string) => {
     setBusyId(id); setActionError(null);
@@ -58,17 +81,21 @@ function HistoryManager() {
     finally { setBusyId(null); }
   };
 
-  return <div>
-    <PageHeader eyebrow="Management · timeline" title="Staff History Manager" description="Manage the dated milestones that appear on staff profiles. This timeline contains no private Staff Records; events always sort by their actual date and time."
-      actions={<>
-        {staffId && <Button variant="secondary" leftIcon={<Eye className="h-4 w-4" />} onClick={() => { setPreviewId(staffId); setPreviewSequence((n) => n + 1); setPreview(true); }}>Preview profile timeline</Button>}
-        {can("create:staff_history") && !readOnly && <Button leftIcon={<Plus className="h-4 w-4" />} onClick={() => setEditing("new")}>New event</Button>}
-      </>} />
+  return <ToolPage title="Staff History Manager" icon={History}
+    description="Manage the dated milestones that appear on staff profiles. This timeline contains no private Staff Records; events always sort by their actual date and time."
+    actions={<>
+      {staffId && <Button variant="secondary" leftIcon={<Eye className="h-4 w-4" />} onClick={() => { setPreviewId(staffId); setPreviewSequence((n) => n + 1); setPreview(true); }}>Preview profile timeline</Button>}
+      {can("create:staff_history") && !readOnly && <Button leftIcon={<Plus className="h-4 w-4" />} onClick={() => setEditing("new")}>New event</Button>}
+    </>}>
     <Card className="mb-5" padding="sm">
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <Field label="Search" htmlFor="sh-query"><Input id="sh-query" value={q} onChange={(event) => setQ(event.target.value)} placeholder="Title or description…" leftIcon={<Search className="h-4 w-4" />} /></Field>
-        <Field label="Staff member" htmlFor="sh-staff"><Select id="sh-staff" value={staffId} onChange={(event) => setStaffId(event.target.value)}><option value="">All staff</option>{staff?.map((person) => <option key={person.id} value={person.id}>{person.displayName} · {person.modId}</option>)}</Select></Field>
-        <Field label="Event type" htmlFor="sh-type"><Select id="sh-type" value={type} onChange={(event) => setType(event.target.value)}><option value="">All types</option>{types.map(([key, meta]) => <option key={key} value={key}>{meta.label}</option>)}</Select></Field>
+        <Field label="Staff member" htmlFor="sh-staff">
+          <SelectMenu id="sh-staff" ariaLabel="Staff member" value={staffId} onChange={setStaffId} options={staffOptions} />
+        </Field>
+        <Field label="Event type" htmlFor="sh-type">
+          <SelectMenu id="sh-type" ariaLabel="Event type" value={type} onChange={setType} options={typeOptions} />
+        </Field>
       </div>
       {can("archive:staff_history") && <label className="mt-4 inline-flex items-center gap-2 text-sm text-muted"><input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} className="accent-[var(--accent)]" /> Include archived events</label>}
     </Card>
@@ -94,7 +121,7 @@ function HistoryManager() {
     {previewId && <ProfileTimelinePreview key={`${previewId}:${previewSequence}`} open={preview} staffId={previewId} name={name(previewId)} nameOf={name} onClose={() => setPreview(false)} />}
     {editing && <EventEditor event={editing === "new" ? null : editing} staff={staff ?? []} defaultStaffId={staffId} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); reload(); toast.success("History event saved"); }} />}
     <ConfirmDialog open={!!deleting} loading={busyId === deleting?.id} title={`Delete ${deleting?.title ?? "this event"}?`} description={actionError ?? "The event disappears permanently from the staff profile. The deletion is audited."} variant="danger" confirmLabel="Delete event" onClose={() => { setDeleting(null); setActionError(null); }} onConfirm={() => { if (deleting) return run(deleting.id, () => staffHistoryManagerService.remove(deleting.id), "Event deleted"); }} />
-  </div>;
+  </ToolPage>;
 }
 
 /** Separate, unfiltered query: list search/type filters must never truncate the profile preview. */
@@ -104,7 +131,7 @@ function ProfileTimelinePreview({ open, staffId, name, nameOf, onClose }: {
   const { data, loading, error, reload } = useAsync(() => staffHistoryManagerService.list({ staffId }), [staffId]);
   const events = data ? newestHistoryFirst(data.filter((event) => !event.archivedAt)) : [];
   return <Modal open={open} onClose={onClose} title={`Profile timeline · ${name}`} description="Exact profile renderer · newest event first · archived events hidden" size="lg">
-    {loading && !data ? <p role="status" className="text-sm text-muted">Loading full timeline…</p>
+    {loading && !data ? <p role="status" className="flex items-center gap-2 text-sm text-muted"><span className="h-4 w-4 animate-spin rounded-full border-2 border-border-strong border-t-accent motion-reduce:animate-none" aria-hidden />Loading full timeline</p>
       : error ? <ErrorState compact description={error} onRetry={reload} />
       : events.length ? <StaffHistoryTimeline events={events} nameOf={nameOf} />
       : <EmptyState icon={History} title="No visible events" description="Archived events do not appear on profiles." />}
@@ -142,15 +169,24 @@ function EventEditor({ event, staff, defaultStaffId, onClose, onSaved }: { event
     footer={<><Button variant="ghost" disabled={busy} onClick={onClose}>Cancel</Button><Button type="submit" form="history-editor" loading={busy}>{event ? "Save event" : "Create event"}</Button></>}>
     <form id="history-editor" className="space-y-4" onSubmit={submit}>
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="Staff member" htmlFor="sh-edit-staff" required><Select id="sh-edit-staff" value={staffId} onChange={(e) => setStaffId(e.target.value)}><option value="">Select staff</option>{staff.map((person) => <option key={person.id} value={person.id}>{person.displayName} · {person.modId}</option>)}</Select></Field>
-        <Field label="Event type" htmlFor="sh-edit-type" required><Select id="sh-edit-type" value={type} onChange={(e) => { const next = e.target.value as HistoryEventType; setType(next); setIcon(HISTORY_TYPES[next].icon); }}>{types.map(([key, meta]) => <option key={key} value={key}>{meta.label}</option>)}</Select></Field>
+        <Field label="Staff member" htmlFor="sh-edit-staff" required>
+          <SelectMenu id="sh-edit-staff" ariaLabel="Staff member" value={staffId} onChange={setStaffId}
+            options={staff.map((person) => ({ value: person.id, label: person.displayName, description: person.modId }))} />
+        </Field>
+        <Field label="Event type" htmlFor="sh-edit-type" required>
+          <SelectMenu<HistoryEventType> id="sh-edit-type" ariaLabel="Event type" value={type}
+            onChange={(next) => { setType(next); setIcon(HISTORY_TYPES[next].icon); }}
+            options={types.map(([key, meta]) => ({ value: key, label: meta.label, icon: meta.icon }))} />
+        </Field>
       </div>
       <Field label="Title" htmlFor="sh-edit-title" required><Input id="sh-edit-title" value={title} maxLength={140} onChange={(e) => setTitle(e.target.value)} /></Field>
       <Field label="Description (optional)" htmlFor="sh-edit-description"><Textarea id="sh-edit-description" rows={3} value={description} maxLength={4000} onChange={(e) => setDescription(e.target.value)} /></Field>
       <div className="grid gap-4 sm:grid-cols-3">
         <Field label="Event date" htmlFor="sh-edit-date" required><Input id="sh-edit-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
         <Field label="Time (optional)" htmlFor="sh-edit-time" hint="Leave blank when not known."><Input id="sh-edit-time" type="time" value={time} onChange={(e) => setTime(e.target.value)} /></Field>
-        <Field label="Timeline icon" htmlFor="sh-edit-icon"><Select id="sh-edit-icon" value={icon} onChange={(e) => setIcon(e.target.value as IconName)}>{icons.map((key) => <option key={key} value={key}>{key.replace(/([A-Z])/g, " $1")}</option>)}</Select></Field>
+        <Field label="Timeline icon" htmlFor="sh-edit-icon" hint="Any icon from the dashboard library.">
+          <SelectMenu<IconName> id="sh-edit-icon" ariaLabel="Timeline icon" value={icon} onChange={setIcon} options={iconOptions} searchPlaceholder="Search icons…" />
+        </Field>
       </div>
       <Field label="Reference (optional)" htmlFor="sh-edit-reference"><Input id="sh-edit-reference" value={reference} maxLength={500} onChange={(e) => setReference(e.target.value)} placeholder="Award, training, or application reference" /></Field>
       <Field label="Metadata (optional JSON)" htmlFor="sh-edit-meta" hint="Object of short text key/value pairs for internal reference; not shown in the profile timeline."><Textarea id="sh-edit-meta" value={metadata} onChange={(e) => setMetadata(e.target.value)} rows={2} placeholder='{"award": "Monthly recognition"}' /></Field>

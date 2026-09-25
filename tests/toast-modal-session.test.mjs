@@ -151,3 +151,73 @@ test("session guard keeps renewal failures inline, then closes its only warning 
     env.restore();
   }
 });
+
+/** Animated (non-reduced-motion) browser environment: matchMedia reports
+ * `matches: false` and no reduceMotion dataset, so the real 210 ms exit
+ * window is observable — the freeze tests must NOT use browserDom(), which
+ * forces reduced motion and would tear the dialog down instantly. */
+function animatedDom() {
+  const dom = new JSDOM("<!doctype html><html><body><button id='launch'>Open</button><div id='root'></div></body></html>", { url: "https://portal.test" });
+  const globals = ["window", "document", "HTMLElement", "Node", "MutationObserver", "Event", "KeyboardEvent", "requestAnimationFrame", "cancelAnimationFrame", "IS_REACT_ACT_ENVIRONMENT"];
+  const old = Object.fromEntries(globals.map((key) => [key, globalThis[key]]));
+  globalThis.window = dom.window;
+  globalThis.document = dom.window.document;
+  globalThis.HTMLElement = dom.window.HTMLElement;
+  globalThis.Node = dom.window.Node;
+  globalThis.MutationObserver = dom.window.MutationObserver;
+  globalThis.Event = dom.window.Event;
+  globalThis.KeyboardEvent = dom.window.KeyboardEvent;
+  globalThis.requestAnimationFrame = (fn) => setTimeout(fn, 0);
+  globalThis.cancelAnimationFrame = (timer) => clearTimeout(timer);
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  dom.window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
+  return { dom, restore() { for (const key of globals) if (old[key] === undefined) delete globalThis[key]; else globalThis[key] = old[key]; dom.window.close(); } };
+}
+
+test("closing freezes the last-open dialog behind pointer-events-none until the exit finishes, then Escape falls through", async () => {
+  const env = animatedDom();
+  const { createRoot } = await import("react-dom/client");
+  const load = loader();
+  const { Modal } = load("src/components/ui/modal.tsx");
+  const root = createRoot(document.getElementById("root"));
+  const closed = [];
+  let setFirst, setSecond;
+  function Example() {
+    const [first, firstSetter] = React.useState(true);
+    const [second, secondSetter] = React.useState(true);
+    setFirst = firstSetter;
+    setSecond = secondSetter;
+    return React.createElement(React.Fragment, null,
+      React.createElement(Modal, { open: first, onClose: () => { closed.push("first"); firstSetter(false); }, title: "Frozen record" }, React.createElement("p", null, "First body")),
+      React.createElement(Modal, { open: second, onClose: () => { closed.push("second"); secondSetter(false); }, title: "Closing dialog" }, React.createElement("p", null, "Second body")),
+    );
+  }
+  try {
+    await act(async () => root.render(React.createElement(Example)));
+    await frame();
+    assert.equal(document.querySelectorAll('[role="dialog"]').length, 2, "both dialogs mounted");
+    // Escape closes only the top dialog.
+    await act(async () => document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
+    assert.deepEqual(closed, ["second"]);
+    // Inside the 210ms exit the last-open content stays visible but inert.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    const wrappers = [...document.querySelectorAll(".premium-modal")];
+    const exitingWrapper = wrappers.find((el) => el.dataset.state === "closed");
+    assert.ok(exitingWrapper, "the closing wrapper is marked data-state=closed");
+    const exitingDialog = exitingWrapper.querySelector('[role="dialog"]');
+    assert.ok(exitingDialog, "the closing dialog is still mounted during the exit");
+    assert.match(exitingDialog.querySelector("h2").textContent, /Closing dialog/, "frozen snapshot still renders the last-open content");
+    assert.equal(exitingWrapper.classList.contains("pointer-events-none"), true, "backdrop and panel ignore pointers during the exit");
+    assert.equal(exitingDialog.querySelector('button[aria-label="Close dialog"]').disabled, true, "the close control is inert while exiting");
+    assert.ok(wrappers.some((el) => el.dataset.state === "open"), "the dialog beneath stays interactive");
+    // The exiting layer no longer owns Escape — it falls through to the dialog beneath.
+    await act(async () => document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
+    assert.deepEqual(closed, ["second", "first"], "Escape during the exit hits the dialog below instead of being swallowed");
+    await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+    assert.equal(document.querySelectorAll('[role="dialog"]').length, 0, "both dialogs unmount after their exits");
+    assert.equal(document.body.style.overflow, "", "the scroll lock releases after the animated exits");
+  } finally {
+    await act(async () => root.unmount());
+    env.restore();
+  }
+});

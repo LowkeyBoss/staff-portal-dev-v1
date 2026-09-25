@@ -344,8 +344,8 @@ function EventEditorModal({
       footer={
         <>
           <Button variant="ghost" size="sm" onClick={onClose}>Cancel</Button>
-          <Button variant="primary" size="sm" onClick={() => void save()} disabled={saving}>
-            {saving ? "Saving…" : isEdit ? "Save changes" : "Create event"}
+          <Button variant="primary" size="sm" loading={saving} onClick={() => void save()}>
+            {isEdit ? "Save changes" : "Create event"}
           </Button>
         </>
       }
