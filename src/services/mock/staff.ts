@@ -2,6 +2,7 @@ import { newestHistoryFirst } from "@/lib/staff-governance";
 import { assertDemoCeiling, demoActor, requireDemoPermission } from "./security";
 import type { Role, StaffMember } from "@/lib/types";
 import { assignableRoles, compareStaff, ROLE_META, ROLE_ORDER, STANDING_META, STANDING_ORDER, roleRank } from "@/lib/permissions";
+import { meetsRankRequirement } from "@/lib/training";
 import { average, round1, uid } from "@/lib/utils";
 import { TRAINING_TRACKS } from "@/data/training";
 import type { StaffService, TeamAnalytics } from "../types";
@@ -66,7 +67,7 @@ export const mockStaffService: StaffService = {
         .slice(0, 8)
         .map((s) => ({ staff: s, value: s.statistics.reportsHandled })),
       trainingByTrack: TRAINING_TRACKS.map((t) => {
-        const eligible = staff.filter((s) => roleRank(s.role) >= roleRank(t.role));
+        const eligible = staff.filter((s) => meetsRankRequirement(t, s.role));
         const total = eligible.length * t.modules.length;
         const done = trainingProgress.filter((r) => r.status === "completed" && t.modules.some((m) => m.id === r.moduleId) && eligible.some((s) => s.id === r.staffId)).length;
         return { trackId: t.id, title: t.title, icon: t.icon, completion: total ? Math.round((done / total) * 100) : 0 };
@@ -165,7 +166,6 @@ export const mockStaffService: StaffService = {
       email: input.email?.trim() || `${username}@pridehaven.gg`,
       avatar: input.avatar?.trim() || avatarUrl(input.displayName),
       banner: input.banner?.trim() || bannerUrl(input.displayName),
-      mentorId: input.mentorId ?? null,
       account: { status: "active", statusReason: null, statusSince: null, tokenVersion: 1, mustChangePassword: true },
       pronouns: input.pronouns,
       role: input.role as Role,
@@ -193,7 +193,6 @@ export const mockStaffService: StaffService = {
     state.staff.push(member);
     pushHistory({ staffId: id, actorId, type: "added", from: null, to: member.role, note: "Added to the staff team." });
     pushActivity(id, "join", `${member.displayName} joined the staff team as a ${ROLE_META[member.role].label}`, `/dashboard/directory/${id}`, actorId);
-    if (member.mentorId) state.mentorships.push({ id: `MN-${id}`, mentorId: member.mentorId, menteeId: id, startedAt: nowIso(), notes: null });
     commit();
     return clone(member);
   },

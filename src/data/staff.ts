@@ -17,13 +17,6 @@ const ACCOUNT_OVERRIDES: Record<string, { status: AccountStatus; reason: string;
   "PH-0019": { status: "active", reason: "", since: 0, mustChangePassword: true },
 };
 
-/** Administrators and senior staff mentor the ranks below them. */
-const MENTORS: Record<string, string> = {
-  "PH-0005": "PH-0004", "PH-0006": "PH-0002", "PH-0007": "PH-0003", "PH-0008": "PH-0004",
-  "PH-0009": "PH-0005", "PH-0010": "PH-0006", "PH-0011": "PH-0006",
-  "PH-0014": "PH-0004", "PH-0015": "PH-0005", "PH-0019": "PH-0005",
-};
-
 interface Seed {
   id: string;
   username: string;
@@ -67,7 +60,6 @@ function build(s: Seed): StaffMember {
     email: `${s.username}@pridehaven.gg`,
     avatar: avatarUrl(s.displayName),
     banner: bannerUrl(s.displayName),
-    mentorId: MENTORS[s.id] ?? null,
     account: {
       status: override?.status ?? "active",
       statusReason: override?.reason || null,

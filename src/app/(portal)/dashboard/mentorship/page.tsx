@@ -1,26 +1,30 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ArrowUpDown, CalendarCheck, CalendarClock, CheckCheck, ChevronRight, Crown, FileText, GraduationCap, Medal, Network, Search,
   Send, ShieldAlert, TriangleAlert, UserRoundCog, Users,
 } from "lucide-react";
-import type { EvaluationSchedule, Quarter, Role, StaffMember, StaffWarning, Team, WarningSeverity } from "@/lib/types";
+import type {
+  EvaluationSchedule, Quarter, Role, StaffMember, StaffWarning, Team, TrainingAssignment, TrainingAssignmentLogRow,
+  TrainingProgressSummaryRow, WarningSeverity,
+} from "@/lib/types";
 import { ROLE_META, STANDING_META, canManageRole, compareStaff, roleRank, standingMeta, standingScoreLabel } from "@/lib/permissions";
 import { TEAM_FOCUS_META } from "@/config/team-focus";
-import { ALL_MODULES, TRAINING_TRACKS } from "@/data/training";
 import { cn, formatDate, formatRelative, pluralize } from "@/lib/utils";
 import { mentorshipService, staffService, teamService, trainingService } from "@/services";
 import { useAsync } from "@/hooks/use-async";
+import { ASSIGNMENT_STATUS_LABEL, checkModuleAssignable, isWithinRankProgression, trackAccentVars } from "@/lib/training";
 import { useStaffDirectory } from "@/hooks/use-staff";
+import type { MemberTrainingOverview } from "@/lib/training";
 import { useAuth, useCurrentUser } from "@/providers/auth-provider";
 import { useToast } from "@/components/ui/toast";
 import { Card, CardHeader, PageHeader, StatCard } from "@/components/ui/card";
 import { Tabs } from "@/components/ui/tabs";
 import { Button, LinkButton } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Field, Input, Textarea } from "@/components/ui/form";
+import { Checkbox, Field, Input, Textarea } from "@/components/ui/form";
 import { SelectMenu } from "@/components/ui/select-menu";
 import { Modal } from "@/components/ui/modal";
 import { ProgressBar } from "@/components/ui/progress";
@@ -30,6 +34,7 @@ import { EmptyState, ErrorState, SkeletonCard, SkeletonList } from "@/components
 import { MetaIcon } from "@/components/ui/icon";
 import { RoleBadge, StandingBadge, StatusBadge, ToneChip } from "@/components/domain/badges";
 import { RequirePermission } from "@/components/domain/require-permission";
+import { BackToToolsLink } from "@/components/domain/tool-page";
 import { BannerImage, CoverImage } from "@/components/ui/media";
 
 const SEVERITY_META: Record<WarningSeverity, { label: string; hex: string; description: string }> = {
@@ -43,9 +48,14 @@ type Tab = "team" | "program" | "evaluations" | "warnings";
 
 export default function MentorshipPage() {
   return (
-    <RequirePermission permission="view:mentorship">
-      <Mentorship />
-    </RequirePermission>
+    // The back link lives outside the permission gate so it is available in
+    // every state, exactly like the other Tools destinations.
+    <div>
+      <BackToToolsLink />
+      <RequirePermission permission="view:mentorship">
+        <Mentorship />
+      </RequirePermission>
+    </div>
   );
 }
 
@@ -65,13 +75,23 @@ function Mentorship() {
     // Assignments, warnings and the directory are persisted (Phase 4D/4E). Team
     // structures and evaluation schedules are not yet: they load opportunistically
     // and the console degrades to an explicit notice instead of failing.
-    const [staff, warnings, assignments] = await Promise.all([
+    const [staff, warnings, assignments, completions] = await Promise.all([
       staffService.list(),
       // Record visibility is permission-based; members without it still get
       // their own warnings via the self path below.
       mentorshipService.listWarnings().catch(() => [] as StaffWarning[]),
-      mentorshipService.listMentorships(),
+      // The team training log replaces manual mentor pairing (retired): what a
+      // member is assigned, by whom, when, and how far along they are.
+      trainingService.listAssignmentLog().catch(() => [] as TrainingAssignmentLogRow[]),
+      trainingService.listCompletions().catch(() => [] as TrainingProgressSummaryRow[]),
     ]);
+    // "Overdue" is decided once per load: Date.now() is impure and must not be
+    // called while rendering.
+    const loadedAt = Date.now();
+    const log = assignments.map((row) => ({
+      ...row,
+      overdue: row.assignment.status === "active" && !!row.assignment.dueDate && new Date(row.assignment.dueDate).getTime() < loadedAt,
+    }));
     const seen = new Set(warnings.map((w) => w.id));
     const own = await mentorshipService.listWarnings(me.id).catch(() => []);
     for (const warning of own) if (!seen.has(warning.id)) warnings.push(warning);
@@ -84,21 +104,23 @@ function Mentorship() {
     } catch {
       // Teams backend pending; the notice explains it inside the page.
     }
-    return { staff, warnings, assignments, teams, schedules, now: Date.now() };
+    return { staff, warnings, assignments: log, completions, teams, schedules, now: loadedAt };
   }, [me.id], { key: `mentorship:${me.id}` });
 
   const myTeams = useMemo(() => (data?.teams ?? []).filter((t) => t.mentorIds.includes(me.id)), [data, me.id]);
-  const isMentor = myTeams.length > 0 || (data?.assignments ?? []).some((a) => a.status === "active" && a.mentorId === me.id) || can("manage:staff") || can("manage:mentorship");
+  const isMentor = myTeams.length > 0 || can("manage:staff") || can("manage:mentorship") || can("view:team_training") || can("view:training_builder");
   const team = data?.teams ? myTeams[0] ?? null : null;
 
   const roster = useMemo(() => {
     if (!data) return [];
     const ids = new Set(myTeams.flatMap((t) => t.memberIds));
-    const assignments = data.assignments.filter((a) => a.status === "active" && (a.mentorId === me.id || can("manage:mentorship"))).map((a) => a.menteeId);
-    const list = data.staff.filter((s) => ids.has(s.id) || assignments.includes(s.id) || (myTeams.length === 0 && assignments.length === 0 && s.mentorId === me.id));
+    // Anyone with an open training assignment is in scope even when the team
+    // roster backend is unavailable: the console is a training dashboard.
+    const assigned = new Set(data.assignments.filter((a) => a.assignment.status === "active").map((a) => a.assignment.staffId));
+    const list = data.staff.filter((s) => ids.has(s.id) || assigned.has(s.id));
     const q = query.trim().toLowerCase();
     return list.filter((s) => !q || `${s.displayName} ${s.username} ${s.modId}`.toLowerCase().includes(q)).sort(compareStaff);
-  }, [data, myTeams, me.id, query, can]);
+  }, [data, myTeams, query]);
 
   const myWarnings = (data?.warnings ?? []).filter((w) => w.staffId === me.id);
   const teamWarnings = (data?.warnings ?? []).filter((w) => roster.some((r) => r.id === w.staffId));
@@ -106,26 +128,29 @@ function Mentorship() {
   const pendingPublish = schedules.filter((s) => !s.published && !s.completed);
   const overdue = schedules.filter((s) => s.missed);
 
-  if (loading && !data) return <div className="space-y-6"><PageHeader eyebrow="Management" title="Mentorship" /><SkeletonCard lines={4} /><SkeletonList rows={4} /></div>;
+  if (loading && !data) return <div className="space-y-6"><PageHeader eyebrow="Management" title="Academy & Assignments" /><SkeletonCard lines={4} /><SkeletonList rows={4} /></div>;
   if (error || !data) return <ErrorState onRetry={reload} />;
 
   /* ---------- non-mentor view ---------- */
   if (!isMentor) {
-    const mentor = get(me.mentorId);
+    const myTeam = (data.teams ?? []).find((t) => t.memberIds.includes(me.id)) ?? null;
+    const lead = myTeam?.mentorIds[0] ? get(myTeam.mentorIds[0]) : null;
+    const myTraining = data.assignments.filter((a) => a.assignment.staffId === me.id);
     return (
       <div>
-        <PageHeader eyebrow="Management" title="Mentorship" description="Your mentor, your development and any warnings recorded against you." />
+        <PageHeader eyebrow="Management" title="Academy & Assignments" description="Your team lead, your training assignments and any warnings recorded against you." />
         <div className="grid gap-6 lg:grid-cols-2">
           <Card>
-            <CardHeader title="Your mentor" description="Your first point of contact for questions and feedback" icon={UserRoundCog} />
-            {mentor ? (
-              <Link href={`/dashboard/directory/${mentor.id}`} className="rank-card flex items-center gap-4 rounded-2xl border border-border p-4" style={{ "--rank": ROLE_META[mentor.role].hex, "--rank-2": ROLE_META[mentor.role].hex2 } as React.CSSProperties}>
-                <Avatar name={mentor.displayName} src={mentor.avatar} size="lg" rank={mentor.role} status={mentor.status} />
-                <span className="min-w-0"><span className="block truncate font-semibold text-fg">{mentor.displayName}</span><span className="block text-sm text-muted">{ROLE_META[mentor.role].label} · {mentor.modId}</span></span>
+            <CardHeader title="Your team lead" description="The mentor responsible for your team" icon={UserRoundCog} />
+            {lead ? (
+              <Link href={`/dashboard/directory/${lead.id}`} className="rank-card flex items-center gap-4 rounded-2xl border border-border p-4" style={{ "--rank": ROLE_META[lead.role].hex, "--rank-2": ROLE_META[lead.role].hex2 } as React.CSSProperties}>
+                <Avatar name={lead.displayName} src={lead.avatar} size="lg" rank={lead.role} status={lead.status} />
+                <span className="min-w-0"><span className="block truncate font-semibold text-fg">{lead.displayName}</span><span className="block text-sm text-muted">{ROLE_META[lead.role].label} · {lead.modId}</span></span>
               </Link>
             ) : (
-              <EmptyState compact icon={UserRoundCog} title="No mentor assigned" description="Ask an administrator to pair you with a mentor." />
+              <EmptyState compact icon={UserRoundCog} title="No team lead yet" description="Team leads are set on the team in Tools → Team Manager. The portal has no individual mentor pairing; your team lead is your first point of contact." />
             )}
+            {myTeam && <p className="mt-3 text-xs text-subtle">You are on <Link href="/dashboard/teams" className="font-medium text-fg hover:text-accent">{myTeam.name}</Link>.</p>}
           </Card>
           <Card>
             <CardHeader title="Your development" />
@@ -155,8 +180,8 @@ function Mentorship() {
     <div>
       <PageHeader
         eyebrow="Management"
-        title="Mentorship console"
-        description="Guide your team: assign training, schedule and publish evaluations, record warnings and commendations, and manage ranks."
+        title="Academy & Assignments"
+        description="Your team's training dashboard: assigned tracks and modules, progress and deadlines, completion history, warnings and evaluations."
         actions={team ? <LinkButton href="/dashboard/teams" variant="secondary" leftIcon={<Network className="h-4 w-4" />}>View team page</LinkButton> : undefined}
       />
 
@@ -195,12 +220,12 @@ function Mentorship() {
       {!data.teams && (
         <div className="mb-6 rounded-2xl border border-border bg-surface p-5">
           <h2 className="font-display text-lg font-semibold text-fg">Team structures pending</h2>
-          <p className="mt-2 text-sm leading-6 text-muted">Persistent mentorship assignments are live below, but team rosters and the evaluation schedule board still await their persistent backend, so those panels are unavailable in production instead of showing sample data.</p>
+          <p className="mt-2 text-sm leading-6 text-muted">The training log below is live, but team rosters and the evaluation schedule board still await their persistent backend, so those panels are unavailable in production instead of showing sample data.</p>
         </div>
       )}
 
       <div className="stagger mb-6 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
-        <StatCard label="Team members" value={roster.length} icon={Users} tone="accent" hint={team ? team.name : "Mentees assigned to you"} />
+        <StatCard label="Team members" value={roster.length} icon={Users} tone="accent" hint={team ? team.name : "Members in your care"} />
         <StatCard label="Needs support" value={roster.filter((t) => ["needs_improvement", "probation", "unsatisfactory"].includes(t.standing ?? "")).length} icon={TriangleAlert} tone="warning" />
         {data.schedules ? <StatCard label="Evaluations to publish" value={pendingPublish.length} icon={CalendarClock} tone={pendingPublish.length ? "warning" : "success"} hint={overdue.length ? `${overdue.length} missed` : "On track"} /> : <StatCard label="Evaluations to publish" value={0} icon={CalendarClock} tone="neutral" hint="Schedule board pending" />}
         <StatCard label="Avg training" value={`${Math.round(roster.reduce((n, t) => n + t.trainingProgress, 0) / Math.max(roster.length, 1))}%`} icon={GraduationCap} tone="success" />
@@ -209,7 +234,7 @@ function Mentorship() {
       <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <Tabs<Tab> variant="pills" className="w-fit" ariaLabel="Mentorship sections" value={tab} onChange={(v) => setTab(v)} items={[
           { value: "team", label: "My team", count: roster.length },
-          { value: "program", label: "Academy & assignments", count: (data.assignments ?? []).filter((a) => a.status === "active").length },
+          { value: "program", label: "Academy & Assignments", count: (data.assignments ?? []).filter((a) => a.assignment.status === "active").length },
           ...(data.schedules ? [{ value: "evaluations" as Tab, label: "Evaluations", count: data.schedules.filter((s) => !s.completed).length }] : []),
           { value: "warnings", label: "Warnings", count: teamWarnings.length },
         ]} />
@@ -238,7 +263,7 @@ function Mentorship() {
         )
       )}
 
-      {tab === "program" && <AssignmentsSection assignments={data.assignments} staff={data.staff} now={data.now} readOnly={readOnly} onChanged={reload} />}
+      {tab === "program" && <AcademySection rows={data.assignments} completions={data.completions} staff={data.staff} readOnly={readOnly} onChanged={reload} />}
 
       {tab === "evaluations" && (
         <EvaluationSchedules
@@ -267,177 +292,247 @@ function Mentorship() {
 }
 
 /* ------------------------------------------------------------------ */
-/*  Academy & mentorship assignments (persistent, Phase 4D)            */
+/*  Academy & Assignments — team training dashboard                    */
 /* ------------------------------------------------------------------ */
-type Assignment = Awaited<ReturnType<typeof import("@/services").mentorshipService.listMentorships>>[number];
 
-const ASSIGNMENT_STATUS_META: Record<string, { label: string; tone: "success" | "info" | "neutral" }> = {
-  active: { label: "Active", tone: "success" },
-  graduated: { label: "Graduated", tone: "info" },
-  ended: { label: "Ended", tone: "neutral" },
-};
+/** Log row plus the overdue flag derived when the page loaded. */
+interface LogRow extends TrainingAssignmentLogRow { overdue: boolean }
 
-function AssignmentsSection({ assignments, staff, now, readOnly, onChanged }: { assignments: Assignment[]; staff: StaffMember[]; now: number; readOnly: boolean; onChanged(): void }) {
+function AcademySection({ rows, completions, staff, readOnly, onChanged }: {
+  rows: LogRow[]; completions: TrainingProgressSummaryRow[]; staff: StaffMember[]; readOnly: boolean; onChanged(): void;
+}) {
   const { can } = useAuth();
   const toast = useToast();
-  const [assignOpen, setAssignOpen] = useState(false);
-  const [ending, setEnding] = useState<Assignment | null>(null);
-  const manage = can("manage:mentorship") && !readOnly;
-  const name = (id: string) => staff.find((m) => m.id === id)?.displayName ?? `staff ${id.slice(0, 8)}`;
+  const [query, setQuery] = useState("");
+  const [status, setStatus] = useState<"active" | "completed" | "unassigned" | "all">("active");
+  const [assignFor, setAssignFor] = useState<string | null>(null);
+  const [unassigning, setUnassigning] = useState<TrainingAssignment | null>(null);
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
-  const act = async (label: string, fn: () => Promise<unknown>) => {
+  const canAssign = !readOnly && (can("assign:training") || can("team:assign_training") || can("manage:training"));
+  const canUnassign = !readOnly && (can("unassign:training") || can("manage:training"));
+  const name = (id: string | null | undefined) => (id ? staff.find((m) => m.id === id)?.displayName ?? "Former staff" : "—");
+
+  const q = query.trim().toLowerCase();
+  const visible = rows
+    .filter((row) => (status === "all" ? true : row.assignment.status === status))
+    .filter((row) => !q || `${row.staff?.displayName ?? ""} ${row.track?.title ?? ""} ${row.modules.map((m) => m.title).join(" ")}`.toLowerCase().includes(q));
+
+  const submitUnassign = async () => {
+    if (!unassigning) return;
+    setError(null);
+    setBusy(true);
     try {
-      await fn();
+      await trainingService.unassign(unassigning.id, reason.trim());
+      setUnassigning(null);
+      setReason("");
       onChanged();
-      toast.success(label);
+      toast.success("Assignment removed");
     } catch (err) {
-      toast.error("Action failed", err instanceof Error ? err.message : undefined);
+      // The failure belongs to this dialog, not to a toast behind it.
+      setError(err instanceof Error ? err.message : "Unable to remove the assignment.");
+    } finally {
+      setBusy(false);
     }
   };
 
-  const active = assignments.filter((a) => a.status === "active");
-  const past = assignments.filter((a) => a.status !== "active");
-
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-muted">The Junior Mod Academy runs six weeks with a senior moderator or admin as mentor, at most three active mentees per mentor, and extensions up to eight extra weeks. Graduation promotes the member to Moderator.</p>
-        {manage && <Button variant="primary" size="sm" onClick={() => setAssignOpen(true)}>Assign mentor</Button>}
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+        <p className="max-w-2xl text-sm leading-6 text-muted">
+          Track-then-module assignments per team member: who assigned what, when it is due and how far along it is. Completed modules stay on record even if an assignment is later removed.
+        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <SelectMenu
+            ariaLabel="Assignment status"
+            className="w-40"
+            value={status}
+            onChange={(v) => setStatus(v as typeof status)}
+            options={[
+              { value: "active", label: "Active" },
+              { value: "completed", label: "Completed" },
+              { value: "unassigned", label: "Removed" },
+              { value: "all", label: "All" },
+            ]}
+          />
+          <SearchInput value={query} onChange={setQuery} placeholder="Search member, track or module…" className="lg:w-72" />
+        </div>
       </div>
 
-      {active.length === 0 && past.length === 0 && (
-        <EmptyState icon={GraduationCap} title="No assignments yet" description={manage ? "Pair a junior moderator with a mentor to start the Academy." : "Assignments appear here once they are created."} />
-      )}
-
-      {active.length > 0 && (
-        <div className="grid gap-3 md:grid-cols-2">
-          {active.map((a) => {
-            const expected = a.expectedEnd ?? a.extendedUntil;
-            const overdue = expected ? new Date(expected).getTime() < now : false;
-            return (
-              <Card key={a.id} padding="sm" className="p-4">
+      {visible.length === 0 ? (
+        <EmptyState
+          icon={GraduationCap}
+          title={status === "active" ? "No active assignments" : "Nothing to show"}
+          description={canAssign ? "Assign a track module to a team member to start the log." : "Assignments appear here as soon as a mentor creates one."}
+          action={canAssign ? <Button variant="primary" onClick={() => setAssignFor("")}>Assign training</Button> : undefined}
+        />
+      ) : (
+        <div className="space-y-3">
+          {visible.map((row) => (
+            <Card key={row.assignment.id} padding="sm" className="p-4">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="flex min-w-0 items-start gap-3">
+                  <Avatar name={row.staff?.displayName ?? "Former staff"} src={row.staff?.avatar ?? null} size="md" rank={row.staff?.role} status={row.staff?.status} />
+                  <div className="min-w-0">
+                    <Link href={`/dashboard/directory/${row.assignment.staffId}`} className="block truncate text-sm font-semibold text-fg hover:text-accent">
+                      {row.staff?.displayName ?? row.assignment.staffId}
+                    </Link>
+                    <p className="truncate text-xs text-muted">
+                      {row.track ? row.track.title : "Track removed"} · {pluralize(row.modules.length, "module")} · assigned {formatDate(row.assignment.assignedAt, "medium")} by {name(row.assignment.assignedBy)}
+                    </p>
+                  </div>
+                </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <Badge tone="accent" size="sm">{a.kind === "academy" ? "Academy" : "Mentorship"}</Badge>
-                  <Badge tone={ASSIGNMENT_STATUS_META[a.status ?? "active"]?.tone ?? "success"} size="sm">{ASSIGNMENT_STATUS_META[a.status ?? "active"]?.label ?? a.status}</Badge>
-                  {overdue && <Badge tone="warning" size="sm">Past expected end</Badge>}
+                  <Badge tone={row.assignment.status === "active" ? "accent" : row.assignment.status === "completed" ? "success" : "neutral"} size="sm">
+                    {ASSIGNMENT_STATUS_LABEL[row.assignment.status] ?? row.assignment.status}
+                  </Badge>
+                  {row.assignment.dueDate && <ToneChip size="sm" color={row.overdue ? "#fb923c" : "#a1a1aa"}>Due {formatDate(row.assignment.dueDate, "short")}</ToneChip>}
+                  {canAssign && row.assignment.status !== "unassigned" && (
+                    <Button size="xs" variant="ghost" leftIcon={<GraduationCap className="h-3.5 w-3.5" />} onClick={() => setAssignFor(row.assignment.staffId)}>Add modules</Button>
+                  )}
+                  {canUnassign && row.assignment.status === "active" && (
+                    <Button size="xs" variant="ghost" onClick={() => { setUnassigning(row.assignment); setReason(""); setError(null); }}>Unassign</Button>
+                  )}
                 </div>
-                <div className="mt-3 grid gap-2 text-sm">
-                  <p className="text-muted"><span className="text-subtle">Mentor</span> <Link href={`/dashboard/directory/${a.mentorId}`} className="font-medium text-fg hover:text-accent">{name(a.mentorId)}</Link></p>
-                  <p className="text-muted"><span className="text-subtle">Mentee</span> <Link href={`/dashboard/directory/${a.menteeId}`} className="font-medium text-fg hover:text-accent">{name(a.menteeId)}</Link></p>
-                  <p className="text-xs text-subtle">Started {formatDate(a.startedAt, "medium")} · Expected end {expected ? formatDate(expected, "medium") : "not set"}{a.extendedUntil ? ` · Extended to ${formatDate(a.extendedUntil, "medium")}` : ""}</p>
-                </div>
-                {(a.goals?.length ?? 0) > 0 && (
-                  <ul className="mt-2 list-disc space-y-0.5 pl-4 text-xs text-muted">{a.goals!.map((g, i) => <li key={i}>{g}</li>)}</ul>
+              </div>
+              <div className="mt-3 grid gap-2">
+                <ProgressBar value={row.progress} label={`${row.completedModules}/${row.modules.length} modules complete`} showValue size="xs" />
+                <ul className="flex flex-wrap gap-1.5">
+                  {row.modules.map((module) => {
+                    const done = row.assignment.status === "completed" || module.id === "";
+                    return <li key={module.id} className={cn("rounded-lg border px-2 py-0.5 text-[11px]", done ? "border-success/30 bg-success/10 text-success" : "border-border bg-surface-2/60 text-muted")}>{module.order}. {module.title}</li>;
+                  })}
+                </ul>
+                {row.assignment.note && <p className="text-xs text-subtle">Note: {row.assignment.note}</p>}
+                {row.assignment.status === "unassigned" && (
+                  <p className="text-xs text-subtle">Removed by {name(row.assignment.unassignedBy)} on {row.assignment.unassignedAt ? formatDate(row.assignment.unassignedAt, "medium") : "—"}{row.assignment.unassignReason ? ` · ${row.assignment.unassignReason}` : ""}</p>
                 )}
-                {(a.updates?.length ?? 0) > 0 && (
-                  <div className="mt-3 border-t border-border pt-2">
-                    <p className="text-[11px] font-semibold uppercase tracking-wider text-subtle">Latest update</p>
-                    <p className="mt-1 text-xs leading-5 text-muted">{a.updates![a.updates!.length - 1]!.body}</p>
-                  </div>
-                )}
-                {manage && (
-                  <div className="mt-3 flex flex-wrap gap-1.5 border-t border-border pt-3">
-                    <Button size="xs" variant="subtle" onClick={() => void act("Assignment extended", () => mentorshipService.extendAssignment(a.id))} disabled={a.kind !== "academy"}>Extend 2 weeks</Button>
-                    <Button size="xs" variant="primary" leftIcon={<CheckCheck className="h-3.5 w-3.5" />} onClick={() => void act("Graduated to Moderator", () => mentorshipService.graduate(a.id))} disabled={a.kind !== "academy"}>Graduate</Button>
-                    <Button size="xs" variant="ghost" onClick={() => setEnding(a)}>End</Button>
-                  </div>
-                )}
-              </Card>
-            );
-          })}
+                <details className="text-xs text-muted">
+                  <summary className="cursor-pointer text-subtle">Assignment history ({row.assignment.events.length})</summary>
+                  <ul className="mt-2 space-y-1">
+                    {row.assignment.events.map((event) => <li key={event.id}>{formatDate(event.at, "medium")} · {event.detail}</li>)}
+                  </ul>
+                </details>
+              </div>
+            </Card>
+          ))}
         </div>
       )}
 
-      {past.length > 0 && (
-        <Card padding="sm">
-          <CardHeader title="Completed assignments" description="Graduations and ended pairings stay on record." />
+      <MemberTrainingPanel staff={staff} readOnly={readOnly} canAssign={canAssign} onAssign={setAssignFor} />
+
+      <Card padding="sm">
+        <CardHeader title="Completed training" description="Finished modules across the team, newest first" icon={CheckCheck} />
+        {completions.length === 0 ? (
+          <EmptyState compact icon={CheckCheck} title="No completions yet" description="Finished modules appear here with the score and date." />
+        ) : (
           <ul className="divide-y divide-border">
-            {past.map((a) => (
-              <li key={a.id} className="flex flex-wrap items-center gap-2 py-2.5 text-sm">
-                <Badge tone={ASSIGNMENT_STATUS_META[a.status ?? "active"]?.tone ?? "neutral"} size="sm">{ASSIGNMENT_STATUS_META[a.status ?? "active"]?.label ?? a.status}</Badge>
-                <span className="font-medium text-fg">{name(a.menteeId)}</span>
-                <span className="text-muted">mentored by {name(a.mentorId)}</span>
-                <span className="ml-auto text-xs text-subtle">{a.endedAt ? `Ended ${formatDate(a.endedAt, "medium")}` : ""}</span>
+            {completions.slice(0, 25).map((row) => (
+              <li key={`${row.staffId}-${row.module.id}`} className="flex flex-wrap items-center gap-2 py-2.5 text-sm">
+                <span className="font-medium text-fg">{row.staff?.displayName ?? row.staffId}</span>
+                <span className="text-muted">{row.track.title} · {row.module.title}</span>
+                <span className="ml-auto flex items-center gap-2 text-xs text-subtle">
+                  {row.score !== null && <ToneChip size="xs" color="#34d399">{row.score}%</ToneChip>}
+                  {row.completedAt ? formatDate(row.completedAt, "medium") : "—"}
+                </span>
               </li>
             ))}
           </ul>
-        </Card>
+        )}
+      </Card>
+
+      {unassigning && (
+        <Modal
+          open
+          onClose={() => setUnassigning(null)}
+          size="sm"
+          title={`Remove assignment for ${name(unassigning.staffId)}?`}
+          description="Completed modules stay on the member's record; anything not started is withdrawn."
+          error={error}
+          footer={
+            <>
+              <Button variant="ghost" onClick={() => setUnassigning(null)}>Cancel</Button>
+              <Button variant="danger" loading={busy} onClick={() => void submitUnassign()}>Remove assignment</Button>
+            </>
+          }
+        >
+          <Field label="Reason" htmlFor="ua-reason" required hint="Recorded in the audit log and in the member's assignment history.">
+            <Textarea id="ua-reason" rows={3} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Training priorities changed for this quarter" />
+          </Field>
+        </Modal>
       )}
 
-      {assignOpen && <AssignMentorModal onClose={() => setAssignOpen(false)} onDone={() => { setAssignOpen(false); onChanged(); toast.success("Mentor assigned"); }} staff={staff} />}
-      {ending && (
-        <Modal open onClose={() => setEnding(null)} title={`End assignment for ${name(ending.menteeId)}`} description="A reason is required and the action is audited." size="sm"
-          footer={<EndAssignmentFooter assignment={ending} onClose={() => setEnding(null)} onDone={() => { setEnding(null); onChanged(); toast.success("Assignment ended"); }} />}>
-          <p className="text-sm text-muted">The mentee keeps their rank and records. Only the pairing ends.</p>
-        </Modal>
+      <AssignTrainingModal staffId={assignFor} onClose={() => setAssignFor(null)} onDone={() => { setAssignFor(null); toast.success("Training assigned"); onChanged(); }} />
+    </div>
+  );
+}
+
+/** Per-member drill-down: completed, outstanding, assigned and rank-locked modules. */
+function MemberTrainingPanel({ staff, readOnly, canAssign, onAssign }: { staff: StaffMember[]; readOnly: boolean; canAssign: boolean; onAssign(id: string): void }) {
+  const [selected, setSelected] = useState("");
+  const member = staff.find((m) => m.id === selected) ?? null;
+  // The shared async hook owns loading/error/data, so there is no hand-rolled
+  // effect state to drift (and no setState inside an effect body).
+  const { data: overview, loading, error } = useAsync(
+    async () => (selected ? trainingService.memberOverview(selected) : null),
+    [selected],
+    { key: `mentorship:member:${selected}`, enabled: !!selected },
+  );
+  const errorText = error ?? null;
+
+  return (
+    <Card padding="sm">
+      <CardHeader title="Individual training" description="Pick a team member to see completed, outstanding, assigned and rank-locked modules" icon={GraduationCap}
+        action={!readOnly && canAssign && member ? <Button size="xs" variant="subtle" onClick={() => onAssign(member.id)}>Assign modules</Button> : undefined} />
+      <div className="space-y-4">
+        <Field label="Team member" htmlFor="mt-member">
+          <SelectMenu
+            ariaLabel="Team member"
+            value={selected}
+            onChange={setSelected}
+            options={[{ value: "", label: "Select a member…" }, ...staff.map((m) => ({ value: m.id, label: m.displayName, description: `${m.modId} · ${ROLE_META[m.role].label}` }))]}
+          />
+        </Field>
+        {!selected && <p className="text-sm text-muted">Nothing selected yet.</p>}
+        {loading && <SkeletonList rows={2} />}
+        {errorText && <p role="alert" className="rounded-xl border border-danger/30 bg-danger/10 px-3 py-2 text-sm text-danger">{errorText}</p>}
+        {overview && member && (
+          <div className="space-y-4">
+            <ProgressBar value={overview.progress} label={`${member.displayName} · curriculum at their rank`} showValue />
+            <div className="grid gap-4 md:grid-cols-2">
+              <SectionList title="Currently assigned" empty="No active assignments." items={overview.assigned.map((entry) => ({ id: entry.module.id, title: entry.module.title, meta: entry.track.title, tone: "accent" as const }))} />
+              <SectionList title="Outstanding" empty="Nothing outstanding." items={overview.required.map((entry) => ({ id: entry.module.id, title: entry.module.title, meta: entry.track.title, tone: "warning" as const }))} />
+              <SectionList title="Completed" empty="No modules completed yet." items={overview.completed.map((entry) => ({ id: entry.module.id, title: entry.module.title, meta: `${entry.track.title}${entry.record.completedAt ? ` · ${formatDate(entry.record.completedAt, "medium")}` : ""}`, tone: "success" as const }))} />
+              <SectionList title="Locked by rank progression" empty="Nothing is locked for this member." items={overview.locked.map((entry) => ({ id: entry.module.id, title: entry.module.title, meta: `${entry.track.title} · unlocks later`, tone: "neutral" as const }))} />
+            </div>
+          </div>
+        )}
+      </div>
+    </Card>
+  );
+}
+
+function SectionList({ title, empty, items }: { title: string; empty: string; items: Array<{ id: string; title: string; meta: string; tone: "accent" | "warning" | "success" | "neutral" }> }) {
+  return (
+    <div className="rounded-2xl border border-border bg-surface-2/40 p-3">
+      <p className="text-[11px] font-semibold uppercase tracking-wider text-subtle">{title}</p>
+      {items.length === 0 ? <p className="mt-2 text-xs text-subtle">{empty}</p> : (
+        <ul className="mt-2 space-y-1.5">
+          {items.map((item) => (
+            <li key={item.id} className="flex items-start gap-2 text-sm">
+              <Badge tone={item.tone} size="sm">{title.split(" ")[0]}</Badge>
+              <span className="min-w-0"><span className="block truncate text-fg">{item.title}</span><span className="block truncate text-[11px] text-subtle">{item.meta}</span></span>
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   );
 }
 
-function EndAssignmentFooter({ assignment, onClose, onDone }: { assignment: Assignment; onClose(): void; onDone(): void }) {
-  const [reason, setReason] = useState("");
-  const [busy, setBusy] = useState(false);
-  return (
-    <>
-      <Field label="Reason" htmlFor="end-assignment-reason" required className="flex-1">
-        <Input id="end-assignment-reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Mentee transferred to another team" />
-      </Field>
-      <div className="flex items-center gap-2">
-        <Button variant="ghost" onClick={onClose}>Cancel</Button>
-        <Button loading={busy} onClick={async () => {
-          if (reason.trim().length < 4) return;
-          setBusy(true);
-          try { await mentorshipService.endAssignment(assignment.id, reason.trim()); onDone(); } finally { setBusy(false); }
-        }}>End assignment</Button>
-      </div>
-    </>
-  );
-}
 
-function AssignMentorModal({ onClose, onDone, staff }: { onClose(): void; onDone(): void; staff: StaffMember[] }) {
-  const mentors = staff.filter((m) => ["senior_mod", "admin", "owner"].includes(m.role));
-  const mentees = staff.filter((m) => m.role === "junior_mod" && m.account.status !== "terminated");
-  const [mentorId, setMentorId] = useState("");
-  const [menteeId, setMenteeId] = useState("");
-  const [kind, setKind] = useState<"academy" | "mentorship">("academy");
-  const [goals, setGoals] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!mentorId || !menteeId) return setError("Pick both a mentor and a mentee.");
-    setError(null);
-    setBusy(true);
-    try {
-      await mentorshipService.assignMentor(menteeId, mentorId, "", kind, goals.split("\n").map((g) => g.trim()).filter(Boolean));
-      onDone();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to assign.");
-      setBusy(false);
-    }
-  };
-  return (
-    <Modal open onClose={onClose} title="Assign a mentor" description="Academy pairings are for junior moderators; mentors must be senior moderator or above." size="sm"
-      footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" form="assign-mentor" loading={busy}>Assign</Button></>}>
-      <form id="assign-mentor" onSubmit={submit} noValidate className="space-y-4">
-        {error && <p role="alert" className="rounded-xl border border-danger/30 bg-danger/8 px-3 py-2 text-sm text-danger">{error}</p>}
-        <Field label="Mentee" htmlFor="am-mentee" required>
-          <SelectMenu ariaLabel="Mentee" id="am-mentee" value={menteeId} onChange={setMenteeId} options={mentees.map((m) => ({ value: m.id, label: m.displayName, description: `${m.modId} · ${ROLE_META[m.role].label}` }))} />
-        </Field>
-        <Field label="Mentor" htmlFor="am-mentor" required>
-          <SelectMenu ariaLabel="Mentor" id="am-mentor" value={mentorId} onChange={setMentorId} options={mentors.map((m) => ({ value: m.id, label: m.displayName, description: ROLE_META[m.role].label }))} />
-        </Field>
-        <Field label="Program" htmlFor="am-kind">
-          <SelectMenu ariaLabel="Program" id="am-kind" value={kind} onChange={(v: string) => setKind(v as "academy" | "mentorship")} options={[{ value: "academy", label: "Junior Mod Academy (6 weeks)" }, { value: "mentorship", label: "General mentorship" }]} />
-        </Field>
-        <Field label="Goals (one per line, optional)" htmlFor="am-goals"><Textarea id="am-goals" rows={3} value={goals} onChange={(e) => setGoals(e.target.value)} /></Field>
-      </form>
-    </Modal>
-  );
-}
-
-/* ------------------------------------------------------------------ */
 function MemberCard({ member, warnings, schedule, readOnly, onAssign, onWarn, onCommend, onRank }: { member: StaffMember; warnings: number; schedule: EvaluationSchedule | null; readOnly: boolean; onAssign(): void; onWarn(): void; onCommend(): void; onRank(): void }) {
   const me = useCurrentUser();
   const { can, canAny } = useAuth();
@@ -482,6 +577,7 @@ function EvaluationSchedules({ schedules, onChanged, readOnly }: { schedules: Ev
   const [busy, setBusy] = useState<string | null>(null);
   const [editing, setEditing] = useState<EvaluationSchedule | null>(null);
   const [date, setDate] = useState("");
+  const [editError, setEditError] = useState<string | null>(null);
 
   const byQuarter = ([1, 2, 3, 4] as Quarter[]).map((q) => ({ q, rows: schedules.filter((s) => s.quarter === q).sort((a, b) => a.scheduledFor.localeCompare(b.scheduledFor)) }));
 
@@ -499,13 +595,14 @@ function EvaluationSchedules({ schedules, onChanged, readOnly }: { schedules: Ev
 
   const reschedule = async () => {
     if (!editing) return;
+    setEditError(null);
     setBusy(editing.id);
     try {
       onChanged(await teamService.rescheduleSchedule(editing.id, new Date(`${date}T17:00:00`).toISOString(), me.id));
       toast.success("Evaluation rescheduled");
       setEditing(null);
     } catch (e) {
-      toast.error("Outside the quarter window", e instanceof Error ? e.message : undefined);
+      setEditError(e instanceof Error ? e.message : "That date is outside the quarter window.");
     } finally {
       setBusy(null);
     }
@@ -553,7 +650,7 @@ function EvaluationSchedules({ schedules, onChanged, readOnly }: { schedules: Ev
         ))}
       </div>
 
-      <Modal open={!!editing} onClose={() => setEditing(null)} size="sm" title="Reschedule evaluation" description={editing ? `Must stay inside ${QUARTER_LABEL[editing.quarter]}.` : undefined} footer={<><Button variant="ghost" onClick={() => setEditing(null)}>Cancel</Button><Button loading={!!busy} onClick={() => void reschedule()}>Save date</Button></>}>
+      <Modal open={!!editing} onClose={() => setEditing(null)} size="sm" error={editError} title="Reschedule evaluation" description={editing ? `Must stay inside ${QUARTER_LABEL[editing.quarter]}.` : undefined} footer={<><Button variant="ghost" onClick={() => setEditing(null)}>Cancel</Button><Button loading={!!busy} onClick={() => void reschedule()}>Save date</Button></>}>
         <Field label="New date" htmlFor="sched-date"><Input id="sched-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
       </Modal>
     </>
@@ -594,18 +691,20 @@ function WarningCard({ warning, staff, issuer, showStaff, canAcknowledge, onAckn
 function WarningModal({ staffId, onClose, onIssued }: { staffId: string | null; onClose(): void; onIssued(w: StaffWarning): void }) {
   const me = useCurrentUser();
   const { get } = useStaffDirectory();
-  const toast = useToast();
   const [severity, setSeverity] = useState<WarningSeverity>("documented");
   const [reason, setReason] = useState("");
   const [expectations, setExpectations] = useState("");
   const [reviewDays, setReviewDays] = useState("30");
   const [busy, setBusy] = useState(false);
+  // Validation and service failures belong next to the form, inside this modal.
+  const [error, setError] = useState<string | null>(null);
   const staff = staffId ? get(staffId) : null;
 
   const submit = async () => {
     if (!staffId) return;
-    if (reason.trim().length < 10) return toast.error("Describe what happened", "At least 10 characters.");
-    if (expectations.trim().length < 10) return toast.error("Set clear expectations", "At least 10 characters.");
+    if (reason.trim().length < 10) return setError("Describe what happened in at least 10 characters.");
+    if (expectations.trim().length < 10) return setError("Set clear expectations in at least 10 characters.");
+    setError(null);
     setBusy(true);
     try {
       const created = await mentorshipService.issueWarning({ staffId, severity, reason: reason.trim(), expectations: expectations.trim(), reviewDate: reviewDays ? new Date(Date.now() + Number(reviewDays) * 86_400_000).toISOString() : null }, me.id);
@@ -613,14 +712,14 @@ function WarningModal({ staffId, onClose, onIssued }: { staffId: string | null; 
       setExpectations("");
       onIssued(created);
     } catch (e) {
-      toast.error("Unable to record warning", e instanceof Error ? e.message : undefined);
+      setError(e instanceof Error ? e.message : "Unable to record this warning. Please try again.");
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <Modal open={!!staffId} onClose={onClose} size="md" title={staff ? `Record a warning: ${staff.displayName}` : "Record a warning"} description="Warnings are private to staff leadership and the member, and appear in the audit log. Each warning also files a linked, restricted Staff Record — visible only to authorized staff in Tools → Staff Records." footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button loading={busy} onClick={() => void submit()}>Record warning</Button></>}>
+    <Modal open={!!staffId} onClose={onClose} size="md" error={error} title={staff ? `Record a warning: ${staff.displayName}` : "Record a warning"} description="Warnings are private to staff leadership and the member, and appear in the audit log. Each warning also files a linked, restricted Staff Record — visible only to authorized staff in Tools → Staff Records." footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button loading={busy} onClick={() => void submit()}>Record warning</Button></>}>
       <div className="space-y-4">
         <Field label="Severity" htmlFor="w-sev">
           <SelectMenu<WarningSeverity> ariaLabel="Severity" value={severity} onChange={setSeverity} options={(Object.keys(SEVERITY_META) as WarningSeverity[]).map((s) => ({ value: s, label: SEVERITY_META[s].label, color: SEVERITY_META[s].hex, description: SEVERITY_META[s].description }))} />
@@ -636,50 +735,109 @@ function WarningModal({ staffId, onClose, onIssued }: { staffId: string | null; 
 }
 
 function AssignTrainingModal({ staffId, onClose, onDone }: { staffId: string | null; onClose(): void; onDone(): void }) {
-  const me = useCurrentUser();
+  const { data, loading } = useAsync(async () => trainingService.getTracks(), ["assign-training"], { enabled: !!staffId });
   const { get } = useStaffDirectory();
-  const toast = useToast();
-  const [trackId, setTrackId] = useState(TRAINING_TRACKS[0]!.id);
-  const [moduleId, setModuleId] = useState(TRAINING_TRACKS[0]!.modules[0]!.id);
-  const [dueDate, setDueDate] = useState(() => new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10));
-  const [busy, setBusy] = useState(false);
   const staff = staffId ? get(staffId) : null;
-  const track = TRAINING_TRACKS.find((t) => t.id === trackId) ?? TRAINING_TRACKS[0]!;
+  const tracks = data ?? [];
+  const [trackId, setTrackId] = useState("");
+  const [moduleIds, setModuleIds] = useState<string[]>([]);
+  const [dueDate, setDueDate] = useState(() => new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10));
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const track = tracks.find((t) => t.id === trackId) ?? tracks[0] ?? null;
+  // Rank progression: a member may only receive modules at their rank or below,
+  // and only when the track's requirement (or explicit eligibility) allows it.
+  const eligibility = track && staff ? checkModuleAssignable(track, staff) : { ok: false, reason: "Pick a track." };
+  const available = track && staff && eligibility.ok ? track.modules.filter((m) => m.status !== "archived") : [];
+  const visibleModules = staff ? available.filter((m) => isWithinRankProgression(track!, staff.role)) : [];
+
+  const toggle = (id: string) => setModuleIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
 
   const submit = async () => {
-    if (!staffId) return;
+    if (!staffId || !track) return;
+    if (moduleIds.length === 0) return setError("Select at least one module to assign.");
+    setError(null);
     setBusy(true);
     try {
-      await trainingService.assign(staffId, moduleId, new Date(`${dueDate}T23:00:00`).toISOString(), me.id);
+      await trainingService.assign({
+        staffId,
+        trackId: track.id,
+        moduleIds,
+        dueDate: dueDate ? new Date(`${dueDate}T23:00:00`).toISOString() : null,
+        note: note.trim() || null,
+      });
+      setModuleIds([]);
+      setNote("");
       onDone();
     } catch (e) {
-      toast.error("Unable to assign training", e instanceof Error ? e.message : undefined);
+      // Failures stay visible in this dialog, next to the action that caused them.
+      setError(e instanceof Error ? e.message : "Unable to assign training.");
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <Modal open={!!staffId} onClose={onClose} size="md" title={staff ? `Assign training: ${staff.displayName}` : "Assign training"} description="Pick a track, then the specific module and a due date. They're notified immediately." footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button loading={busy} onClick={() => void submit()}>Assign module</Button></>}>
+    <Modal
+      open={!!staffId}
+      onClose={onClose}
+      size="lg"
+      title={staff ? `Assign training: ${staff.displayName}` : "Assign training"}
+      description="Pick a track, then the specific modules and a due date. They're notified immediately. Rank progression is enforced by the server as well as this picker."
+      error={error}
+      footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button loading={busy} disabled={!track || !eligibility.ok || moduleIds.length === 0} onClick={() => void submit()}>Assign {moduleIds.length || ""} module{moduleIds.length === 1 ? "" : "s"}</Button></>}
+    >
       <div className="space-y-4">
+        {loading && tracks.length === 0 && <SkeletonList rows={2} />}
         <Field label="Training track" htmlFor="at-track">
           <div className="grid gap-2 sm:grid-cols-2">
-            {TRAINING_TRACKS.map((t) => (
-              <button key={t.id} type="button" aria-pressed={trackId === t.id} onClick={() => { setTrackId(t.id); setModuleId(t.modules[0]!.id); }} className={cn("flex items-center gap-2.5 rounded-xl border p-2.5 text-left text-sm transition", trackId === t.id ? "border-accent/50 bg-accent/8" : "border-border hover:bg-surface-2")}>
-                <span className="rank-gradient grid h-9 w-9 shrink-0 place-items-center rounded-xl text-white" style={{ "--rank": ROLE_META[t.role].hex, "--rank-2": ROLE_META[t.role].hex2 } as React.CSSProperties}><MetaIcon name={t.icon} className="h-4 w-4" /></span>
+            {(tracks.length ? tracks : []).map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                aria-pressed={track?.id === t.id}
+                onClick={() => { setTrackId(t.id); setModuleIds([]); }}
+                className={cn("flex items-center gap-2.5 rounded-xl border p-2.5 text-left text-sm transition", track?.id === t.id ? "border-accent/50 bg-accent/8" : "border-border hover:bg-surface-2")}
+              >
+                <span className="rank-gradient grid h-9 w-9 shrink-0 place-items-center rounded-xl text-white" style={trackAccentVars(t) as React.CSSProperties}><MetaIcon name={t.icon} className="h-4 w-4" /></span>
                 <span className="min-w-0"><span className="block truncate font-medium text-fg">{t.title}</span><span className="block text-[11px] text-subtle">{t.modules.length} modules</span></span>
               </button>
             ))}
           </div>
+          {!loading && tracks.length === 0 && <p className="mt-2 text-sm text-muted">No published tracks are available to assign yet.</p>}
         </Field>
-        <Field label="Module" htmlFor="at-module">
-          <SelectMenu ariaLabel="Module" value={moduleId} onChange={setModuleId} options={track.modules.map((m) => ({ value: m.id, label: `${m.order}. ${m.title}`, description: `${m.durationMinutes} min · ${m.type}` }))} />
-        </Field>
-        <Field label="Due date" htmlFor="at-due"><Input id="at-due" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} /></Field>
+
+        {track && staff && (
+          <Field label="Modules" htmlFor="at-modules" hint={eligibility.ok ? "Only modules at this member's rank or below are listed." : undefined}>
+            {!eligibility.ok ? (
+              <p role="alert" className="rounded-xl border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-warning">{eligibility.reason}</p>
+            ) : visibleModules.length === 0 ? (
+              <p className="text-sm text-muted">This member has no assignable modules left in this track.</p>
+            ) : (
+              <ul className="max-h-64 space-y-1.5 overflow-y-auto pr-1">
+                {visibleModules.map((module) => (
+                  <li key={module.id}>
+                    <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-border bg-surface-2/40 p-2.5 text-sm transition hover:border-accent/40">
+                      <Checkbox checked={moduleIds.includes(module.id)} onChange={() => toggle(module.id)} label={<span className="min-w-0"><span className="block truncate font-medium text-fg">{module.order}. {module.title}</span><span className="block text-[11px] text-subtle">{module.durationMinutes} min · {module.type}</span></span>} />
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Field>
+        )}
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label="Due date" htmlFor="at-due"><Input id="at-due" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} /></Field>
+          <Field label="Note (optional)" htmlFor="at-note"><Input id="at-note" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Context shown in the assignment log" /></Field>
+        </div>
       </div>
     </Modal>
   );
 }
+
 
 function RankModal({ staffId, onClose, onDone }: { staffId: string | null; onClose(): void; onDone(): void }) {
   const me = useCurrentUser();
@@ -689,6 +847,7 @@ function RankModal({ staffId, onClose, onDone }: { staffId: string | null; onClo
   const [role, setRole] = useState<Role>("moderator");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   // Mentors move members between Junior Moderator and Moderator only.
   const options: Role[] = (["junior_mod", "moderator"] as Role[]).filter((r) => r !== staff?.role && canManageRole(me.role, r));
 
@@ -701,14 +860,14 @@ function RankModal({ staffId, onClose, onDone }: { staffId: string | null; onClo
       setNote("");
       onDone();
     } catch (e) {
-      toast.error("Unable to change rank", e instanceof Error ? e.message : undefined);
+      setError(e instanceof Error ? e.message : "Unable to change rank.");
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <Modal open={!!staffId} onClose={onClose} size="sm" title={staff ? `Change rank: ${staff.displayName}` : "Change rank"} description={staff ? `Currently ${ROLE_META[staff.role].label}. Mentors move members between Junior Moderator and Moderator.` : undefined} footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button loading={busy} disabled={options.length === 0} onClick={() => void submit()}>Confirm</Button></>}>
+    <Modal open={!!staffId} onClose={onClose} size="sm" error={error} title={staff ? `Change rank: ${staff.displayName}` : "Change rank"} description={staff ? `Currently ${ROLE_META[staff.role].label}. Mentors move members between Junior Moderator and Moderator.` : undefined} footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button loading={busy} disabled={options.length === 0} onClick={() => void submit()}>Confirm</Button></>}>
       <div className="space-y-4">
         <Field label="New rank" htmlFor="rk-role">
           <SelectMenu<Role> ariaLabel="New rank" value={role} onChange={setRole} options={options.map((r) => ({ value: r, label: ROLE_META[r].label, icon: ROLE_META[r].icon, iconSrc: ROLE_META[r].customIcon, color: ROLE_META[r].hex }))} />
@@ -726,11 +885,13 @@ function CommendModal({ staffId, onClose, onDone }: { staffId: string | null; on
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const staff = staffId ? get(staffId) : null;
 
   const submit = async () => {
     if (!staffId) return;
-    if (title.trim().length < 4) return toast.error("Give the commendation a title");
+    if (title.trim().length < 4) return setError("Give the commendation a title of at least 4 characters.");
+    setError(null);
     setBusy(true);
     try {
       await teamService.commend({ staffId, title: title.trim(), body: body.trim() }, me.id);
@@ -738,14 +899,14 @@ function CommendModal({ staffId, onClose, onDone }: { staffId: string | null; on
       setBody("");
       onDone();
     } catch (e) {
-      toast.error("Unable to record commendation", e instanceof Error ? e.message : undefined);
+      setError(e instanceof Error ? e.message : "Unable to record commendation.");
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <Modal open={!!staffId} onClose={onClose} size="sm" title={staff ? `Commend ${staff.displayName}` : "Commend"} description="Positive recognition notifies them and appears in the audit log." footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button loading={busy} onClick={() => void submit()}>Record</Button></>}>
+    <Modal open={!!staffId} onClose={onClose} size="sm" error={error} title={staff ? `Commend ${staff.displayName}` : "Commend"} description="Positive recognition notifies them and appears in the audit log." footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button loading={busy} onClick={() => void submit()}>Record</Button></>}>
       <div className="space-y-4">
         <Field label="Title" htmlFor="cm-title" required><Input id="cm-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Outstanding raid response" /></Field>
         <Field label="Details" htmlFor="cm-body"><Textarea id="cm-body" rows={3} value={body} onChange={(e) => setBody(e.target.value)} placeholder="What did they do well?" /></Field>

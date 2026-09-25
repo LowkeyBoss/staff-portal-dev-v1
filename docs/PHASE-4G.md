@@ -75,6 +75,12 @@ The public website is a separate repository and is not changed here. It must con
 - Historical restoration promotes the selected historical body into the current document without adding a version/revision row. History is retained, and the restore action is audited.
 - Dashboard navigation uses ordinary Next.js links rendered as anchors. The bottom-left link-destination/status display is browser-native chrome: page JavaScript and CSS cannot disable or restyle it, and the portal does not intercept or break anchor behavior to hide it. The retired fake `linkPreview` appearance field is removed from active preferences and ignored when submitted by older clients; it cannot flash or toggle native browser UI on first load, refresh, navigation, hover, or sign-in changes.
 
+## Link destination previews (Settings → Interface)
+
+- The retired `linkPreview` field claimed to toggle browser chrome and could never do so; it stays removed and is still ignored/stripped when submitted by older clients.
+- The replacement is explicit about scope: `linkPreviewBehavior` (default `"disabled"`) turns on an **in-portal** hover/keyboard-focus card that names the internal page a link opens. Coarse-pointer devices never receive it, Escape and scrolling dismiss it, and it is implemented with one delegated listener so nothing changes while it is off.
+- It cannot and does not change the browser's own status-bar URL, tab previews, hover banners or context menu. Settings copy says this in the same words the code behaves by.
+
 ## Validation and remaining release gates
 
 Record actual final command results in the pull request/handoff. Unit tests exercise demo lifecycle, deterministic synthetic form/history snapshots, repeat-submission policy, profile privacy, bypass audit, impersonation, date validation, request invalidation/error/retry behavior, profile presentation states, permission defaults/overrides, application API security contracts, document classification/collaboration and navigation regressions. Typecheck/build do not establish PostgreSQL connectivity or migration correctness.

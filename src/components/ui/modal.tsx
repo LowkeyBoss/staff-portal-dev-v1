@@ -181,6 +181,7 @@ export function ConfirmDialog({
   variant,
   tone,
   loading = false,
+  error,
   children,
 }: {
   open: boolean;
@@ -188,6 +189,8 @@ export function ConfirmDialog({
   onConfirm: () => void | Promise<void>;
   title: ReactNode;
   description?: ReactNode;
+  /** Failure text from the last confirm attempt, shown inside the dialog. */
+  error?: string | null;
   confirmLabel?: string;
   cancelLabel?: string;
   variant?: ConfirmVariant;
@@ -205,6 +208,7 @@ export function ConfirmDialog({
       onClose={onClose}
       title={title}
       description={description}
+      error={error}
       size="sm"
       closeDisabled={loading}
       closeOnBackdrop={!loading}

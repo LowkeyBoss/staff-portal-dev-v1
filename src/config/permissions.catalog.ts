@@ -176,6 +176,25 @@ export const PERMISSION_CATALOG: PermissionGroup[] = [
       { id: "team:publish_evaluation", label: "Publish evaluations", description: "Make a scheduled evaluation visible to the staff member.", kind: "do" },
     ],
   },
+  {
+    id: "training",
+    label: "Training system",
+    description: "The Training Builder, the team training log and every assignment action. Each step of the curriculum lifecycle is separately grantable.",
+    items: [
+      { id: "view:team_training", label: "View team training log", description: "Read assigned training, progress, deadlines and completion history for team members.", kind: "view" },
+      { id: "view:training_builder", label: "Open the Training Builder", description: "See every track and module, including drafts and archived content, in the management tool.", kind: "view" },
+      { id: "create:training_tracks", label: "Create tracks", description: "Add new training tracks, always starting as a draft.", kind: "do" },
+      { id: "edit:training_tracks", label: "Edit tracks", description: "Change a track's title, description, icon, accent, requirement, eligibility and ordering.", kind: "do" },
+      { id: "publish:training_tracks", label: "Publish or unpublish tracks", description: "Move a track between draft and published so members can see it.", kind: "do" },
+      { id: "archive:training_tracks", label: "Archive & delete tracks", description: "Hide a track from members (archived) or delete a track that has no active assignments.", kind: "do" },
+      { id: "create:training_modules", label: "Create modules", description: "Add lesson, article, quiz and assessment modules to a track.", kind: "do" },
+      { id: "edit:training_modules", label: "Edit modules", description: "Change module content, instructions, completion rules, questions and ordering.", kind: "do" },
+      { id: "publish:training_modules", label: "Publish or unpublish modules", description: "Move a module between draft and published.", kind: "do" },
+      { id: "archive:training_modules", label: "Archive modules", description: "Hide a module from members without deleting its completion history.", kind: "do" },
+      { id: "assign:training", label: "Assign training", description: "Assign track modules with a deadline to a member inside their rank progression.", kind: "do" },
+      { id: "unassign:training", label: "Unassign training", description: "Remove an active assignment with a recorded reason. Completed modules stay on record.", kind: "do" },
+    ],
+  },
 ];
 
 export const ALL_PERMISSIONS: PermissionInfo[] = PERMISSION_CATALOG.flatMap((g) => g.items);

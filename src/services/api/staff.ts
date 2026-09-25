@@ -1,15 +1,13 @@
 import type {
-  ActivityItem, Evaluation, EvaluationScores, HistoryEvent, Mentorship,
-  StaffMember, StaffRecord, StaffRecordKind, StaffWarning, Standing, TrainingModule, TrainingProgressRecord,
-  TrainingTrack, WarningSeverity,
+  ActivityItem, Evaluation, EvaluationScores, HistoryEvent,
+  StaffMember, StaffRecord, StaffRecordKind, StaffWarning, Standing, WarningSeverity,
 } from "@/lib/types";
 import type { DevelopmentLogEntry, DevelopmentLogInput } from "@/lib/development-log";
 import type {
   ChangelogService, EvaluationService, MentorshipService, NewStaffInput, RecordsService, StaffFilters, StaffService,
-  TeamAnalytics, TrainingService,
+  TeamAnalytics,
 } from "../types";
 import { governanceRequest } from "./permissions";
-import { ALL_MODULES, TRAINING_TRACKS } from "@/data/training";
 import type { Role } from "@/lib/types";
 
 /**
@@ -59,8 +57,9 @@ export const apiStaffService: StaffService = {
       weeklyTeamActivity: [0, 0, 0, 0, 0, 0, 0],
       totals,
       topReportHandlers: [],
-      // Per-track completion needs per-member module data that is not exposed yet: zero, not invented.
-      trainingByTrack: TRAINING_TRACKS.map((track) => ({ trackId: track.id, title: track.title, icon: "graduation", completion: 0 })),
+      // Per-track completion needs the training catalog API, which production does
+      // not serve yet: return nothing rather than invented percentages.
+      trainingByTrack: [],
     };
   },
   async changeRole(staffId, role, _actorId, note) {
@@ -118,53 +117,7 @@ export const apiEvaluationService: EvaluationService = {
   },
 };
 
-export const apiTrainingService: TrainingService = {
-  getTracks: () => Promise.resolve(TRAINING_TRACKS),
-  async getModule(moduleId: string) {
-    for (const track of TRAINING_TRACKS) {
-      const found: TrainingModule | undefined = track.modules.find((m) => m.id === moduleId);
-      if (found) return { module: found, track };
-    }
-    return null;
-  },
-  async getProgress(staffId: string) {
-    const { progress } = await governanceRequest<{ progress: TrainingProgressRecord[] }>(`/training?staffId=${encodeURIComponent(staffId)}`);
-    return progress;
-  },
-  async startModule(_staffId: string, moduleId: string) {
-    const { progress } = await governanceRequest<{ progress: TrainingProgressRecord }>("/training", { method: "POST", body: JSON.stringify({ action: "start", moduleId }) });
-    return progress;
-  },
-  async completeModule(_staffId: string, moduleId: string, score: number | null) {
-    const { progress } = await governanceRequest<{ progress: TrainingProgressRecord }>("/training", { method: "POST", body: JSON.stringify({ action: "complete", moduleId, score }) });
-    return progress;
-  },
-  async assign(staffId: string, moduleId: string, dueDate: string) {
-    const { progress } = await governanceRequest<{ progress: TrainingProgressRecord }>("/training", { method: "POST", body: JSON.stringify({ action: "assign", staffId, moduleId, dueDate: dueDate || null }) });
-    return progress;
-  },
-};
-
 export const apiMentorshipService: MentorshipService = {
-  async listMentorships() {
-    const { mentorships } = await governanceRequest<{ mentorships: Mentorship[] }>("/mentorship");
-    return mentorships;
-  },
-  async assignMentor(menteeId: string, mentorId: string, _actorId: string, kind?: "academy" | "mentorship", goals?: string[]) {
-    await governanceRequest("/mentorship", { method: "POST", body: JSON.stringify({ action: "assign", menteeId, mentorId, kind: kind ?? "academy", goals: goals ?? [] }) });
-    return apiMentorshipService.listMentorships();
-  },
-  async extendAssignment(mentorshipId: string) {
-    const { mentorship } = await governanceRequest<{ mentorship: Mentorship }>("/mentorship", { method: "POST", body: JSON.stringify({ action: "extend", mentorshipId }) });
-    return mentorship;
-  },
-  async graduate(mentorshipId: string) {
-    const { mentorship } = await governanceRequest<{ mentorship: Mentorship }>("/mentorship", { method: "POST", body: JSON.stringify({ action: "graduate", mentorshipId }) });
-    return mentorship;
-  },
-  async endAssignment(mentorshipId: string, reason: string) {
-    await governanceRequest("/mentorship", { method: "POST", body: JSON.stringify({ action: "end", mentorshipId, reason }) });
-  },
   async listWarnings(staffId?: string) {
     const records = await apiRecordsService.list(staffId);
     return records.filter((record) => record.kind === "warning").map((record) => ({

@@ -14,6 +14,20 @@ import { clearLegacyClientAuthStorage, identityFromUser, setSessionMeta, apiStar
 export type AuthStatus = "loading" | "authenticated" | "unauthenticated";
 
 /**
+ * Canonical fingerprint of a permission-override list. Store commits (audit writes,
+ * reads that record access) notify every subscriber, and the demo override list is
+ * re-read on each notification; publishing an equal-but-new array would change the
+ * identity of `can`, re-running every consumer effect that depends on it and, with
+ * reads that audit themselves, producing an unbounded refetch loop.
+ */
+function overrideFingerprint(list: PermissionOverride[]): string {
+  return list
+    .map((o) => [o.id, o.scope, o.target, o.permission, o.effect, o.note ?? "", o.updatedBy, o.updatedAt].join(":"))
+    .sort()
+    .join("|");
+}
+
+/**
  * Server-verified session snapshot (production). Built by the (portal) layout at request
  * time so the first client render is already authenticated — no "validating token" flash.
  */
@@ -92,10 +106,26 @@ export function AuthProvider({
   const requestSequence = useRef(0);
   const activeCheck = useRef<AbortController | null>(null);
   const expiryCheck = useRef(false);
+  const overridesFingerprint = useRef<string | null>(null);
+  const reloadingOverrides = useRef(false);
+  const overridesQueued = useRef(false);
   const user = useMemo(() => {
     const identity = impersonating ?? realUser;
     return identity && IS_PRODUCTION ? { ...identity, effectivePermissions: permissionSnapshot?.permissions ?? [] } : identity;
   }, [impersonating, realUser, permissionSnapshot]);
+  /**
+   * Effective-permission revision: changes only when the values `can` evaluates
+   * actually change (identity, impersonation, demo role/evaluated overrides,
+   * production snapshot revision, error state).
+   */
+  const permissionRevision = useMemo(() => [
+    user ? `${user.id}:${user.role}:${user.account.status}` : "anonymous",
+    impersonating ? `impersonating:${impersonating.id}` : "",
+    realUser ? `actor:${realUser.id}` : "",
+    permissionError ? "error" : "ok",
+    IS_PRODUCTION ? `snapshot:${permissionSnapshot?.revision ?? "none"}` : `overrides:${overrideFingerprint(overrides)}`,
+  ].join("|"), [user, impersonating, realUser, permissionError, permissionSnapshot, overrides]);
+
   const permissionCatalog = useMemo(() => IS_PRODUCTION ? permissionSnapshot?.catalog ?? [] : PERMISSION_CATALOG.map((g) => ({ ...g, items: g.items.filter((p) => !SENSITIVE_PERMISSIONS.includes(p.id) || evaluatePermission(user ? { id: user.id, role: user.role, status: user.account.status } : null, p.id, overrides)) })).filter((g) => g.items.length > 0), [permissionSnapshot, user, overrides]);
 
   const revalidatePermissions = useCallback(async () => {
@@ -184,12 +214,23 @@ export function AuthProvider({
 
   const reloadOverrides = useCallback(async () => {
     if (IS_PRODUCTION) { await revalidatePermissions(); return; }
+    // Coalesce bursts of store notifications into one in-flight read.
+    if (reloadingOverrides.current) { overridesQueued.current = true; return; }
+    reloadingOverrides.current = true;
     try {
-      const list = await permissionsService.list();
-      setOverrides(list);
-      setPermissionOverrides(list);
+      do {
+        overridesQueued.current = false;
+        const list = await permissionsService.list();
+        const fingerprint = overrideFingerprint(list);
+        if (fingerprint === overridesFingerprint.current) continue;
+        overridesFingerprint.current = fingerprint;
+        setOverrides(list);
+        setPermissionOverrides(list);
+      } while (overridesQueued.current);
     } catch {
       /* Demo-only overrides */
+    } finally {
+      reloadingOverrides.current = false;
     }
   }, [revalidatePermissions]);
 
@@ -359,7 +400,13 @@ export function AuthProvider({
       if (permission === "view:sensitive_info" && realUser?.role !== "owner") return false;
       return subjectAllowed && !!realUser && evaluatePermission({ id: realUser.id, role: realUser.role, status: realUser.account.status }, permission, overrides);
     },
-    [user, impersonating, realUser, overrides, permissionSnapshot, permissionError],
+    // Keyed on the effective-permission revision instead of the individual values.
+    // Components legitimately list `can` in effect dependencies (it gates their
+    // requests), so a new identity has to mean "permissions actually changed" —
+    // not "some state object was re-created". Re-running those effects on unrelated
+    // renders is what produced the profile/tools refetch loops.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- permissionRevision is derived from exactly these values.
+    [permissionRevision],
   );
 
   const canAny = useCallback((permissions: Permission[]) => permissions.some((p) => can(p)), [can]);

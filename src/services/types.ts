@@ -1,12 +1,15 @@
 import type {
   AppearanceSettings, Commendation, EvaluationSchedule, ProfileLink, StaffApplicationSettings, Team, TeamFocus, TeamStats, UserSettings,
   AccountStatus, ActivityItem, Announcement, AnnouncementPriority, AuditAction, AuditEntry, AuditSeverity, CalendarEvent, CalendarEventType,
-  Evaluation, EvaluationScores, HandbookArticle, HistoryEvent, Mentorship, ModerationProcedure, Notification, PermissionOverride,
+  Evaluation, EvaluationScores, HandbookArticle, HistoryEvent, ModerationProcedure, Notification, PermissionOverride,
   PunishmentGuideline, RequestStatus, RequestType, Resource, Role, SearchResult, Session, SessionInfo, StaffMember, StaffRequest,
   StaffStatus, StaffWarning, Standing, Suggestion, SuggestionStatus, TrainingModule, TrainingProgressRecord, TrainingTrack, UserPreferences,
   WarningSeverity,
   ChangelogCategory, ChangelogEntry, StaffRecord, StaffRecordKind,
+  QuizQuestion, TrainingAssignment, TrainingAssignmentLogRow, TrainingAssignmentStatus,
+  TrainingCompletionRule, TrainingContentStatus, TrainingModuleType, TrainingProgressSummaryRow, TrainingRequirement,
 } from "@/lib/types";
+import type { MemberTrainingOverview } from "@/lib/training";
 import type { DevelopmentLogEntry, DevelopmentLogInput } from "@/lib/development-log";
 import type { InternalRecordInput, InternalStaffRecord, HistoryInput } from "@/lib/staff-governance";
 import type { DiffLine, DocumentRevision, DocumentType, PortalDocument } from "@/lib/documents";
@@ -186,13 +189,69 @@ export interface SearchService {
   search(query: string, user: StaffMember): Promise<SearchResult[]>;
 }
 
+export interface TrainingTrackInput {
+  id?: string;
+  title: string;
+  description?: string;
+  icon?: string;
+  accent?: string;
+  requirement?: TrainingRequirement;
+  eligibleStaffIds?: string[];
+  status?: TrainingContentStatus;
+  archived?: boolean;
+  order?: number;
+  metadata?: Record<string, string>;
+}
+
+export interface TrainingModuleInput {
+  id?: string;
+  trackId: string;
+  title: string;
+  description?: string;
+  instructions?: string;
+  type?: TrainingModuleType;
+  sections?: Array<{ id?: string; heading: string; body: string }>;
+  quiz?: QuizQuestion[];
+  passingScore?: number;
+  completionRule?: TrainingCompletionRule;
+  status?: TrainingContentStatus;
+  publish?: boolean;
+  archived?: boolean;
+  order?: number;
+  metadata?: Record<string, string>;
+}
+
+export interface TrainingAssignmentInput {
+  staffId: string;
+  trackId: string;
+  moduleIds: string[];
+  dueDate: string | null;
+  note: string | null;
+}
+
 export interface TrainingService {
+  /* Reader (trainee-facing) */
   getTracks(): Promise<TrainingTrack[]>;
   getModule(moduleId: string): Promise<{ module: TrainingModule; track: TrainingTrack } | null>;
   getProgress(staffId: string): Promise<TrainingProgressRecord[]>;
   startModule(staffId: string, moduleId: string): Promise<TrainingProgressRecord>;
   completeModule(staffId: string, moduleId: string, score: number | null): Promise<TrainingProgressRecord>;
-  assign(staffId: string, moduleId: string, dueDate: string, assignedBy: string): Promise<TrainingProgressRecord>;
+  /* Assignments & logs (mentorship console / team training dashboard) */
+  assign(input: TrainingAssignmentInput): Promise<TrainingAssignment[]>;
+  unassign(assignmentId: string, reason: string): Promise<void>;
+  listAssignments(filter?: { staffId?: string; status?: TrainingAssignmentStatus; trackId?: string }): Promise<TrainingAssignment[]>;
+  listAssignmentLog(filter?: { staffId?: string; status?: TrainingAssignmentStatus }): Promise<TrainingAssignmentLogRow[]>;
+  listCompletions(filter?: { staffId?: string }): Promise<TrainingProgressSummaryRow[]>;
+  memberOverview(staffId: string): Promise<MemberTrainingOverview>;
+  /* Builder (Training Builder tool) */
+  listCatalog(): Promise<TrainingTrack[]>;
+  saveTrack(input: TrainingTrackInput): Promise<TrainingTrack>;
+  saveModule(input: TrainingModuleInput): Promise<TrainingModule>;
+  setTrackStatus(trackId: string, status: TrainingContentStatus): Promise<TrainingTrack>;
+  setModuleStatus(moduleId: string, status: TrainingContentStatus): Promise<TrainingModule>;
+  reorderTracks(ids: string[]): Promise<TrainingTrack[]>;
+  reorderModules(trackId: string, ids: string[]): Promise<TrainingModule[]>;
+  deleteTrack(trackId: string): Promise<void>;
 }
 
 export interface AnnouncementService {
@@ -404,14 +463,11 @@ export interface LoginHistoryService {
 }
 
 export interface MentorshipService {
-  listMentorships(): Promise<Mentorship[]>;
-  assignMentor(menteeId: string, mentorId: string, actorId: string, kind?: "academy" | "mentorship", goals?: string[]): Promise<Mentorship[]>;
-  /** Extends an active Academy assignment by two weeks (eight week total cap). */
-  extendAssignment(mentorshipId: string): Promise<Mentorship | null>;
-  /** Graduates an Academy mentee to Moderator. */
-  graduate(mentorshipId: string): Promise<Mentorship | null>;
-  /** Ends an active assignment; a reason is required. */
-  endAssignment(mentorshipId: string, reason: string): Promise<void>;
+  /**
+   * Warnings only. Individual mentor assignment was retired: mentors are the
+   * people Team Manager puts on a team, and every warning is filed as a linked
+   * Staff Record by the same workflow.
+   */
   listWarnings(staffId?: string): Promise<StaffWarning[]>;
   issueWarning(input: { staffId: string; severity: WarningSeverity; reason: string; expectations: string; reviewDate: string | null }, actorId: string): Promise<StaffWarning>;
   acknowledgeWarning(id: string, staffId: string): Promise<StaffWarning>;

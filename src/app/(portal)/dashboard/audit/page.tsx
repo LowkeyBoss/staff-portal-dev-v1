@@ -13,7 +13,8 @@ import { useAsync } from "@/hooks/use-async";
 import { useDebouncedValue } from "@/hooks/use-misc";
 import { useAuth } from "@/providers/auth-provider";
 import { useToast } from "@/components/ui/toast";
-import { Card, CardHeader, PageHeader, StatCard } from "@/components/ui/card";
+import { Card, CardHeader, StatCard } from "@/components/ui/card";
+import { ToolPage } from "@/components/domain/tool-page";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Pagination, SearchInput } from "@/components/ui/controls";
@@ -96,7 +97,7 @@ function Audit() {
       if (group !== "all") {
         const prefix = group === "settings" ? null : group;
         if (prefix && !e.action.startsWith(`${prefix}.`)) return false;
-        if (!prefix && !["settings.updated", "resource.bookmarked", "mentorship.assigned"].includes(e.action)) return false;
+        if (!prefix && !["settings.updated", "resource.bookmarked", "team.updated", "team.members_changed", "team.mentors_changed"].includes(e.action)) return false;
       }
       if (q && !`${e.summary} ${e.actorName} ${e.targetName ?? ""} ${e.action} ${e.detail ?? ""}`.toLowerCase().includes(q)) return false;
       return true;
@@ -121,8 +122,12 @@ function Audit() {
   };
 
   return (
-    <div>
-      <PageHeader eyebrow="Management" title="Audit Log" description={IS_PRODUCTION ? "Recent security and administrative events from PostgreSQL. Filters, export and summary cards cover the latest 800 events; this is not an all-time archive or a tamper-evident ledger." : "Recent recorded actions inside the demo portal."} actions={<Can permission="export:data"><Button variant="secondary" leftIcon={<Download className="h-4 w-4" />} onClick={exportCsv} disabled={loading}>Export CSV</Button></Can>} />
+    <ToolPage
+      title="Audit Log"
+      icon={ScrollText}
+      description={IS_PRODUCTION ? "Recent security and administrative events from PostgreSQL. Filters, export and summary cards cover the latest 800 events; this is not an all-time archive or a tamper-evident ledger." : "Recent recorded actions inside the demo portal."}
+      actions={<Can permission="export:data"><Button variant="secondary" leftIcon={<Download className="h-4 w-4" />} onClick={exportCsv} disabled={loading}>Export CSV</Button></Can>}
+    >
 
       {loading ? <SkeletonStats /> : data && (
         <div className="stagger mb-6 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
@@ -280,6 +285,6 @@ function Audit() {
           ))}
         </div>
       </Card>
-    </div>
+    </ToolPage>
   );
 }

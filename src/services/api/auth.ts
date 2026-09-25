@@ -205,7 +205,6 @@ export function identityFromUser(user: ApiUser): StaffMember {
     standingHistory: [],
     statistics: { reportsHandled: 0, ticketsHandled: 0, moderations: 0, messages30d: 0, voiceHours30d: 0, activityScore: 0, activityTrend: [0, 0, 0, 0, 0, 0, 0, 0], actionMix: { warnings: 0, mutes: 0, kicks: 0, bans: 0 }, avgResponseMinutes: 0, hourly: Array.from({ length: 24 }, () => 0) },
     trainingProgress: 0,
-    mentorId: null,
     account: { status: user.accountStatus === "disabled" || user.accountStatus === "terminated" ? user.accountStatus : "active", statusReason: null, statusSince: null, tokenVersion: user.tokenVersion ?? 1, mustChangePassword: user.mustChangePassword ?? false },
     createdAt: "",
     updatedAt: "",

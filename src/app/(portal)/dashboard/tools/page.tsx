@@ -5,7 +5,7 @@ import { useState } from "react";
 import type { LucideIcon } from "lucide-react";
 import {
   ArrowRight, BookMarked, CalendarCog, ClipboardList, Download, FileSearch, FileStack, Fingerprint, KeyRound, Library, Lock, Palette, RefreshCw, ScrollText, ShieldCheck,
-  Network, Sparkles, Timer, UserRoundCog, Users, Wrench, History, FileLock2,
+  Network, Sparkles, Timer, UserRoundCog, Users, Wrench, History, FileLock2, ListChecks,
 } from "lucide-react";
 import { APP_CONFIG, IS_PRODUCTION } from "@/config/app.config";
 import type { Permission } from "@/lib/permissions";
@@ -44,23 +44,24 @@ const TOOLS: Tool[] = [
   { id: "article-manager", title: "Article Manager", description: "Cross-library oversight: search every document, review flagged conflicts and administer lifecycle.", icon: FileStack, href: "/dashboard/tools/articles", permission: "view:article_manager", group: "Documentation", accent: "#60a5fa" },
   { id: "calendar-manager", title: "Calendar Manager", description: "Create and maintain the events on the Staff Calendar — meetings, evaluations, server events and more.", icon: CalendarCog, href: "/dashboard/tools/calendar", permission: "view:calendar_manager", group: "Documentation", accent: "#22d3ee" },
   { id: "teams", title: "Team Manager", description: "Create, rename, archive or delete teams. Assign mentors, add members and transfer people between teams.", icon: Network, href: "/dashboard/tools/teams", permission: "manage:teams", group: "Team operations", accent: "#60a5fa", badge: "Owner" },
+  { id: "training-builder", title: "Training Builder", description: "Author the curriculum: tracks, modules, requirements, quizzes and lifecycle. Drafts and archived content live here only.", icon: ListChecks, href: "/dashboard/tools/training", permission: "view:training_builder", group: "Team operations", accent: "#34d399" },
   { id: "staff-records", title: "Staff Records", description: "Restricted internal warnings, concerns, probation and administrative actions. Private records never appear in staff timelines.", icon: FileLock2, href: "/dashboard/tools/staff-records", permission: "view:staff_records", group: "Governance", accent: "#f87171" },
   { id: "staff-history", title: "Staff History Manager", description: "Create and maintain dated profile milestones, search the chronology and preview the staff timeline.", icon: History, href: "/dashboard/tools/staff-history", permission: "view:staff_history", group: "Team operations", accent: "#60a5fa" },
   { id: "applications", title: "Staff Applications", description: "Open or close public staff applications and set the message members see while they're closed.", icon: ClipboardList, href: "/dashboard/tools/applications", permission: "view:application_forms", group: "Team operations", accent: "#34d399" },
   { id: "sweep", title: "Evaluation Sweep", description: "Check every quarter that has closed and flag mentors who missed a scheduled evaluation.", icon: Timer, action: "sweep", permission: "manage:evaluations", group: "Team operations", accent: "#fbbf24" },
-  { id: "mentorship", title: "Mentorship Console", description: "Jump to your mentor team: assign training, record warnings, commend members and publish evaluations.", icon: UserRoundCog, href: "/dashboard/mentorship", permission: "view:mentorship", group: "Team operations", accent: "#f472b6" },
+  { id: "mentorship", title: "Academy & Assignments", description: "Your team's training dashboard: assigned tracks and modules, progress, deadlines and completion history.", icon: UserRoundCog, href: "/dashboard/mentorship", permission: "view:mentorship", group: "Team operations", accent: "#f472b6" },
   { id: "audit", title: "Audit Log", description: "Every recorded action in the portal, filterable by actor, severity and type, with CSV export.", icon: ScrollText, href: "/dashboard/audit", permission: "view:audit", group: "Governance", accent: "#22d3ee" },
   { id: "sessions", title: "Sessions & Tokens", description: "Active sessions across every account you administer: review devices, revoke sessions and rotate token versions.", icon: KeyRound, href: "/dashboard/tools/sessions", permission: "view:sessions", group: "Governance", accent: "#f87171" },
   { id: "login-history", title: "Login History", description: "Investigate recorded sign-in activity for a staff account: attempts, outcomes, method and related security events.", icon: Fingerprint, href: "/dashboard/tools/login-history", permission: "view:login_history", group: "Governance", accent: "#fbbf24" },
   { id: "analytics", title: "Analytics", description: "Team health, moderation workload, training funnels, engagement and portal usage with CSV/JSON export.", icon: FileSearch, href: "/dashboard/analytics", permission: "view:analytics", group: "Portal", accent: "#818cf8" },
-  { id: "appearance", title: "Appearance Studio", description: "Themes, palettes, accents, backgrounds and effects. Everything that controls how the portal looks.", icon: Palette, href: "/dashboard/settings", permission: "view:settings", group: "Portal", accent: "#e879f9" },
+  { id: "appearance", title: "Appearance Studio", description: "Themes, palettes, accents, backgrounds and effects. Everything that controls how the portal looks.", icon: Palette, href: "/dashboard/settings?section=appearance&from=tools", permission: "view:settings", group: "Portal", accent: "#e879f9" },
   { id: "export", title: "Data Export", description: "Download a JSON snapshot of the portal's current staff, teams and audit data.", icon: Download, action: "export", permission: "export:data", group: "Data", accent: "#94a3b8" },
   { id: "reset", title: "Reset Demo Data", description: "Restore the original sample dataset. Everything created in this session is discarded.", icon: RefreshCw, action: "reset", permission: "manage:portal", group: "Data", accent: "#fb7185", badge: "Demo" },
 ];
 
 const GROUPS: Array<Tool["group"]> = ["Governance", "Team operations", "Documentation", "Portal", "Data"];
 /** Only link to workflows that already have production backends and route gates. */
-const PRODUCTION_TOOLS = new Set(["permissions", "handbook-manager", "resource-manager", "article-manager", "calendar-manager", "staff-records", "staff-history", "applications", "audit", "appearance", "sessions", "login-history"]);
+const PRODUCTION_TOOLS = new Set(["permissions", "handbook-manager", "resource-manager", "article-manager", "calendar-manager", "staff-records", "staff-history", "applications", "audit", "appearance", "sessions", "login-history", "training-builder"]);
 
 export default function ToolsPage() {
   return (

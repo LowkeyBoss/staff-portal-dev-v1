@@ -60,7 +60,6 @@ export interface ProjectionOptions {
   sensitive?: boolean;
   standingHistory?: StandingPoint[];
   trainingProgress?: number;
-  mentorId?: string | null;
   account?: Partial<StaffMember["account"]>;
 }
 
@@ -96,7 +95,6 @@ export function toStaffMember(account: AccountRow, options: ProjectionOptions = 
     standingHistory: options.standingHistory ?? [],
     statistics: ZERO_STATISTICS,
     trainingProgress: options.trainingProgress ?? 0,
-    mentorId: options.mentorId ?? null,
     account: {
       status: account.status as StaffMember["account"]["status"],
       statusReason: account.statusReason,

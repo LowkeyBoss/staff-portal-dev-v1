@@ -11,13 +11,24 @@ import { cn } from "@/lib/utils";
  * mirroring the directory → staff profile pattern. Every tool subpage uses this
  * default so back-navigation wording and placement stay identical everywhere.
  */
+/**
+ * The canonical "← Back to Tools" affordance. Exported so the few Tools
+ * destinations that are also primary navigation pages (Settings, Analytics,
+ * Mentorship, Audit Log) can reuse the exact same link instead of copying it.
+ */
+export function BackToToolsLink({ href = "/dashboard/tools", label = "Back to Tools", className }: { href?: string; label?: string; className?: string }) {
+  return (
+    <Link href={href} className={cn("group mb-4 inline-flex items-center gap-1.5 text-sm font-medium text-muted transition hover:text-fg", className)}>
+      <ArrowLeft className="h-4 w-4 transition-transform group-hover:-translate-x-0.5" />
+      {label}
+    </Link>
+  );
+}
+
 export function ToolPage({ title, description, icon: Icon, actions, children, backHref = "/dashboard/tools", backLabel = "Back to Tools", className }: { title: string; description?: string; icon?: LucideIcon; actions?: ReactNode; children: ReactNode; backHref?: string; backLabel?: string; className?: string }) {
   return (
     <div className={className}>
-      <Link href={backHref} className="group mb-4 inline-flex items-center gap-1.5 text-sm font-medium text-muted transition hover:text-fg">
-        <ArrowLeft className="h-4 w-4 transition-transform group-hover:-translate-x-0.5" />
-        {backLabel}
-      </Link>
+      <BackToToolsLink href={backHref} label={backLabel} />
       <header className="mb-6 flex flex-col gap-4 sm:mb-8 sm:flex-row sm:items-start sm:justify-between">
         <div className="flex min-w-0 items-start gap-3.5">
           {Icon && (

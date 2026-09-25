@@ -79,7 +79,6 @@ export interface StaffMember {
   /** 0 – 100 */
   trainingProgress: number;
   /** Mentor (administrator) this member reports to. */
-  mentorId: string | null;
   account: AccountInfo;
   createdAt: string;
   updatedAt: string;
@@ -241,6 +240,8 @@ export interface PunishmentGuideline {
 /*  Training                                                           */
 /* ------------------------------------------------------------------ */
 export type TrainingModuleType = "lesson" | "article" | "quiz" | "assessment";
+/** Extensible module-type registry keys; unknown values fail closed to `lesson`. */
+export type TrainingModuleTypeKey = TrainingModuleType | (string & {});
 export interface QuizQuestion {
   id: string;
   prompt: string;
@@ -248,25 +249,65 @@ export interface QuizQuestion {
   answerIndex: number;
   explanation: string;
 }
+/** Lifecycle shared by tracks and modules: drafts are author-visible, archived hide everywhere but the builder. */
+export type TrainingContentStatus = "draft" | "published" | "archived";
+/**
+ * Who a track is for. `everyone` carries no rank requirement at all; `rank`
+ * unlocks the track from that rank upward (never below).
+ */
+export type TrainingRequirement =
+  | { kind: "everyone" }
+  | { kind: "rank"; role: Role };
+/** How a module is considered finished. */
+export type TrainingCompletionRule = "read" | "quiz" | "manual";
 export interface TrainingModule {
   id: string;
   trackId: string;
   order: number;
   title: string;
   description: string;
+  /** Author-written instructions shown above the content. */
+  instructions: string;
   type: TrainingModuleType;
+  /**
+   * Estimated completion time in minutes. Always derived from the module's own
+   * content with the shared reading-time model (`readingMinutes`), never typed in
+   * by hand, so the estimate tracks real edits.
+   */
   durationMinutes: number;
   sections: ContentSection[];
   quiz: QuizQuestion[];
   passingScore: number;
+  completionRule: TrainingCompletionRule;
+  status: TrainingContentStatus;
+  /** Free-form builder metadata (owner, source, review notes, …). */
+  metadata: Record<string, string>;
+  createdAt: string;
+  createdBy: string | null;
+  updatedAt: string;
+  updatedBy: string | null;
+  archivedAt: string | null;
 }
 export interface TrainingTrack {
   id: string;
-  role: Role;
   title: string;
   /** Icon key from the registry. */
   icon: string;
+  /** Accent colour (hex) used by the builder and the training centre. */
+  accent: string;
   description: string;
+  requirement: TrainingRequirement;
+  /** Specific people who may take the track regardless of the rank requirement. */
+  eligibleStaffIds: string[];
+  status: TrainingContentStatus;
+  /** Manual ordering inside the training centre and the builder. */
+  order: number;
+  metadata: Record<string, string>;
+  createdAt: string;
+  createdBy: string | null;
+  updatedAt: string;
+  updatedBy: string | null;
+  archivedAt: string | null;
   modules: TrainingModule[];
 }
 export type TrainingStatus = "not_started" | "in_progress" | "completed";
@@ -280,6 +321,54 @@ export interface TrainingProgressRecord {
   completedAt: string | null;
   assignedBy: string | null;
   dueDate: string | null;
+}
+/** Assignment lifecycle; `unassigned` rows stay as history and are never deleted. */
+export type TrainingAssignmentStatus = "active" | "completed" | "unassigned";
+export interface TrainingAssignmentEvent {
+  id: string;
+  kind: "assigned" | "unassigned" | "module_completed";
+  at: string;
+  actorId: string | null;
+  detail: string;
+}
+export interface TrainingAssignment {
+  id: string;
+  staffId: string;
+  trackId: string;
+  /** The specific modules assigned from the track. */
+  moduleIds: string[];
+  assignedBy: string;
+  assignedAt: string;
+  dueDate: string | null;
+  note: string | null;
+  status: TrainingAssignmentStatus;
+  completedAt: string | null;
+  unassignedBy: string | null;
+  unassignedAt: string | null;
+  unassignReason: string | null;
+  /** Append-only history of what happened to this assignment. */
+  events: TrainingAssignmentEvent[];
+}
+/** One row of the completed-training history log. */
+export interface TrainingProgressSummaryRow {
+  staffId: string;
+  staff: StaffMember | null;
+  track: Pick<TrainingTrack, "id" | "title" | "accent" | "icon">;
+  module: Pick<TrainingModule, "id" | "title" | "type">;
+  status: TrainingStatus;
+  score: number | null;
+  completedAt: string | null;
+  assignedBy: string | null;
+}
+/** One row of the team-wide assignment log. */
+export interface TrainingAssignmentLogRow {
+  assignment: TrainingAssignment;
+  staff: StaffMember | null;
+  assignedByStaff: StaffMember | null;
+  track: TrainingTrack | null;
+  modules: TrainingModule[];
+  completedModules: number;
+  progress: number;
 }
 
 /* ------------------------------------------------------------------ */
@@ -395,13 +484,15 @@ export type AuditAction =
   | "auth.login" | "auth.logout" | "auth.login_failed" | "auth.password_changed" | "auth.token_rotated" | "auth.session_revoked" | "auth.impersonate" | "auth.impersonate_end"
   | "staff.role_changed" | "staff.standing_changed" | "staff.status_changed" | "staff.added" | "staff.removed" | "staff.profile_updated"
   | "evaluation.scheduled" | "evaluation.completed" | "evaluation.acknowledged"
-  | "training.assigned" | "training.completed"
+  | "training.assigned" | "training.unassigned" | "training.completed"
+  | "training.track_created" | "training.track_updated" | "training.track_published" | "training.track_unpublished" | "training.track_archived" | "training.track_restored" | "training.track_deleted" | "training.track_reordered"
+  | "training.module_created" | "training.module_updated" | "training.module_published" | "training.module_unpublished" | "training.module_archived" | "training.module_restored" | "training.module_reordered"
   | "request.created" | "request.reviewed"
   | "suggestion.created" | "suggestion.voted" | "suggestion.status_changed"
   | "announcement.created" | "announcement.read"
   | "warning.issued" | "warning.acknowledged"
   | "permission.override_changed"
-  | "mentorship.assigned"
+  | "team.created" | "team.updated" | "team.archived" | "team.deleted" | "team.members_changed" | "team.mentors_changed"
   | "resource.bookmarked"
   | "document.created" | "document.draft_saved" | "document.published" | "document.version_restored" | "document.archived" | "document.unarchived"
   | "document.hidden" | "document.unhidden" | "document.reordered" | "document.collaborator_added" | "document.collaborator_removed"
@@ -450,23 +541,8 @@ export interface PermissionOverride {
 }
 
 /* ------------------------------------------------------------------ */
-/*  Mentorship & warnings                                              */
+/*  Warnings                                                           */
 /* ------------------------------------------------------------------ */
-export interface Mentorship {
-  id: string;
-  mentorId: string;
-  menteeId: string;
-  startedAt: string;
-  notes: string | null;
-  /** "academy" is the six week Junior Mod Academy; "mentorship" is a general pairing. */
-  kind?: "academy" | "mentorship";
-  status?: "active" | "graduated" | "ended";
-  expectedEnd?: string | null;
-  extendedUntil?: string | null;
-  endedAt?: string | null;
-  goals?: string[];
-  updates?: Array<{ id: string; body: string; authorId: string; createdAt: string }>;
-}
 
 /** Administrative record: warning, concern or private note. */
 export type StaffRecordKind = "warning" | "concern" | "note";
@@ -576,6 +652,16 @@ export interface AppearanceSettings {
   density: "comfortable" | "compact";
   /** Show the in-app breadcrumb/location strip under the top navigation; unrelated to native browser status chrome. */
   urlBar: boolean;
+  /**
+   * In-app destination preview for internal portal links: when enabled, hovering
+   * or keyboard-focusing a dashboard link shows what it opens (page name and
+   * description) inside the portal. Default "disabled".
+   *
+   * This is portal UI only. It cannot and does not change the browser's own link
+   * previews (the status bar, tab peek or jump-list entries) — those are the
+   * browser's, not the dashboard's.
+   */
+  linkPreviewBehavior: "disabled" | "hover";
   reduceMotion: boolean;
   confirmDestructive: boolean;
   compactTables: boolean;
@@ -613,6 +699,7 @@ export const DEFAULT_APPEARANCE: AppearanceSettings = {
   autoMarkAnnouncementsRead: false,
   avatarShape: "circle",
   backToTop: { enabled: false, position: "bottom-right", icon: "arrow", shape: "circle" },
+  linkPreviewBehavior: "disabled",
 };
 
 /** Everything persisted per-account (mirrored to the backend so it follows the user). */
@@ -699,6 +786,11 @@ export type Quarter = 1 | 2 | 3 | 4;
 export interface EvaluationSchedule {
   id: string;
   staffId: string;
+  /**
+   * Derived owner of the slot: the lead mentor of the member's team at the time
+   * the row was written. It is never authored by hand — there is no individual
+   * mentor pairing in the portal.
+   */
   mentorId: string | null;
   year: number;
   quarter: Quarter;

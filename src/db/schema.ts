@@ -246,6 +246,112 @@ export const trainingProgress = pgTable(
   (t) => [uniqueIndex("training_progress_unique").on(t.staffId, t.moduleId)],
 );
 
+/**
+ * Training system: the authored curriculum (tracks + modules) and the
+ * assignment ledger. Archived rows are retained here and never deleted so
+ * completion history stays auditable.
+ */
+export const trainingTracks = pgTable(
+  "training_tracks",
+  {
+    id: text("id").primaryKey(),
+    title: text("title").notNull(),
+    description: text("description").notNull().default(""),
+    icon: text("icon").notNull().default("graduation"),
+    accent: text("accent").notNull().default("#a78bfa"),
+    /** everyone | rank — who the track is for. */
+    requirementKind: text("requirement_kind").notNull().default("everyone"),
+    requirementRank: text("requirement_rank"),
+    /** Specific people allowed regardless of the rank requirement. */
+    eligibleStaffIds: jsonb("eligible_staff_ids").notNull().default([]),
+    /** draft | published | archived */
+    status: text("status").notNull().default("draft"),
+    orderIndex: integer("order_index").notNull().default(0),
+    metadata: jsonb("metadata").notNull().default({}),
+    createdBy: text("created_by"),
+    updatedBy: text("updated_by"),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("training_tracks_status_idx").on(t.status), index("training_tracks_order_idx").on(t.orderIndex)],
+);
+
+export const trainingModules = pgTable(
+  "training_modules",
+  {
+    id: text("id").primaryKey(),
+    trackId: text("track_id")
+      .notNull()
+      .references(() => trainingTracks.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    description: text("description").notNull().default(""),
+    instructions: text("instructions").notNull().default(""),
+    /** lesson | article | quiz | assessment */
+    type: text("type").notNull().default("lesson"),
+    /** Derived from the authored content (shared reading-time model), never typed in. */
+    durationMinutes: integer("duration_minutes").notNull().default(1),
+    sections: jsonb("sections").notNull().default([]),
+    quiz: jsonb("quiz").notNull().default([]),
+    passingScore: integer("passing_score").notNull().default(70),
+    /** read | quiz | manual */
+    completionRule: text("completion_rule").notNull().default("read"),
+    status: text("status").notNull().default("draft"),
+    orderIndex: integer("order_index").notNull().default(0),
+    metadata: jsonb("metadata").notNull().default({}),
+    createdBy: text("created_by"),
+    updatedBy: text("updated_by"),
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("training_modules_track_idx").on(t.trackId), index("training_modules_status_idx").on(t.status)],
+);
+
+export const trainingAssignments = pgTable(
+  "training_assignments",
+  {
+    id: text("id").primaryKey(),
+    staffId: text("staff_id")
+      .notNull()
+      .references(() => staffAccounts.id, { onDelete: "cascade" }),
+    trackId: text("track_id")
+      .notNull()
+      .references(() => trainingTracks.id, { onDelete: "cascade" }),
+    /** The specific modules assigned from the track. */
+    moduleIds: jsonb("module_ids").notNull().default([]),
+    assignedBy: text("assigned_by"),
+    assignedAt: timestamp("assigned_at", { withTimezone: true }).notNull().defaultNow(),
+    dueDate: timestamp("due_date", { withTimezone: true }),
+    note: text("note"),
+    /** active | completed | unassigned */
+    status: text("status").notNull().default("active"),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    unassignedBy: text("unassigned_by"),
+    unassignedAt: timestamp("unassigned_at", { withTimezone: true }),
+    unassignReason: text("unassign_reason"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("training_assignments_staff_idx").on(t.staffId), index("training_assignments_track_idx").on(t.trackId), index("training_assignments_status_idx").on(t.status)],
+);
+
+/** Append-only history of what happened to an assignment. */
+export const trainingAssignmentEvents = pgTable(
+  "training_assignment_events",
+  {
+    id: text("id").primaryKey(),
+    assignmentId: text("assignment_id")
+      .notNull()
+      .references(() => trainingAssignments.id, { onDelete: "cascade" }),
+    /** assigned | unassigned | module_completed */
+    kind: text("kind").notNull(),
+    actorId: text("actor_id"),
+    detail: text("detail").notNull().default(""),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("training_assignment_events_assignment_idx").on(t.assignmentId)],
+);
+
 /** Mentorship relationships, including the structured Junior Mod Academy. */
 export const mentorships = pgTable(
   "mentorships",

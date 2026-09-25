@@ -1,5 +1,6 @@
-import type { AuditAction, AuditEntry, AuditSeverity, Mentorship, PermissionOverride, StaffWarning, WarningSeverity } from "@/lib/types";
+import type { AuditAction, AuditEntry, AuditSeverity, PermissionOverride, StaffWarning, WarningSeverity } from "@/lib/types";
 import { ROLE_META, STANDING_META, STANDING_ORDER, roleRank } from "@/lib/permissions";
+import { meetsRankRequirement } from "@/lib/training";
 import { average, round1, uid } from "@/lib/utils";
 import { ALL_MODULES, TRAINING_TRACKS } from "@/data/training";
 import { REQUEST_STATUS_META, SUGGESTION_STATUS_META } from "@/data/community";
@@ -198,56 +199,6 @@ export const mockSessionService: SessionService = {
 /*  Mentorship & warnings                                              */
 /* ------------------------------------------------------------------ */
 export const mockMentorshipService: MentorshipService = {
-  async listMentorships() {
-    requireDemoPermission("view:mentorship");
-    await delay();
-    return clone(getState().mentorships);
-  },
-  async extendAssignment(mentorshipId) {
-    requireDemoPermission("manage:mentorship");
-    const a = getState().mentorships.find((m) => m.id === mentorshipId);
-    if (!a) throw new Error("Assignment not found.");
-    assertDemoCeiling(a.menteeId, "extend a mentorship for");
-    a.extendedUntil = new Date(Math.min(Date.now() + 14 * 86400000, new Date(a.expectedEnd ?? a.startedAt).getTime() + 56 * 86400000)).toISOString();
-    commit();
-    return clone(a);
-  },
-  async graduate(mentorshipId) {
-    requireDemoPermission("manage:mentorship");
-    const a = getState().mentorships.find((m) => m.id === mentorshipId);
-    if (!a) throw new Error("Assignment not found.");
-    assertDemoCeiling(a.menteeId, "graduate a mentorship for");
-    a.status = "graduated";
-    a.endedAt = nowIso();
-    commit();
-    return clone(a);
-  },
-  async endAssignment(mentorshipId, reason) {
-    requireDemoPermission("manage:mentorship");
-    const a = getState().mentorships.find((m) => m.id === mentorshipId);
-    if (!a) throw new Error("Assignment not found.");
-    assertDemoCeiling(a.menteeId, "end a mentorship for");
-    a.status = "ended";
-    a.endedAt = nowIso();
-    a.notes = reason;
-    commit();
-  },
-  async assignMentor(menteeId, mentorId, actorId) {
-    requireDemoPermission("manage:mentorship");
-    assertDemoCeiling(menteeId, "assign a mentorship to");
-    await delay();
-    const s = getState();
-    const mentee = findStaff(menteeId);
-    if (!mentee) throw new Error("Staff member not found.");
-    mentee.mentorId = mentorId;
-    const existing = s.mentorships.find((m) => m.menteeId === menteeId);
-    if (existing) existing.mentorId = mentorId;
-    else s.mentorships.push({ id: uid("MN"), mentorId, menteeId, startedAt: nowIso(), notes: null });
-    pushAudit({ actorId, action: "mentorship.assigned", targetType: "staff", targetId: menteeId, severity: "notice", summary: `${staffName(mentorId)} is now mentoring ${mentee.displayName}` });
-    pushNotification(menteeId, "system", "Mentor assigned", `${staffName(mentorId)} will mentor you through your training.`, "/dashboard/mentorship");
-    commit();
-    return clone(s.mentorships);
-  },
   async listWarnings(staffId) {
     await delay(0.6);
     // Mirror the legacy records GET: self is free (except owner, which uses the
@@ -343,7 +294,7 @@ export const mockAnalyticsService: AnalyticsService = {
       label: t.title,
       started: s.trainingProgress.filter((p) => t.modules.some((m) => m.id === p.moduleId) && p.status !== "not_started").length,
       completed: s.trainingProgress.filter((p) => t.modules.some((m) => m.id === p.moduleId) && p.status === "completed").length,
-      total: ALL_MODULES.filter((m) => m.trackId === t.id).length * Math.max(1, staff.filter((m) => roleRank(m.role) >= roleRank(t.role)).length),
+      total: ALL_MODULES.filter((m) => m.trackId === t.id).length * Math.max(1, staff.filter((m) => meetsRankRequirement(t, m.role)).length),
     }));
 
     return {
@@ -454,4 +405,4 @@ export const mockAnalyticsService: AnalyticsService = {
   },
 };
 
-export type { AuditEntry, Mentorship, PermissionOverride, StaffWarning };
+export type { AuditEntry, PermissionOverride, StaffWarning };
