@@ -6,6 +6,7 @@ import { ArrowLeft, Clock, Crown, Flag, Globe, Hash, Heart, Mail, Pencil, Shield
 import type { Evaluation, StaffRecord } from "@/lib/types";
 import { rankVars } from "@/config/ranks";
 import { ROLE_META, STANDING_META, canManageRole, roleRank, standingMeta, standingScoreLabel } from "@/lib/permissions";
+import { meetsRankRequirement } from "@/lib/training";
 import { formatDate, formatRelative, localTime, pluralize } from "@/lib/utils";
 import { evaluationService, recordsService, settingsService, staffService, teamService, trainingService } from "@/services";
 import { useAsync } from "@/hooks/use-async";
@@ -178,6 +179,7 @@ export function StaffProfileView({ staffId, backHref }: { staffId: string; backH
   const canSeeEvaluations = isSelf || can("view:team_evaluations");
   const canSeeScore = isSelf || can("view:team_standings");
   const canSeeSensitive = isSelf || can("view:sensitive_info");
+  const canSeeHistory = can("view:staff_history");
   const [tab, setTab] = useState<Tab>("overview");
   const [openEval, setOpenEval] = useState<Evaluation | null>(null);
 
@@ -190,13 +192,16 @@ export function StaffProfileView({ staffId, backHref }: { staffId: string; backH
       // Viewing another member's module detail needs a wider permission; the
       // profile still renders with a neutral training state instead of failing.
       trainingService.getProgress(staffId).catch(() => []),
-      can("view:staff_history") ? staffService.getHistory(staffId) : Promise.resolve([]),
+      canSeeHistory ? staffService.getHistory(staffId) : Promise.resolve([]),
       settingsService.listLinks(staffId),
       recordsService.list(staffId).catch(() => []),
     ]);
     const team = await teamService.getForStaff(staffId).catch(() => null);
     return { staff, evaluations, tracks, progress, history, links, records, team };
-  }, [staffId, canSeeEvaluations, can]);
+    // Only primitives belong in these deps. `can` is a context callback whose identity
+    // changes when effective overrides are re-read; depending on the function itself made
+    // every auth-context update refetch this profile and remount every tab below it.
+  }, [staffId, canSeeEvaluations, canSeeHistory]);
 
   const acknowledge = async (id: string) => {
     const updated = await evaluationService.acknowledge(id);
@@ -205,7 +210,7 @@ export function StaffProfileView({ staffId, backHref }: { staffId: string; backH
     toast.success("Evaluation marked as read");
   };
 
-  const relevantTracks = useMemo(() => (data ? data.tracks.filter((t) => roleRank(t.role) <= roleRank(data.staff.role)) : []), [data]);
+  const relevantTracks = useMemo(() => (data ? data.tracks.filter((t) => meetsRankRequirement(t, data.staff.role)) : []), [data]);
 
   if (loading) return <ProfileSkeleton />;
   if (error) return <ErrorState onRetry={reload} />;

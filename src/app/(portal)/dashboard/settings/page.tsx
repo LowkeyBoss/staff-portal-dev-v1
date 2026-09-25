@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Bell, Check, Clock, Download, Eye, EyeOff, Film, FlaskConical, Gauge, KeyRound, Laptop, Link2, LogOut, Monitor, Moon, Palette, RefreshCw, ShieldCheck, Smartphone, Sun, Upload, User, Image as ImageIcon, Trash2 } from "lucide-react";
-import type { AccountStatus, Role, UserPreferences } from "@/lib/types";
+import { Bell, Check, Clock, Download, Eye, EyeOff, Film, FlaskConical, Gauge, KeyRound, Laptop, Link2, LogOut, Monitor, MonitorSmartphone, Moon, Palette, RefreshCw, ShieldCheck, Smartphone, Sun, Upload, User, Image as ImageIcon, Trash2 } from "lucide-react";
+import type { AccountStatus, AppearanceSettings, Role, UserPreferences } from "@/lib/types";
 import { APP_CONFIG, IS_DEMO, IS_PRODUCTION, SHOW_DEMO_UI } from "@/config/app.config";
 import { ROLE_META, ROLE_ORDER, effectivePermissions, isOverrideDriven } from "@/lib/permissions";
 import { SUPPORTED_LANGUAGES } from "@/lib/i18n";
@@ -32,9 +32,10 @@ import { AccountStatusBadge, RoleBadge, ToneChip } from "@/components/domain/bad
 import { ProfileMedia } from "@/components/domain/profile-media";
 import { TimezoneSelect } from "@/components/domain/timezone-select";
 import { RequirePermission } from "@/components/domain/require-permission";
+import { BackToToolsLink } from "@/components/domain/tool-page";
 import { BackgroundMedia, CoverImage } from "@/components/ui/media";
 
-type Section = "account" | "appearance" | "background" | "notifications" | "permissions" | "security" | "demo";
+type Section = "account" | "appearance" | "interface" | "background" | "notifications" | "permissions" | "security" | "demo";
 const DEFAULT_PREFS: UserPreferences = { notifications: { announcements: true, evaluations: true, training: true, birthdays: true, requests: true, security: true } };
 
 export default function SettingsPage() {
@@ -45,12 +46,29 @@ export default function SettingsPage() {
   );
 }
 
+/** Deep-link contract used by the Tools hub: `?section=<id>&from=tools`. */
+const SETTINGS_SECTIONS: readonly Section[] = ["account", "appearance", "interface", "background", "notifications", "permissions", "security", "demo"];
+
+function readSettingsLink(): { section: Section | null; fromTools: boolean } {
+  if (typeof window === "undefined") return { section: null, fromTools: false };
+  const params = new URLSearchParams(window.location.search);
+  const requested = params.get("section");
+  return {
+    section: SETTINGS_SECTIONS.includes(requested as Section) ? (requested as Section) : null,
+    fromTools: params.get("from") === "tools",
+  };
+}
+
 function Settings() {
   const t = useT();
-  const [section, setSection] = useState<Section>("account");
+  // Read once on mount: the Tools hub links here with ?section=appearance&from=tools so the
+  // Appearance Studio card lands on the right section and keeps the shared back link.
+  const [hubLink] = useState(readSettingsLink);
+  const [section, setSection] = useState<Section>(hubLink.section ?? "account");
   const sections: Array<{ id: Section; label: string; icon: typeof User; show: boolean }> = [
     { id: "account", label: t("settings.section.account"), icon: User, show: true },
     { id: "appearance", label: t("settings.section.appearance"), icon: Palette, show: true },
+    { id: "interface", label: "Interface", icon: MonitorSmartphone, show: true },
     { id: "background", label: t("settings.section.background"), icon: ImageIcon, show: true },
     { id: "notifications", label: t("settings.section.notifications"), icon: Bell, show: true },
     { id: "permissions", label: t("settings.section.permissions"), icon: ShieldCheck, show: true },
@@ -60,7 +78,8 @@ function Settings() {
   const visible = sections.filter((s) => s.show);
   return (
     <div>
-      <PageHeader eyebrow="You" title="Settings" description="Your account, how the portal looks and feels, what you're notified about, what you're allowed to do, and how your access is secured." />
+      {hubLink.fromTools && <BackToToolsLink />}
+      <PageHeader eyebrow={hubLink.fromTools ? "Tools" : "You"} title={hubLink.fromTools ? "Appearance Studio" : "Settings"} description="Your account, how the portal looks and feels, what you're notified about, what you're allowed to do, and how your access is secured." />
       {IS_PRODUCTION && <p className="mb-5 rounded-xl border border-border p-3 text-sm text-muted">Account, appearance, background, notification and language preferences are saved to your account and follow you across devices. Permissions and security are enforced by the server.</p>}
       <div className="grid gap-6 lg:grid-cols-[220px_minmax(0,1fr)]">
         <nav aria-label="Settings sections" className="no-scrollbar -mx-4 flex gap-1 overflow-x-auto px-4 lg:sticky lg:top-6 lg:mx-0 lg:max-h-[calc(100dvh-3rem)] lg:flex-col lg:self-start lg:overflow-y-auto lg:px-0">
@@ -73,6 +92,7 @@ function Settings() {
         <div key={section} className="min-w-0 animate-fade-in space-y-6">
           {section === "account" && <AccountSection />}
           {section === "appearance" && <AppearanceSection />}
+          {section === "interface" && <InterfaceSection />}
           {section === "background" && <BackgroundSection />}
           {section === "notifications" && <NotificationsSection />}
           {section === "permissions" && <PermissionsSection />}
@@ -289,6 +309,36 @@ function LanguageCard() {
 /* ------------------------------------------------------------------ */
 /*  Appearance                                                         */
 /* ------------------------------------------------------------------ */
+function InterfaceSection() {
+  const { appearance, setAppearance } = useTheme();
+  const [search, setSearch] = useState("");
+  void search;
+  return (
+    <>
+      <Card>
+        <CardHeader title="Link destination previews" description="What hovering a link in the portal shows you before you open it." />
+        <div className="space-y-4">
+          <Field label="Preview behaviour" hint="Applies to internal portal links: the sidebar, cards and in-page actions.">
+            <SelectMenu
+              ariaLabel="Link preview behaviour"
+              value={appearance.linkPreviewBehavior}
+              onChange={(value) => setAppearance({ linkPreviewBehavior: value as AppearanceSettings["linkPreviewBehavior"] })}
+              options={[
+                { value: "disabled", label: "Disabled (default)", description: "Links behave normally: no extra preview is shown." },
+                { value: "hover", label: "Show a preview on hover and keyboard focus", description: "A small card names the destination inside the portal." },
+              ]}
+            />
+          </Field>
+          <div className="rounded-xl border border-border bg-surface-2/40 p-3 text-sm leading-6 text-muted">
+            <p><span className="font-medium text-fg">What this controls:</span> an in-app card, drawn by the dashboard, that names the page a link opens. It exists only inside the portal.</p>
+            <p className="mt-2"><span className="font-medium text-fg">What it cannot control:</span> your browser&apos;s own link behaviour — the status-bar URL, tab previews, hover banners or the context menu. Those belong to the browser and the portal has no access to them. Turning previews off here does not turn them off in your browser, and turning them on here adds nothing outside the portal.</p>
+          </div>
+        </div>
+      </Card>
+    </>
+  );
+}
+
 function AppearanceSection() {
   const { theme, setTheme, accentId, accentCustom, setAccent, paletteId, paletteCustom, setPalette, appearance, setAppearance, resolvedTheme } = useTheme();
   const toast = useToast();

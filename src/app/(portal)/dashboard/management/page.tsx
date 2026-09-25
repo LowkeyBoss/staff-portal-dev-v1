@@ -9,8 +9,8 @@ import {
 } from "lucide-react";
 import type { AccountStatus, Role, StaffMember, StaffStatus, Standing } from "@/lib/types";
 import { ACCOUNT_STATUS_META, ROLE_META, ROLE_ORDER, STANDING_META, STANDING_ORDER, assignableRoles, canManageRole, compareStaff, roleRank } from "@/lib/permissions";
+import { checkModuleAssignable, isWithinRankProgression, requirementLabel } from "@/lib/training";
 import { formatDate } from "@/lib/utils";
-import { ALL_MODULES, TRAINING_TRACKS } from "@/data/training";
 import { sessionService, staffService, trainingService } from "@/services";
 import { useAsync } from "@/hooks/use-async";
 import { useDebouncedValue, useMediaQuery } from "@/hooks/use-misc";
@@ -205,9 +205,14 @@ function ActionDialogs({ action, onClose, onUpdated, onRemoved, allStaff, onImpe
   const [note, setNote] = useState("");
   const [newRole, setNewRole] = useState<Role>("moderator");
   const [newStanding, setNewStanding] = useState<Standing>("satisfactory");
-  const [moduleId, setModuleId] = useState(ALL_MODULES[0]!.id);
+  const [trackId, setTrackId] = useState("");
+  const [moduleIds, setModuleIds] = useState<string[]>([]);
   const [dueDate, setDueDate] = useState("");
   const [confirmRole, setConfirmRole] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  // The assignable curriculum comes from the live catalog, so a newly published
+  // track is assignable here without a redeploy.
+  const { data: catalog } = useAsync(async () => trainingService.getTracks(), [], { key: "management:training-catalog", enabled: action?.kind === "training" });
 
   useEffect(() => {
     if (!action) return;
@@ -223,21 +228,31 @@ function ActionDialogs({ action, onClose, onUpdated, onRemoved, allStaff, onImpe
     if (action.kind === "standing") {
       setNewStanding(action.staff.standing ?? "satisfactory");
     }
+    setActionError(null);
+    setModuleIds([]);
+    setTrackId("");
     if (action.kind === "training") {
-      const next = TRAINING_TRACKS.filter((t) => roleRank(t.role) <= roleRank(action.staff.role) + 1).flatMap((t) => t.modules)[0];
-      setModuleId(next?.id ?? ALL_MODULES[0]!.id);
       setDueDate(new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10));
     }
   }, [action, me.role]);
 
+  // Default to the first track this member can actually receive. Derived during
+  // render (not in an effect) so the select is already correct on first paint.
+  const activeTrackId = trackId || (action?.kind === "training"
+    ? ((catalog ?? []).find((t) => checkModuleAssignable(t, action.staff).ok && isWithinRankProgression(t, action.staff.role))?.id ?? "")
+    : "");
+
   const run = async (fn: () => Promise<void>, success: string) => {
     setBusy(true);
+    setActionError(null);
     try {
       await fn();
       toast.success(success);
       onClose();
     } catch (e) {
-      toast.error("Action failed", e instanceof Error ? e.message : undefined);
+      // The dialog is still open: the failure belongs beside the action that
+      // caused it, not in a toast behind the overlay.
+      setActionError(e instanceof Error ? e.message : "Action failed.");
     } finally {
       setBusy(false);
     }
@@ -257,9 +272,9 @@ function ActionDialogs({ action, onClose, onUpdated, onRemoved, allStaff, onImpe
           <Field label="Reason (recorded in the audit log)" htmlFor="mg-note"><Textarea id="mg-note" rows={3} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Completed the Academy with 92% and two strong evaluations." /></Field>
         </div>
       </Modal>
-      <ConfirmDialog open={action.kind === "role" && confirmRole} onClose={() => setConfirmRole(false)} loading={busy} tone={roleRank(newRole) < roleRank(staff.role) ? "danger" : "primary"} confirmLabel={roleRank(newRole) > roleRank(staff.role) ? "Promote" : "Change rank"} title={`Are you sure you want to ${roleRank(newRole) > roleRank(staff.role) ? "promote" : "demote"} ${staff.displayName}?`} description={<span className="flex flex-wrap items-center justify-center gap-2 sm:justify-start"><RoleBadge role={staff.role} size="sm" /> <span aria-hidden>→</span> <RoleBadge role={newRole} size="sm" /></span>} onConfirm={() => run(async () => onUpdated(await staffService.changeRole(staff.id, newRole, me.id, note)), `${staff.displayName} is now ${ROLE_META[newRole].label}`)} />
+      <ConfirmDialog open={action.kind === "role" && confirmRole} onClose={() => setConfirmRole(false)} loading={busy} tone={roleRank(newRole) < roleRank(staff.role) ? "danger" : "primary"} confirmLabel={roleRank(newRole) > roleRank(staff.role) ? "Promote" : "Change rank"} title={`Are you sure you want to ${roleRank(newRole) > roleRank(staff.role) ? "promote" : "demote"} ${staff.displayName}?`} description={<span className="flex flex-wrap items-center justify-center gap-2 sm:justify-start"><RoleBadge role={staff.role} size="sm" /> <span aria-hidden>→</span> <RoleBadge role={newRole} size="sm" /></span>} error={actionError} onConfirm={() => run(async () => onUpdated(await staffService.changeRole(staff.id, newRole, me.id, note)), `${staff.displayName} is now ${ROLE_META[newRole].label}`)} />
 
-      <Modal open={action.kind === "standing"} onClose={onClose} size="sm" title={`Change standing: ${staff.displayName}`} description="A standing decision is its own record: pick the level and state the reason. Evaluations never change standing." footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button loading={busy} onClick={() => { if (note.trim().length < 4) { toast.warning("A reason is required"); return; } void run(async () => onUpdated(await staffService.changeStanding(staff.id, newStanding, 0, me.id, note.trim())), `Standing updated to ${STANDING_META[newStanding].label}`); }}>Save standing</Button></>}>
+      <Modal open={action.kind === "standing"} onClose={onClose} size="sm" error={actionError} title={`Change standing: ${staff.displayName}`} description="A standing decision is its own record: pick the level and state the reason. Evaluations never change standing." footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button loading={busy} onClick={() => { if (note.trim().length < 4) { setActionError("Give a short reason (at least 4 characters) for this standing decision."); return; } void run(async () => onUpdated(await staffService.changeStanding(staff.id, newStanding, 0, me.id, note.trim())), `Standing updated to ${STANDING_META[newStanding].label}`); }}>Save standing</Button></>}>
         <div className="space-y-4">
           <Field label="Standing" htmlFor="mg-standing" hint={staff.standing ? `Currently ${STANDING_META[staff.standing].label}.` : "No standing on record yet."}>
             <SelectMenu<Standing> ariaLabel="Standing" value={newStanding} onChange={(v) => setNewStanding(v)} options={STANDING_ORDER.map((s) => ({ value: s, label: STANDING_META[s].label, icon: STANDING_META[s].icon, color: STANDING_META[s].hex, description: STANDING_META[s].description }))} />
@@ -272,25 +287,81 @@ function ActionDialogs({ action, onClose, onUpdated, onRemoved, allStaff, onImpe
         <Field label="Note" htmlFor="mg-lnote"><Input id="mg-lnote" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Expected return, reason…" /></Field>
       </ConfirmDialog>
       <ConfirmDialog open={action.kind === "return"} onClose={onClose} loading={busy} confirmLabel="Mark as returned" title={`Welcome ${staff.displayName} back?`} description="Their presence returns to Active and activity tracking resumes." onConfirm={() => setStatus("active", `${staff.displayName} marked as returned`)} />
-      <ConfirmDialog open={action.kind === "remove"} onClose={onClose} loading={busy} tone="danger" confirmLabel="Remove from staff" title={`Remove ${staff.displayName} from the staff team?`} description="This removes their rank and portal access. The removal is written to the audit log and cannot be undone from the portal." onConfirm={() => run(async () => { await staffService.remove(staff.id, me.id, note); onRemoved(staff.id); }, `${staff.displayName} removed from staff`)}>
+      <ConfirmDialog open={action.kind === "remove"} onClose={onClose} loading={busy} error={actionError} tone="danger" confirmLabel="Remove from staff" title={`Remove ${staff.displayName} from the staff team?`} description="This removes their rank and portal access. The removal is written to the audit log and cannot be undone from the portal." onConfirm={() => run(async () => { await staffService.remove(staff.id, me.id, note); onRemoved(staff.id); }, `${staff.displayName} removed from staff`)}>
         <Field label="Reason (required)" htmlFor="mg-rnote"><Textarea id="mg-rnote" rows={3} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
       </ConfirmDialog>
 
       <ConfirmDialog open={action.kind === "impersonate"} onClose={onClose} loading={busy} confirmLabel="Start impersonation" title={`View the portal as ${staff.displayName}?`} description="Impersonation is strictly read-only: every management action is blocked, sensitive fields are hidden unless you are the Owner, and the session is recorded in the audit log with a persistent banner." onConfirm={async () => { onClose(); onImpersonate(staff); }} />
 
-      <ConfirmDialog open={action.kind === "disable"} onClose={onClose} loading={busy} tone="danger" confirmLabel="Disable account" title={`Disable ${staff.displayName}'s account?`} description="They keep their rank but cannot sign in. Their token version is rotated, so any active session is closed immediately. They'll see a 'temporarily disabled' screen with your reason." onConfirm={() => run(async () => onUpdated(await sessionService.setAccountStatus(staff.id, "disabled", note || "Temporarily disabled pending administrator review.", me.id)), "Account disabled")}>
+      <ConfirmDialog open={action.kind === "disable"} onClose={onClose} loading={busy} error={actionError} tone="danger" confirmLabel="Disable account" title={`Disable ${staff.displayName}'s account?`} description="They keep their rank but cannot sign in. Their token version is rotated, so any active session is closed immediately. They'll see a 'temporarily disabled' screen with your reason." onConfirm={() => run(async () => onUpdated(await sessionService.setAccountStatus(staff.id, "disabled", note || "Temporarily disabled pending administrator review.", me.id)), "Account disabled")}>
         <Field label="Reason shown to the member" htmlFor="mg-dnote"><Textarea id="mg-dnote" rows={3} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Pending review of extended inactivity." /></Field>
       </ConfirmDialog>
-      <ConfirmDialog open={action.kind === "terminate"} onClose={onClose} loading={busy} tone="danger" confirmLabel="Terminate account" title={`Terminate ${staff.displayName}'s account?`} description="Access is permanently revoked and the reason and date are shown to them at sign-in." onConfirm={() => run(async () => onUpdated(await sessionService.setAccountStatus(staff.id, "terminated", note, me.id)), "Account terminated")}>
+      <ConfirmDialog open={action.kind === "terminate"} onClose={onClose} loading={busy} error={actionError} tone="danger" confirmLabel="Terminate account" title={`Terminate ${staff.displayName}'s account?`} description="Access is permanently revoked and the reason and date are shown to them at sign-in." onConfirm={() => run(async () => onUpdated(await sessionService.setAccountStatus(staff.id, "terminated", note, me.id)), "Account terminated")}>
         <Field label="Reason and date (required)" htmlFor="mg-tnote"><Textarea id="mg-tnote" rows={3} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
       </ConfirmDialog>
       <ConfirmDialog open={action.kind === "enable"} onClose={onClose} loading={busy} confirmLabel="Re-enable account" title={`Re-enable ${staff.displayName}'s account?`} description="They'll be able to sign in again with their existing credentials." onConfirm={() => run(async () => onUpdated(await sessionService.setAccountStatus(staff.id, "active", "", me.id)), "Account re-enabled")} />
-      <ConfirmDialog open={action.kind === "rotate"} onClose={onClose} loading={busy} tone="danger" confirmLabel="Rotate token version" title={`Rotate ${staff.displayName}'s token version?`} description="Every access token currently issued to this account becomes invalid immediately. They'll be signed out on all devices and must authenticate again." onConfirm={() => run(async () => { await sessionService.rotateTokenVersion(staff.id, me.id); }, "Token version rotated. All sessions closed")} />
+      <ConfirmDialog open={action.kind === "rotate"} onClose={onClose} loading={busy} error={actionError} tone="danger" confirmLabel="Rotate token version" title={`Rotate ${staff.displayName}'s token version?`} description="Every access token currently issued to this account becomes invalid immediately. They'll be signed out on all devices and must authenticate again." onConfirm={() => run(async () => { await sessionService.rotateTokenVersion(staff.id, me.id); }, "Token version rotated. All sessions closed")} />
 
-      <Modal open={action.kind === "training"} onClose={onClose} size="sm" title={`Assign training: ${staff.displayName}`} description="They'll be notified and the deadline appears in their Training Centre." footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button loading={busy} onClick={() => { if (!dueDate) { toast.warning("Pick a due date"); return; } void run(async () => { await trainingService.assign(staff.id, moduleId, new Date(`${dueDate}T23:00:00`).toISOString(), me.id); }, "Training assigned"); }}>Assign</Button></>}>
+      <Modal
+        open={action.kind === "training"}
+        onClose={onClose}
+        size="md"
+        error={actionError}
+        title={`Assign training: ${staff.displayName}`}
+        description="They'll be notified and the deadline appears in their Training Centre. Rank progression is enforced by the server as well as this picker."
+        footer={
+          <>
+            <Button variant="ghost" onClick={onClose}>Cancel</Button>
+            <Button
+              loading={busy}
+              disabled={!activeTrackId || moduleIds.length === 0}
+              onClick={() => {
+                if (!dueDate) { setActionError("Pick a due date."); return; }
+                void run(async () => {
+                  await trainingService.assign({
+                    staffId: staff.id, trackId: activeTrackId, moduleIds,
+                    dueDate: new Date(`${dueDate}T23:00:00`).toISOString(), note: null,
+                  });
+                }, "Training assigned");
+              }}
+            >
+              Assign {moduleIds.length || ""} module{moduleIds.length === 1 ? "" : "s"}
+            </Button>
+          </>
+        }
+      >
         <div className="space-y-4">
-          <Field label="Module" htmlFor="mg-module">
-            <SelectMenu ariaLabel="Training module" value={moduleId} onChange={setModuleId} options={TRAINING_TRACKS.flatMap((t) => t.modules.map((m) => ({ value: m.id, label: `${m.order}. ${m.title}`, group: t.title, description: `${m.durationMinutes} min · ${m.type}` })))} />
+          <Field label="Training track" htmlFor="mg-track">
+            <SelectMenu
+              ariaLabel="Training track"
+              value={activeTrackId}
+              onChange={(v) => { setTrackId(v); setModuleIds([]); }}
+              options={(catalog ?? []).map((t) => ({ value: t.id, label: t.title, description: `${t.modules.length} modules · ${requirementLabel(t)}` }))}
+            />
+          </Field>
+          <Field label="Modules" htmlFor="mg-module" hint="Only modules at this member's rank or below can be selected.">
+            {(() => {
+              const track = (catalog ?? []).find((t) => t.id === activeTrackId) ?? null;
+              if (!track) return <p className="text-sm text-muted">Loading the training catalog…</p>;
+              const check = checkModuleAssignable(track, staff);
+              if (!check.ok) return <p role="alert" className="rounded-xl border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-warning">{check.reason}</p>;
+              const options = track.modules.filter((m) => m.status !== "archived" && isWithinRankProgression(track, staff.role));
+              if (options.length === 0) return <p className="text-sm text-muted">No assignable modules for this member in that track.</p>;
+              return (
+                <ul className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
+                  {options.map((m) => (
+                    <li key={m.id}>
+                      <Checkbox
+                        checked={moduleIds.includes(m.id)}
+                        onChange={() => setModuleIds((prev) => (prev.includes(m.id) ? prev.filter((x) => x !== m.id) : [...prev, m.id]))}
+                        label={<span className="min-w-0"><span className="block truncate font-medium text-fg">{m.order}. {m.title}</span><span className="block text-[11px] text-subtle">{m.durationMinutes} min · {m.type}</span></span>}
+                        className="w-full rounded-xl border border-border bg-surface-2/40 p-2.5 transition hover:border-accent/40"
+                      />
+                    </li>
+                  ))}
+                </ul>
+              );
+            })()}
           </Field>
           <Field label="Due date" htmlFor="mg-due"><Input id="mg-due" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} /></Field>
         </div>
@@ -317,9 +388,11 @@ function readFileAsDataUrl(file: File, limitMb = 1.5): Promise<string> {
 function AddStaffModal({ open, onClose, onAdded, allStaff }: { open: boolean; onClose(): void; onAdded(s: StaffMember): void; allStaff: StaffMember[] }) {
   const me = useCurrentUser();
   const toast = useToast();
-  const empty = { displayName: "", username: "", discordUsername: "", discordId: "", birthday: "", birthYear: "", staffSince: "", role: "junior_mod" as Role, pronouns: "they/them", timezone: "America/New_York", tempPassword: "", avatar: "", banner: "", mentorId: "", sendWelcome: true };
+  const empty = { displayName: "", username: "", discordUsername: "", discordId: "", birthday: "", birthYear: "", staffSince: "", role: "junior_mod" as Role, pronouns: "they/them", timezone: "America/New_York", tempPassword: "", avatar: "", banner: "", sendWelcome: true };
   const [form, setForm] = useState(empty);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  // Form-level failures (validation summary or a refused create) stay in the modal.
+  const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const set = <K extends keyof typeof empty>(key: K, value: (typeof empty)[K]) => setForm((f) => ({ ...f, [key]: value }));
 
@@ -328,11 +401,11 @@ function AddStaffModal({ open, onClose, onAdded, allStaff }: { open: boolean; on
       // eslint-disable-next-line react-hooks/set-state-in-effect -- Each opening starts a fresh new-staff form with a new temporary password.
       setForm({ ...empty, staffSince: new Date().toISOString().slice(0, 10), tempPassword: `PH-${Math.random().toString(36).slice(2, 8).toUpperCase()}!2026` });
       setErrors({});
+      setFormError(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  const mentorOptions = allStaff.filter((s) => roleRank(s.role) >= roleRank("senior_mod") && s.id !== me.id);
 
   const submit = async () => {
     const e: Record<string, string> = {};
@@ -345,8 +418,9 @@ function AddStaffModal({ open, onClose, onAdded, allStaff }: { open: boolean; on
     if (form.tempPassword.length < 10) e.tempPassword = "At least 10 characters; they must change it at first sign-in.";
     if (form.avatar && !/^https?:\/\//.test(form.avatar) && !form.avatar.startsWith("data:")) e.avatar = "Use a URL or upload a file.";
     setErrors(e);
+    setFormError(null);
     if (Object.keys(e).length) {
-      toast.error("Check the highlighted fields", `${Object.keys(e).length} field(s) need attention.`);
+      setFormError(`Check the highlighted fields: ${Object.keys(e).length} need attention.`);
       return;
     }
     setBusy(true);
@@ -368,14 +442,13 @@ function AddStaffModal({ open, onClose, onAdded, allStaff }: { open: boolean; on
           tempPassword: form.tempPassword,
           avatar: form.avatar || null,
           banner: form.banner || null,
-          mentorId: form.mentorId || null,
         },
         me.id,
       );
       toast.success("Staff member created", `${created.displayName} can now sign in with their temporary password.`);
       onAdded(created);
     } catch (err) {
-      toast.error("Unable to create staff member", err instanceof Error ? err.message : undefined);
+      setFormError(err instanceof Error ? err.message : "Unable to create this staff member. Please try again.");
     } finally {
       setBusy(false);
     }
@@ -386,7 +459,7 @@ function AddStaffModal({ open, onClose, onAdded, allStaff }: { open: boolean; on
     try {
       set(key, await readFileAsDataUrl(file));
     } catch (err) {
-      toast.error("Upload failed", err instanceof Error ? err.message : undefined);
+      setFormError(err instanceof Error ? err.message : "That file could not be read.");
     }
   };
 
@@ -395,6 +468,7 @@ function AddStaffModal({ open, onClose, onAdded, allStaff }: { open: boolean; on
       open={open}
       onClose={onClose}
       size="xl"
+      error={formError}
       title="Add staff member"
       description="Creates their account, assigns a rank and issues a temporary password they must change at first sign-in."
       footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button loading={busy} leftIcon={<UserPlus className="h-4 w-4" />} onClick={() => void submit()}>Create account</Button></>}
@@ -424,9 +498,6 @@ function AddStaffModal({ open, onClose, onAdded, allStaff }: { open: boolean; on
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Rank" htmlFor="add-role" required>
                 <SelectMenu<Role> ariaLabel="Rank" value={form.role} onChange={(v) => set("role", v)} options={assignableRoles(me.role).map((r) => ({ value: r, label: ROLE_META[r].label, icon: ROLE_META[r].icon, iconSrc: ROLE_META[r].customIcon, color: ROLE_META[r].hex, description: ROLE_META[r].description }))} />
-              </Field>
-              <Field label="Mentor" htmlFor="add-mentor" hint="Senior Moderator or above.">
-                <SelectMenu ariaLabel="Mentor" value={form.mentorId} onChange={(v) => set("mentorId", v)} options={[{ value: "", label: "No mentor yet" }, ...mentorOptions.map((s) => ({ value: s.id, label: s.displayName, description: ROLE_META[s.role].label, color: ROLE_META[s.role].hex }))]} />
               </Field>
               <Field label="Birthday (MM-DD)" htmlFor="add-bday" required error={errors.birthday}>
                 <Input id="add-bday" value={form.birthday} onChange={(ev) => set("birthday", ev.target.value)} invalid={!!errors.birthday} placeholder="09-12" />
@@ -492,7 +563,6 @@ function AddStaffModal({ open, onClose, onAdded, allStaff }: { open: boolean; on
                 <div className="flex justify-between gap-2"><dt>Discord ID</dt><dd className="truncate font-mono text-fg">{form.discordId || "—"}</dd></div>
                 <div className="flex justify-between gap-2"><dt>Birthday</dt><dd className="text-fg">{form.birthday || "—"}</dd></div>
                 <div className="flex justify-between gap-2"><dt>Joined</dt><dd className="text-fg">{form.staffSince || "—"}</dd></div>
-                <div className="flex justify-between gap-2"><dt>Mentor</dt><dd className="truncate text-fg">{allStaff.find((s) => s.id === form.mentorId)?.displayName ?? "—"}</dd></div>
               </dl>
             </div>
           </div>

@@ -6,7 +6,8 @@ import { STANDING_META } from "@/lib/permissions";
 import { formatNumber, formatDate } from "@/lib/utils";
 import { analyticsService, evaluationService, staffService } from "@/services";
 import { useAsync } from "@/hooks/use-async";
-import { Card, CardHeader, PageHeader, StatCard } from "@/components/ui/card";
+import { Card, CardHeader, StatCard } from "@/components/ui/card";
+import { ToolPage } from "@/components/domain/tool-page";
 import { Tabs } from "@/components/ui/tabs";
 import { BarChart, DonutChart, LineChart, RadarChart } from "@/components/ui/charts";
 import { ProgressBar } from "@/components/ui/progress";
@@ -48,7 +49,7 @@ function Analytics() {
     return { metrics, staff, scheduled: evaluations.filter((e) => e.status !== "completed").sort((a, b) => a.evaluationDate.localeCompare(b.evaluationDate)) };
   }, [], { key: "analytics:metrics" });
 
-  if (loading) return <div className="space-y-6"><PageHeader eyebrow="Management" title="Analytics & Overview" /><SkeletonStats count={4} /><div className="grid gap-6 xl:grid-cols-2"><SkeletonCard lines={6} /><SkeletonCard lines={6} /></div></div>;
+  if (loading) return <ToolPage title="Analytics & Overview" icon={Gauge}><SkeletonStats count={4} /><div className="grid gap-6 xl:grid-cols-2"><SkeletonCard lines={6} /><SkeletonCard lines={6} /></div></ToolPage>;
   if (error || !data) return <ErrorState onRetry={reload} />;
   const m = data.metrics;
   const attention = [...data.staff].filter((s) => ["needs_improvement", "probation", "unsatisfactory"].includes(s.standing ?? "")).sort((a, b) => (a.standingScore ?? 0) - (b.standingScore ?? 0));
@@ -84,13 +85,12 @@ function Analytics() {
   ];
 
   return (
-    <div>
-      <PageHeader
-        eyebrow="Management"
-        title="Analytics & Overview"
-        description={`Team health plus deep, comprehensive metrics across the staff team, moderation workload, training, evaluations, engagement, security and portal usage. Generated ${formatDate(m.generatedAt, "datetime")}.`}
-        actions={<><Can permission="export:data"><Button variant="secondary" leftIcon={<Download className="h-4 w-4" />} onClick={exportCsv}>CSV</Button></Can><Can permission="export:data"><Button variant="secondary" leftIcon={<Download className="h-4 w-4" />} onClick={exportJson}>JSON</Button></Can><Button variant="ghost" leftIcon={<RefreshCw className="h-4 w-4" />} onClick={reload}>Refresh</Button></>}
-      />
+    <ToolPage
+      title="Analytics & Overview"
+      icon={Gauge}
+      description={`Team health plus deep, comprehensive metrics across the staff team, moderation workload, training, evaluations, engagement, security and portal usage. Generated ${formatDate(m.generatedAt, "datetime")}.`}
+      actions={<><Can permission="export:data"><Button variant="secondary" leftIcon={<Download className="h-4 w-4" />} onClick={exportCsv}>CSV</Button></Can><Can permission="export:data"><Button variant="secondary" leftIcon={<Download className="h-4 w-4" />} onClick={exportJson}>JSON</Button></Can><Button variant="ghost" leftIcon={<RefreshCw className="h-4 w-4" />} onClick={reload}>Refresh</Button></>}
+    >
 
       <Tabs<Section> variant="pills" ariaLabel="Analytics section" value={section} onChange={(v) => setSection(v)} items={sections} className="mb-6" />
 
@@ -292,6 +292,6 @@ function Analytics() {
           <Card><CardHeader title="Device mix" /><DonutChart centerValue="100%" centerLabel="sessions" data={m.portal.deviceMix.map((d, i) => ({ label: d.label, value: d.value, color: ["#a78bfa", "#60a5fa", "#34d399"][i]! }))} /></Card>
         </div>
       )}
-    </div>
+    </ToolPage>
   );
 }

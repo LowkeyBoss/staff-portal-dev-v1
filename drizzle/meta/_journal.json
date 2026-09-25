@@ -57,6 +57,13 @@
       "when": 1790252880000,
       "tag": "0007_changelog_bundle_fold",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1790700000000,
+      "tag": "0008_phase4h_training_system",
+      "breakpoints": true
     }
   ]
 }

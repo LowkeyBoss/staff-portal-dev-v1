@@ -13,5 +13,7 @@ export function normalizeAppearance(raw: (Partial<AppearanceSettings> & { linkPr
   if (base.sidebarOrientation !== "right") base.sidebarOrientation = "left";
   base.animatedBackground = { ...DEFAULT_APPEARANCE.animatedBackground, ...(base.animatedBackground ?? {}) };
   base.backToTop = { ...DEFAULT_APPEARANCE.backToTop, ...(base.backToTop ?? {}) };
+  // Fail closed: an unknown value can never enable the preview UI.
+  if (base.linkPreviewBehavior !== "hover") base.linkPreviewBehavior = "disabled";
   return base;
 }

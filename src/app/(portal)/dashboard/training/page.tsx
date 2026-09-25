@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import { BookOpenCheck, ChevronDown, Clock, GraduationCap, Lock, PlayCircle, RotateCcw, Sparkles } from "lucide-react";
 import type { TrainingModule, TrainingProgressRecord, TrainingTrack } from "@/lib/types";
 import { ROLE_META, roleRank } from "@/lib/permissions";
+import { meetsRankRequirement, requiredRank, trackAccentVars } from "@/lib/training";
 import { rankVars } from "@/config/ranks";
 import { MetaIcon } from "@/components/ui/icon";
 import { cn, daysBetween, formatDate, pluralize } from "@/lib/utils";
@@ -50,15 +51,17 @@ function Training() {
     const myRank = roleRank(user.role);
     const tracks = data.tracks.map((t) => {
       const done = t.modules.filter((m) => statusOf(data.progress, m.id)?.status === "completed").length;
-      const locked = roleRank(t.role) > myRank + 1;
-      const preview = roleRank(t.role) === myRank + 1;
+      // Rank progression: your rank and lower are open; one rank ahead is a read-only preview.
+      const required = requiredRank(t);
+      const locked = required !== null && roleRank(required) > myRank + 1;
+      const preview = required !== null && roleRank(required) === myRank + 1;
       return { track: t, done, total: t.modules.length, locked, preview };
     });
     const relevant = tracks.filter((t) => !t.locked && !t.preview);
     const totalDone = relevant.reduce((n, t) => n + t.done, 0);
     const total = relevant.reduce((n, t) => n + t.total, 0);
     const assigned = data.progress.filter((p) => p.dueDate && p.status !== "completed").sort((a, b) => a.dueDate!.localeCompare(b.dueDate!));
-    const nextUp = data.tracks.flatMap((t) => t.modules).find((m) => statusOf(data.progress, m.id)?.status === "in_progress") ?? data.tracks.filter((t) => roleRank(t.role) <= myRank).flatMap((t) => t.modules).find((m) => !statusOf(data.progress, m.id) || statusOf(data.progress, m.id)!.status === "not_started");
+    const nextUp = data.tracks.flatMap((t) => t.modules).find((m) => statusOf(data.progress, m.id)?.status === "in_progress") ?? data.tracks.filter((t) => meetsRankRequirement(t, user.role)).flatMap((t) => t.modules).find((m) => !statusOf(data.progress, m.id) || statusOf(data.progress, m.id)!.status === "not_started");
     return { tracks, totalDone, total, pct: total ? Math.round((totalDone / total) * 100) : 0, assigned, nextUp };
   }, [data, user.role]);
 
@@ -135,15 +138,16 @@ function Training() {
 
 function TrackCard({ track, done, total, locked, preview, open, onToggle, progress }: { track: TrainingTrack; done: number; total: number; locked: boolean; preview: boolean; open: boolean; onToggle(): void; progress: TrainingProgressRecord[] }) {
   const pct = Math.round((done / total) * 100);
-  const role = ROLE_META[track.role];
+  const accentVars = trackAccentVars(track);
+  const unlocksAt = requiredRank(track);
   return (
     <Card padding="none" className={cn("overflow-hidden", locked && "opacity-70")}>
       <button type="button" onClick={onToggle} aria-expanded={open} className="flex w-full items-center gap-4 p-5 text-left transition hover:bg-surface-2/50 sm:p-6">
-        <span className="rank-gradient rank-glow grid h-14 w-14 shrink-0 place-items-center rounded-2xl text-white" style={rankVars(track.role)} aria-hidden><MetaIcon name={track.icon} className="h-4 w-4" /></span>
+        <span className="rank-gradient rank-glow grid h-14 w-14 shrink-0 place-items-center rounded-2xl text-white" style={accentVars as React.CSSProperties} aria-hidden><MetaIcon name={track.icon} className="h-4 w-4" /></span>
         <span className="min-w-0 flex-1">
           <span className="flex flex-wrap items-center gap-2">
             <span className="text-lg font-semibold text-fg">{track.title}</span>
-            {locked && <Badge tone="neutral" size="sm"><Lock className="h-3 w-3" />Unlocks at {role.label}</Badge>}
+            {locked && <Badge tone="neutral" size="sm"><Lock className="h-3 w-3" />Unlocks at {unlocksAt ? ROLE_META[unlocksAt].label : "Everyone"}</Badge>}
             {preview && <Badge tone="accent" size="sm">Preview · next rank</Badge>}
             {done === total && <Badge tone="success" size="sm"><BookOpenCheck className="h-3 w-3" />Complete</Badge>}
           </span>

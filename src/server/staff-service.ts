@@ -1,8 +1,9 @@
 import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import { getDb } from "@/db";
-import { mentorships, staffAccounts, staffHistory, standingRecords, trainingProgress } from "@/db/schema";
+import { staffAccounts, staffHistory, standingRecords, trainingProgress } from "@/db/schema";
 import { ALL_MODULES, TRAINING_TRACKS } from "@/data/training";
 import { canManageRole, isRole, roleRank, type Permission } from "@/lib/permissions";
+import { meetsRankRequirement } from "@/lib/training";
 import type { Role, StaffMember, Standing, StandingPoint } from "@/lib/types";
 import { AccessError, type Authorization } from "./authorization";
 import { hashPassword, writeAudit, type AccountRow } from "./auth";
@@ -19,10 +20,9 @@ export async function loadDirectory(auth: Authorization): Promise<StaffMember[]>
   const accounts = await db.select().from(staffAccounts).orderBy(staffAccounts.id);
   const ids = accounts.map((a) => a.id);
   if (!ids.length) return [];
-  const [standing, training, mentors] = await Promise.all([
+  const [standing, training] = await Promise.all([
     db.select().from(standingRecords).where(inArray(standingRecords.staffId, ids)).orderBy(desc(standingRecords.createdAt)),
     db.select().from(trainingProgress).where(inArray(trainingProgress.staffId, ids)),
-    db.select().from(mentorships).where(and(inArray(mentorships.menteeId, ids), eq(mentorships.status, "active"))),
   ]);
   const historyByStaff = new Map<string, StandingPoint[]>();
   for (const record of standing) {
@@ -30,7 +30,7 @@ export async function loadDirectory(auth: Authorization): Promise<StaffMember[]>
     if (list.length < 12) list.push({ date: record.createdAt.toISOString(), score: null });
     historyByStaff.set(record.staffId, list);
   }
-  const relevantModules = (role: string) => new Set(TRAINING_TRACKS.filter((t) => roleRank(t.role) <= roleRank(role as Role)).flatMap((t) => t.modules.map((m) => m.id)));
+  const relevantModules = (role: string) => new Set(TRAINING_TRACKS.filter((t) => meetsRankRequirement(t, role as Role)).flatMap((t) => t.modules.map((m) => m.id)));
   const progressByStaff = new Map<string, { done: number; total: Set<string> }>();
   for (const account of accounts) {
     progressByStaff.set(account.id, { done: 0, total: relevantModules(account.rank) });
@@ -40,8 +40,6 @@ export async function loadDirectory(auth: Authorization): Promise<StaffMember[]>
     if (!entry) continue;
     if (record.status === "completed" && entry.total.has(record.moduleId)) entry.done += 1;
   }
-  const mentorByStaff = new Map<string, string>();
-  for (const assignment of mentors) mentorByStaff.set(assignment.menteeId, assignment.mentorId);
   const sensitive = auth.permissions.includes("view:sensitive_info");
   return accounts.map((account) => {
     const progress = progressByStaff.get(account.id)!;
@@ -50,7 +48,6 @@ export async function loadDirectory(auth: Authorization): Promise<StaffMember[]>
       sensitive,
       standingHistory: historyByStaff.get(account.id) ?? [],
       trainingProgress: progress.total.size ? Math.round(progress.done / progress.total.size * 100) : 0,
-      mentorId: mentorByStaff.get(account.id) ?? null,
     });
   });
 }
@@ -124,12 +121,6 @@ export async function nextStaffNumber(db: { select: ReturnType<typeof getDb>["se
 
 export async function insertStandingRecord(tx: { insert: ReturnType<typeof getDb>["insert"] }, staffId: string, standing: Standing, reason: string, notes: string, actorId: string | null, reviewAt: Date | null): Promise<void> {
   await tx.insert(standingRecords).values({ id: newId(), staffId, standing, reason, notes, createdBy: actorId, reviewAt, createdAt: new Date() });
-}
-
-/** Active academy assignment count for the per-mentor cap (maximum three). */
-export async function activeAcademyCount(db: { select: ReturnType<typeof getDb>["select"] }, mentorId: string): Promise<number> {
-  const rows = await db.select({ id: mentorships.id }).from(mentorships).where(and(eq(mentorships.mentorId, mentorId), eq(mentorships.kind, "academy"), isNull(mentorships.endedAt)));
-  return rows.length;
 }
 
 export { hashPassword };

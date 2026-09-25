@@ -242,9 +242,9 @@ test("demo governance surfaces enforce the production permission contract", asyn
 
   await t.test("training, staff administration, announcements and community triage", async () => {
     store.resetState();
-    const probeModule = "TRK-001-M01";
+    const probeAssign = { staffId: "PH-0015", trackId: "junior", moduleIds: ["junior-m1"], dueDate: null, note: null };
     await asIdentity({ rank: "senior_mod" }, async () => {
-      await assert.rejects(() => trainingService.mockTrainingService.assign("PH-0015", probeModule, null, "PH-0001"), DemoAccessError, "senior holds neither manage:training nor team:assign_training");
+      await assert.rejects(() => trainingService.mockTrainingService.assign(probeAssign), DemoAccessError, "senior holds neither assign:training nor team:assign_training");
       await assert.rejects(() => staffService.mockStaffService.add({ username: "newmod", displayName: "New", discordUsername: "new", discordId: "123456789012345678", tempPassword: "Temporary123", role: "junior_mod", pronouns: "", timezone: "UTC" }, "PH-0001"), DemoAccessError, "manage:staff gates hiring");
       await assert.rejects(() => staffService.mockStaffService.changeRole("PH-0015", "moderator", "PH-0001", null), DemoAccessError, "manage:staff gates rank changes");
       await assert.rejects(() => staffService.mockStaffService.changeStanding("PH-0015", "good", 8, "PH-0001", null), DemoAccessError, "senior lacks manage:standing");
@@ -256,9 +256,9 @@ test("demo governance surfaces enforce the production permission contract", asyn
       await assert.rejects(() => community.mockSuggestionService.updateStatus(store.getState().suggestions[0].id, "in_development"), DemoAccessError, "manage:suggestions is admin-level");
     });
     await asIdentity({ rank: "admin" }, async () => {
-      await trainingService.mockTrainingService.assign("PH-0015", probeModule, null, "PH-0002");
-      assert.ok(store.getState().trainingProgress.some((p) => p.staffId === "PH-0015" && p.moduleId === probeModule && p.assignedBy === "PH-0002"));
-      await assert.rejects(() => trainingService.mockTrainingService.assign("PH-0002", probeModule, null, "PH-0002"), DemoAccessError, "rank ceiling blocks assigning training to a peer admin");
+      await trainingService.mockTrainingService.assign(probeAssign);
+      assert.ok(store.getState().trainingProgress.some((p) => p.staffId === "PH-0015" && p.moduleId === "junior-m1" && p.assignedBy === "PH-0001"));
+      await assert.rejects(() => trainingService.mockTrainingService.assign({ ...probeAssign, staffId: "PH-0002" }), DemoAccessError, "rank ceiling blocks assigning training to a peer admin");
       await staffService.mockStaffService.add({ username: "newmod", displayName: "New", discordUsername: "new", discordId: "123456789012345678", tempPassword: "Temporary123", role: "junior_mod", pronouns: "", timezone: "UTC" }, "PH-0002");
       assert.ok(store.getState().staff.some((s) => s.username === "newmod"));
       await assert.rejects(() => staffService.mockStaffService.add({ username: "newowner", displayName: "Owner?", discordUsername: "own", discordId: "123456789012345679", tempPassword: "Temporary123", role: "owner", pronouns: "", timezone: "UTC" }, "PH-0002"), /below your own/, "admins cannot mint owners");
@@ -272,28 +272,103 @@ test("demo governance surfaces enforce the production permission contract", asyn
     });
   });
 
-  await t.test("mentorship assignments need manage:mentorship with the rank ceiling", async () => {
+  await t.test("individual mentor pairing is retired: no service surface remains", async () => {
+    store.resetState();
+    for (const method of ["listMentorships", "assignMentor", "extendAssignment", "graduate", "endAssignment"]) {
+      assert.equal(governance.mockMentorshipService[method], undefined, `mentorshipService.${method} must be gone (item 2: manual mentor assignment removed)`);
+    }
+    assert.equal(store.getState().mentorships, undefined, "the mock store no longer keeps a mentorship pair list");
+    assert.ok(store.getState().staff.every((member) => !("mentorId" in member)), "staff records carry no individual mentor field");
+  });
+
+  await t.test("training assignment enforces permissions, the rank ceiling and the rank progression", async () => {
+    store.resetState();
+    const junior = () => store.getState().staff.find((s) => s.id === "PH-0019");
+    const input = { staffId: "PH-0019", trackId: "junior", moduleIds: ["junior-m1"], dueDate: null, note: null };
+
+    await asIdentity({ rank: "junior_mod" }, async () => {
+      await assert.rejects(() => trainingService.mockTrainingService.assign(input), DemoAccessError, "plain members cannot assign training");
+      await assert.rejects(() => trainingService.mockTrainingService.unassign("TA-SEED-1", "no longer needed"), DemoAccessError, "plain members cannot unassign training");
+    });
+
+    await asIdentity({ rank: "senior_mod" }, async () => {
+      await assert.rejects(() => trainingService.mockTrainingService.assign(input), DemoAccessError, "assigning needs assign:training, which seniors do not hold");
+      const rows = await trainingService.mockTrainingService.listAssignmentLog();
+      assert.ok(Array.isArray(rows), "seniors can read the team training log");
+    });
+
+    await asIdentity({ rank: "admin" }, async () => {
+      // Rank progression: a junior moderator can never be given a higher-rank module.
+      await assert.rejects(
+        () => trainingService.mockTrainingService.assign({ ...input, trackId: "admin", moduleIds: ["admin-m1"] }),
+        /rank|progression|eligible/i,
+        "a track above the member's rank is refused server-side, not only in the picker",
+      );
+      const created = await trainingService.mockTrainingService.assign(input);
+      assert.ok(created.some((row) => row.trackId === "junior" && row.moduleIds.includes("junior-m1")), "an eligible module is assigned");
+      const active = await trainingService.mockTrainingService.listAssignments({ staffId: "PH-0019", status: "active" });
+      assert.ok(active.length > 0, "the assignment is listed for the member");
+      const overview = await trainingService.mockTrainingService.memberOverview("PH-0019");
+      assert.ok(overview.assigned.length > 0, "the member overview surfaces the active assignment");
+      // Unassignment keeps history and requires a reason.
+      const assignment = active[0];
+      await assert.rejects(() => trainingService.mockTrainingService.unassign(assignment.id, "no"), /reason/i, "a short reason is refused");
+      await trainingService.mockTrainingService.unassign(assignment.id, "Priorities changed for this quarter");
+      const log = await trainingService.mockTrainingService.listAssignmentLog({ staffId: "PH-0019" });
+      const removed = log.find((row) => row.assignment.id === assignment.id);
+      assert.equal(removed.assignment.status, "unassigned", "the removed assignment stays in the log as history");
+      assert.match(removed.assignment.unassignReason, /Priorities changed/, "the reason is recorded");
+      assert.ok(removed.assignment.events.some((event) => event.kind === "unassigned"), "the event log records the removal");
+      assert.equal(junior().mentorId, undefined, "no mentor field is written by the training flow");
+    });
+  });
+
+  await t.test("the Training Builder is permission-gated, enforces lifecycle rules and hides archived content from members", async () => {
     store.resetState();
     await asIdentity({ rank: "senior_mod" }, async () => {
-      await assert.rejects(() => governance.mockMentorshipService.assignMentor("PH-0015", "PH-0005", "PH-0001"), DemoAccessError, "manage:mentorship is admin-level");
-      const assignment = store.getState().mentorships.find((m) => m.menteeId === "PH-0015");
-      await assert.rejects(() => governance.mockMentorshipService.extendAssignment(assignment.id), DemoAccessError);
-      await assert.rejects(() => governance.mockMentorshipService.graduate(assignment.id), DemoAccessError);
-      await assert.rejects(() => governance.mockMentorshipService.endAssignment(assignment.id, "done"), DemoAccessError);
-      const mentorships = await governance.mockMentorshipService.listMentorships();
-      assert.ok(Array.isArray(mentorships), "senior holds view:mentorship for the assignment list");
-    });
-    await asIdentity({ rank: "junior_mod" }, async () => {
-      await assert.rejects(() => governance.mockMentorshipService.listMentorships(), DemoAccessError, "juniors lack view:mentorship");
+      await assert.rejects(() => trainingService.mockTrainingService.listCatalog(), DemoAccessError, "view:training_builder is admin-level");
     });
     await asIdentity({ rank: "admin" }, async () => {
-      await governance.mockMentorshipService.assignMentor("PH-0015", "PH-0005", "PH-0002");
-      assert.equal(store.getState().staff.find((s) => s.id === "PH-0015").mentorId, "PH-0005");
-      const assignment = store.getState().mentorships.find((m) => m.menteeId === "PH-0015");
-      await governance.mockMentorshipService.extendAssignment(assignment.id);
-      assert.ok(store.getState().mentorships.find((m) => m.id === assignment.id).extendedUntil, "admin extends below-rank assignments");
-      const mentorships = await governance.mockMentorshipService.listMentorships();
-      assert.ok(mentorships.length > 0, "view:mentorship lists assignments");
+      const catalog = await trainingService.mockTrainingService.listCatalog();
+      assert.ok(catalog.some((track) => track.status === "draft"), "the builder sees drafts");
+      assert.ok(catalog.some((track) => track.status === "archived"), "the builder sees archived content");
+
+      const created = await trainingService.mockTrainingService.saveTrack({ title: "Advanced appeal writing", description: "Draft track", requirement: { kind: "rank", role: "moderator" } });
+      assert.equal(created.status, "draft", "a new track always starts as a draft");
+      await assert.rejects(() => trainingService.mockTrainingService.setTrackStatus(created.id, "published"), /module/i, "a track without published modules cannot be published");
+
+      const lesson = await trainingService.mockTrainingService.saveModule({
+        trackId: created.id, title: "Appeal intake", type: "lesson",
+        sections: [{ heading: "Intake", body: "Read the appeal, check the evidence, then decide whether it is in scope. ".repeat(20) }],
+      });
+      assert.equal(lesson.status, "draft", "a new module starts as a draft");
+      assert.ok(lesson.durationMinutes >= 1, "duration is derived from the authored content");
+      await assert.rejects(
+        () => trainingService.mockTrainingService.saveModule({ trackId: created.id, title: "Broken quiz", type: "quiz", quiz: [] }),
+        /question/i,
+        "a quiz without questions is refused",
+      );
+      await trainingService.mockTrainingService.setModuleStatus(lesson.id, "published");
+      const published = await trainingService.mockTrainingService.setTrackStatus(created.id, "published");
+      assert.equal(published.status, "published");
+
+      // Members see the published course, never the drafts or archive.
+      await asIdentity({ rank: "moderator" }, async () => {
+        const visible = await trainingService.mockTrainingService.getTracks();
+        assert.ok(visible.some((track) => track.id === created.id), "published tracks reach members");
+        assert.ok(visible.every((track) => track.status === "published"), "drafts and archived tracks are never served to members");
+      });
+
+      await trainingService.mockTrainingService.setTrackStatus(created.id, "archived");
+      await asIdentity({ rank: "moderator" }, async () => {
+        const visible = await trainingService.mockTrainingService.getTracks();
+        assert.ok(!visible.some((track) => track.id === created.id), "an archived track disappears from the member view");
+      });
+      await assert.rejects(() => trainingService.mockTrainingService.deleteTrack("junior"), /active assignment/i, "delete is refused while a track has active assignments");
+      await trainingService.mockTrainingService.setTrackStatus(created.id, "draft");
+      await trainingService.mockTrainingService.deleteTrack(created.id);
+      const after = await trainingService.mockTrainingService.listCatalog();
+      assert.ok(!after.some((track) => track.id === created.id), "a track with no active assignments can be deleted");
     });
   });
 
@@ -389,7 +464,8 @@ test("UI permission surfaces and loading labels match the audit contract (source
 
   // Deliverable 7: production tool list includes the two new guarded surfaces.
   const toolsPage = source("src/app/(portal)/dashboard/tools/page.tsx");
-  assert.match(toolsPage, /"appearance", "sessions", "login-history"\]/, "sessions and login-history are production tools");
+  assert.match(toolsPage, /"appearance", "sessions", "login-history"/, "sessions and login-history are production tools");
+  assert.match(toolsPage, /"training-builder"\]/, "the Training Builder is a production tool, not demo-only");
   assert.ok((toolsPage.match(/can\("view:audit"\) \? auditService\.stats\(\)/g) ?? []).length >= 2, "both the summary and the export gate audit stats on view:audit");
 
   // Deliverable 3/9: mentorship warning UI — Warn gate and record deep link.

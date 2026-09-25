@@ -49,12 +49,10 @@ export const mockTeamService: TeamService = {
     };
     state.teams.push(team);
     (team.mentorIds ?? []).forEach((m) => pushNotification(m, "system", "You now lead a team", `You've been made a mentor of ${team.name}.`, "/dashboard/teams"));
-    team.memberIds.forEach((m) => {
-      const s = findStaff(m);
-      if (s) s.mentorId = team.mentorIds[0] ?? s.mentorId;
-      pushNotification(m, "system", "You joined a team", `You're now part of ${team.name}.`, "/dashboard/teams");
-    });
-    pushAudit({ actorId, action: "mentorship.assigned", targetType: "staff", severity: "notice", summary: `Created team “${team.name}”`, detail: `${team.mentorIds.length} mentor(s), ${team.memberIds.length} member(s)` });
+    team.memberIds.forEach((m) => pushNotification(m, "system", "You joined a team", `You're now part of ${team.name}.`, "/dashboard/teams"));
+    // Evaluation ownership follows the team's lead mentor, not a stored pairing.
+    team.memberIds.forEach((m) => void ensureSchedules(m, team.mentorIds[0] ?? null));
+    pushAudit({ actorId, action: "team.created", targetType: "staff", severity: "notice", summary: `Created team “${team.name}”`, detail: `${team.mentorIds.length} mentor(s), ${team.memberIds.length} member(s)` });
     commit();
     return clone(team);
   },
@@ -66,7 +64,7 @@ export const mockTeamService: TeamService = {
     if (!team) throw new Error("Team not found.");
     Object.assign(team, patch);
     if (patch.name) team.slug = slugify(patch.name);
-    pushAudit({ actorId, action: "mentorship.assigned", targetType: "staff", severity: "info", summary: `Updated team “${team.name}”`, detail: Object.keys(patch).join(", ") });
+    pushAudit({ actorId, action: "team.updated", targetType: "staff", severity: "info", summary: `Updated team “${team.name}”`, detail: Object.keys(patch).join(", ") });
     commit();
     return clone(team);
   },
@@ -77,7 +75,7 @@ export const mockTeamService: TeamService = {
     const team = getState().teams.find((t) => t.id === teamId);
     if (!team) throw new Error("Team not found.");
     team.archived = archived;
-    pushAudit({ actorId, action: "mentorship.assigned", targetType: "staff", severity: "warning", summary: `${archived ? "Archived" : "Restored"} team “${team.name}”` });
+    pushAudit({ actorId, action: "team.archived", targetType: "staff", severity: "warning", summary: `${archived ? "Archived" : "Restored"} team “${team.name}”` });
     commit();
     return clone(team);
   },
@@ -89,11 +87,7 @@ export const mockTeamService: TeamService = {
     const team = state.teams.find((t) => t.id === teamId);
     if (!team) throw new Error("Team not found.");
     state.teams = state.teams.filter((t) => t.id !== teamId);
-    team.memberIds.forEach((m) => {
-      const s = findStaff(m);
-      if (s) s.mentorId = null;
-    });
-    pushAudit({ actorId, action: "mentorship.assigned", targetType: "staff", severity: "critical", summary: `Deleted team “${team.name}”` });
+    pushAudit({ actorId, action: "team.deleted", targetType: "staff", severity: "critical", summary: `Deleted team “${team.name}”` });
     commit();
   },
 
@@ -111,16 +105,10 @@ export const mockTeamService: TeamService = {
     });
     team.memberIds = memberIds;
     added.forEach((m) => {
-      const s = findStaff(m);
-      if (s) s.mentorId = team.mentorIds[0] ?? null;
       pushNotification(m, "system", "Team assignment", `You've been added to ${team.name}.`, "/dashboard/teams");
       void ensureSchedules(m, team.mentorIds[0] ?? null);
     });
-    removed.forEach((m) => {
-      const s = findStaff(m);
-      if (s && s.mentorId && team.mentorIds.includes(s.mentorId)) s.mentorId = null;
-    });
-    pushAudit({ actorId, action: "mentorship.assigned", targetType: "staff", targetId: teamId, severity: "notice", summary: `Updated members of “${team.name}”`, detail: `+${added.length} / -${removed.length}` });
+    pushAudit({ actorId, action: "team.members_changed", targetType: "staff", targetId: teamId, severity: "notice", summary: `Updated members of “${team.name}”`, detail: `+${added.length} / -${removed.length}` });
     commit();
     return clone(team);
   },
@@ -132,12 +120,11 @@ export const mockTeamService: TeamService = {
     if (!team) throw new Error("Team not found.");
     const added = mentorIds.filter((m) => !team.mentorIds.includes(m));
     team.mentorIds = mentorIds;
-    team.memberIds.forEach((m) => {
-      const s = findStaff(m);
-      if (s) s.mentorId = mentorIds[0] ?? null;
-    });
+    // Existing evaluation slots follow the new lead mentor so a missed-quarter
+    // warning is filed against the person now responsible for it.
+    team.memberIds.forEach((m) => void ensureSchedules(m, mentorIds[0] ?? null));
     added.forEach((m) => pushNotification(m, "system", "You're now a mentor", `You lead ${team.name}. The Mentorship page is now available to you.`, "/dashboard/mentorship"));
-    pushAudit({ actorId, action: "mentorship.assigned", targetType: "staff", targetId: teamId, severity: "notice", summary: `Set mentors for “${team.name}”`, detail: mentorIds.map(staffName).join(", ") });
+    pushAudit({ actorId, action: "team.mentors_changed", targetType: "staff", targetId: teamId, severity: "notice", summary: `Set mentors for “${team.name}”`, detail: mentorIds.map(staffName).join(", ") });
     commit();
     return clone(team);
   },
@@ -213,7 +200,11 @@ export const mockTeamService: TeamService = {
     await delay(0.5);
     let rows = getState().schedules;
     if (filter.staffId) rows = rows.filter((r) => r.staffId === filter.staffId);
-    if (filter.mentorId) rows = rows.filter((r) => r.mentorId === filter.mentorId);
+    if (filter.mentorId) {
+      // Query filter, not stored relationship: "the slots I own as a team mentor".
+      const mine = new Set(getState().teams.filter((t) => t.mentorIds.includes(filter.mentorId!)).flatMap((t) => t.memberIds));
+      rows = rows.filter((r) => r.mentorId === filter.mentorId || mine.has(r.staffId));
+    }
     if (filter.publishedOnly) rows = rows.filter((r) => r.published);
     return clone(rows).sort((a, b) => a.scheduledFor.localeCompare(b.scheduledFor));
   },

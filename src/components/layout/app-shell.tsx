@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Avatar } from "@/components/ui/avatar";
 import { AmbientBackground, Logo } from "@/components/domain/logo";
 import { BackToTop } from "./back-to-top";
+import { LinkPreviewLayer } from "@/components/domain/link-preview";
 import { ShellLink } from "./shell-link";
 import { Sidebar } from "./sidebar";
 import { TopBar } from "./topbar";
@@ -240,6 +241,8 @@ export function AppShell({ children }: { children: ReactNode }) {
       <GlobalSearch open={searchOpen} onClose={() => setSearchOpen(false)} />
       <SessionGuard />
       <BackToTop />
+      {/* In-app link destination previews: opt-in per account, disabled by default. */}
+      <LinkPreviewLayer />
       {realUser && (
         <p className="sr-only" aria-live="polite">
           Signed in as {realUser.displayName}. {impersonating ? `Impersonating ${impersonating.displayName} in read-only mode.` : ""}

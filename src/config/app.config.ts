@@ -139,7 +139,7 @@ export const APP_CONFIG: AppConfig = {
 
   // Bump when the mock state shape changes so stored demo data is reseeded.
   // 11: acknowledgement and isolated-draft collaboration shape.
-  mock: { minDelayMs: 200, maxDelayMs: 560, seedVersion: 11 },
+  mock: { minDelayMs: 200, maxDelayMs: 560, seedVersion: 12 },
 
   storage: {
     session: "ph.session",

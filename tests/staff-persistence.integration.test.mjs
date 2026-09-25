@@ -17,7 +17,7 @@ import { loader } from "./helpers/load-ts.mjs";
 
 const url = process.env.TEST_DATABASE_URL;
 
-test("PostgreSQL: staff data, evaluations, standing separation, training, mentorship, records, changelogs", { skip: !url }, async (t) => {
+test("PostgreSQL: staff data, evaluations, standing separation, training, records, changelogs", { skip: !url }, async (t) => {
   assert.match(new URL(url).pathname, /^\/phase4_test[a-zA-Z0-9_]*$/);
   const schemaName = `phase4_test_${randomUUID().replaceAll("-", "")}`;
   const pool = new pg.Pool({ connectionString: url, options: `-c search_path=${schemaName},public` });
@@ -37,7 +37,8 @@ test("PostgreSQL: staff data, evaluations, standing separation, training, mentor
       admin: load("src/app/api/staff/administration/route.ts"),
       evaluations: load("src/app/api/evaluations/route.ts"),
       training: load("src/app/api/training/route.ts"),
-      mentorship: load("src/app/api/mentorship/route.ts"),
+      catalog: load("src/app/api/training/catalog/route.ts"),
+      assignments: load("src/app/api/training/assignments/route.ts"),
       records: load("src/app/api/records/route.ts"),
       settings: load("src/app/api/settings/route.ts"),
       changelogs: load("src/app/api/changelogs/route.ts"),
@@ -159,47 +160,85 @@ test("PostgreSQL: staff data, evaluations, standing separation, training, mentor
       assert.equal(audits.rows[0].n, 1);
     });
 
-    await t.test("training progress: self service, admin assignment, curriculum validation", async () => {
-      assert.equal(await status(endpoints.training.POST(request("moderator", "POST", { action: "complete", moduleId: "junior-m99", score: 90 }))), 400, "unknown module rejected");
-      assert.equal(await status(endpoints.training.POST(request("moderator", "POST", { action: "assign", staffId: "junior_mod", moduleId: "junior-m1" }))), 403, "member cannot assign to others");
+    await t.test("training progress: self service against the live catalog, assignment through the team API", async () => {
+      // Unknown/archived modules fail closed rather than being taken from a hard-coded list.
+      assert.equal(await status(endpoints.training.POST(request("moderator", "POST", { action: "complete", moduleId: "junior-m99", score: 90 }))), 404, "unknown module rejected");
       const started = await json(endpoints.training.POST(request("junior_mod", "POST", { action: "start", moduleId: "junior-m1" })));
-      void started;
+      assert.equal(started.progress.status, "in_progress");
       const list = await json(endpoints.training.GET(request("junior_mod", "GET", undefined, "/api/training?staffId=junior_mod")));
       assert.ok(list.progress.some((p) => p.status === "in_progress"), "module started");
       assert.equal(await status(endpoints.training.GET(request("junior_mod", "GET", undefined, "/api/training?staffId=moderator"))), 403, "cannot view another member's progress without the permission");
       const seniorView = await json(endpoints.training.GET(request("senior_mod", "GET", undefined, "/api/training?staffId=junior_mod")));
       assert.ok(Array.isArray(seniorView.progress));
-      const assigned = await json(endpoints.training.POST(request("admin", "POST", { action: "assign", staffId: "junior_mod", moduleId: "junior-m2", dueDate: "2026-12-01" })));
-      void assigned;
+
+      // Assignment requires the training grant, the ceiling and a published track — the
+      // old /api/training assign action no longer exists.
+      assert.equal(await status(endpoints.training.POST(request("moderator", "POST", { action: "assign", staffId: "junior_mod", moduleId: "junior-m1" }))), 400, "the legacy assign action is gone");
+      assert.equal(await status(endpoints.assignments.POST(request("moderator", "POST", { action: "assign", staffId: "junior_mod", trackId: "junior", moduleIds: ["junior-m1"] }))), 403, "members cannot assign training");
+      assert.equal(await status(endpoints.assignments.POST(request("admin", "POST", { action: "assign", staffId: "owner", trackId: "junior", moduleIds: ["junior-m1"] }))), 403, "the rank ceiling blocks assigning to the owner");
+      const invalid = await status(endpoints.assignments.POST(request("admin", "POST", { action: "assign", staffId: "junior_mod", trackId: "junior", moduleIds: [] })));
+      assert.equal(invalid, 400, "at least one module is required");
+
+      const assigned = await json(endpoints.assignments.POST(request("admin", "POST", { action: "assign", staffId: "junior_mod", trackId: "junior", moduleIds: ["junior-m1"], dueDate: "2026-12-01", note: "Academy prep" })));
+      assert.equal(assigned.assignments.length, 1);
       const afterAssign = await json(endpoints.training.GET(request("admin", "GET", undefined, "/api/training?staffId=junior_mod")));
-      assert.ok(afterAssign.progress.some((p) => p.assignedBy === "admin"));
+      assert.ok(afterAssign.progress.some((p) => p.assignedBy === "admin"), "assignment records who assigned the module");
+      const rows = await json(endpoints.assignments.GET(request("admin", "GET", undefined, "/api/training/assignments?view=log&staffId=junior_mod")));
+      assert.equal(rows.log.length, 1);
+      assert.equal(rows.log[0].track.id, "junior");
+      assert.equal(rows.log[0].modules[0].id, "junior-m1");
+      assert.ok(rows.log[0].staff.id === "junior_mod" && rows.log[0].staff.displayName, "log rows carry the real staff directory projection");
+      assert.ok(rows.log[0].assignedByStaff.id === "admin");
+
+      // Completing the assigned module closes the assignment and lands in the completion history.
+      const completed = await json(endpoints.training.POST(request("junior_mod", "POST", { action: "complete", moduleId: "junior-m1", score: 88 })));
+      assert.equal(completed.progress.status, "completed");
+      assert.equal(completed.progress.score, 88);
+      const closed = await json(endpoints.assignments.GET(request("admin", "GET", undefined, "/api/training/assignments?staffId=junior_mod")));
+      assert.equal(closed.assignments[0].status, "completed", "assignment completes when its modules are done");
+      const completions = await json(endpoints.assignments.GET(request("admin", "GET", undefined, "/api/training/assignments?view=completions&staffId=junior_mod")));
+      assert.ok(completions.completions.some((row) => row.module.id === "junior-m1" && row.score === 88), "completed training is logged");
+      assert.equal(await status(endpoints.assignments.GET(request("moderator", "GET", undefined, "/api/training/assignments?staffId=junior_mod"))), 403, "plain members cannot read another member's assignments");
     });
 
-    await t.test("academy rules: mentor eligibility, three mentee cap, graduation promotes", async () => {
-      assert.equal(await status(endpoints.mentorship.POST(request("moderator", "POST", { action: "assign", menteeId: "junior_mod", mentorId: "senior_mod", kind: "academy" }))), 403, "members lack manage:mentorship");
-      assert.equal(await status(endpoints.mentorship.POST(request("admin", "POST", { action: "assign", menteeId: "moderator", mentorId: "moderator", kind: "academy" }))), 400, "academy mentee must be a junior");
-      assert.equal(await status(endpoints.mentorship.POST(request("admin", "POST", { action: "assign", menteeId: "junior_mod", mentorId: "moderator", kind: "academy" }))), 400, "mentor must be senior or above");
-      const first = await status(endpoints.mentorship.POST(request("admin", "POST", { action: "assign", menteeId: "junior_mod", mentorId: "senior_mod", kind: "academy" })));
-      assert.equal(first, 200);
-      // Create three more juniors to test the cap (senior already has one).
-      for (const name of ["j2", "j3", "j4"]) {
-        const [account] = await db.insert(schema.staffAccounts).values({ id: name, modId: name, username: name, displayName: name, rank: "junior_mod", passwordHash: auth.hashPassword("TestOnlyPassword123") }).returning();
-        tokens[name] = (await auth.createSession(account, { device: "d", location: "l", ip: "192.0.2.9" })).token;
-      }
-      assert.equal(await status(endpoints.mentorship.POST(request("admin", "POST", { action: "assign", menteeId: "j2", mentorId: "senior_mod", kind: "academy" }))), 200);
-      assert.equal(await status(endpoints.mentorship.POST(request("admin", "POST", { action: "assign", menteeId: "j3", mentorId: "senior_mod", kind: "academy" }))), 200);
-      assert.equal(await status(endpoints.mentorship.POST(request("admin", "POST", { action: "assign", menteeId: "j4", mentorId: "senior_mod", kind: "academy" }))), 409, "fourth active mentee exceeds the cap of three");
-      // Extension cap: two week steps up to eight extra weeks, then rejected.
-      const list = await json(endpoints.mentorship.GET(request("admin")));
-      const juniorAssignment = list.mentorships.find((a) => a.menteeId === "junior_mod" && a.status === "active");
-      for (let i = 0; i < 4; i++) assert.equal(await status(endpoints.mentorship.POST(request("admin", "POST", { action: "extend", mentorshipId: juniorAssignment.id }))), 200, `extension ${i + 1} within the eight week cap`);
-      assert.equal(await status(endpoints.mentorship.POST(request("admin", "POST", { action: "extend", mentorshipId: juniorAssignment.id }))), 400, "beyond eight total extension weeks");
-      // Graduation promotes to moderator and writes history + audit.
-      const graduated = await json(endpoints.mentorship.POST(request("admin", "POST", { action: "graduate", mentorshipId: juniorAssignment.id, note: "Completed the program." })));
-      assert.equal(graduated.promotedTo, "moderator");
-      assert.equal((await pool.query("SELECT rank FROM staff_accounts WHERE id='junior_mod'")).rows[0].rank, "moderator");
-      assert.equal((await pool.query("SELECT count(*)::int AS n FROM staff_history WHERE staff_id='junior_mod' AND type='promotion'")).rows[0].n, 1);
-      assert.ok((await json(endpoints.mentorship.GET(request("senior_mod")))).mentorships.some((a) => a.status === "graduated"));
+    await t.test("training builder: permission gates, lifecycle, rank progression and unassignment", async () => {
+      assert.equal(await status(endpoints.catalog.GET(request("junior_mod", "GET", undefined, "/api/training/catalog?view=builder"))), 403, "the builder needs view:training_builder");
+      const builder = await json(endpoints.catalog.GET(request("admin", "GET", undefined, "/api/training/catalog?view=builder")));
+      assert.ok(builder.tracks.some((track) => track.id === "junior"), "the authored curriculum is seeded into the database");
+      assert.equal(await status(endpoints.catalog.POST(request("moderator", "POST", { entity: "track", title: "Nope", description: "", requirement: { kind: "everyone" } }))), 403, "creating tracks needs create:training_tracks");
+
+      const track = await json(endpoints.catalog.POST(request("admin", "POST", { entity: "track", title: "Escalation handling", description: "Provisional", requirement: { kind: "everyone" } })));
+      assert.equal(track.track.status, "draft");
+      assert.equal(await status(endpoints.catalog.PATCH(request("admin", "PATCH", { entity: "track", id: track.track.id, status: "published" }))), 409, "a track without published modules cannot be published");
+      const courseModule = await json(endpoints.catalog.POST(request("admin", "POST", { entity: "module", trackId: track.track.id, title: "First response", type: "article", sections: [{ heading: "Start", body: "Read the ticket fully before replying." }] })));
+      assert.ok(courseModule.module.durationMinutes >= 1, "duration is derived from content");
+      assert.equal(await status(endpoints.catalog.POST(request("admin", "POST", { entity: "module", trackId: track.track.id, title: "Broken quiz", type: "quiz" }))), 400, "a quiz without questions is rejected");
+      await endpoints.catalog.PATCH(request("admin", "PATCH", { entity: "module", id: courseModule.module.id, status: "published" }));
+      assert.equal((await json(endpoints.catalog.PATCH(request("admin", "PATCH", { entity: "track", id: track.track.id, status: "published" })))).track.status, "published");
+
+      // Members only ever receive published content; drafts and archives are builder-only.
+      const memberView = await json(endpoints.catalog.GET(request("junior_mod", "GET", undefined, "/api/training/catalog?view=member")));
+      assert.ok(memberView.tracks.every((entry) => entry.status === "published"), "members never receive drafts or archives");
+      assert.ok(memberView.tracks.some((entry) => entry.id === track.track.id), "the published track is visible to members");
+
+      // Rank progression: junior content for a junior, never higher-rank content.
+      assert.equal(await status(endpoints.assignments.POST(request("admin", "POST", { action: "assign", staffId: "junior_mod", trackId: "admin", moduleIds: ["admin-m1"] }))), 403, "higher-rank training is refused server-side");
+
+      const live = await json(endpoints.assignments.POST(request("admin", "POST", { action: "assign", staffId: "junior_mod", trackId: "junior", moduleIds: ["junior-m2"] })));
+      const assignmentId = live.assignments[0].id;
+      assert.equal(await status(endpoints.assignments.POST(request("admin", "POST", { action: "unassign", assignmentId, reason: "no" }))), 400, "a reason is required");
+      await endpoints.assignments.POST(request("admin", "POST", { action: "unassign", assignmentId, reason: "Reworking the onboarding order." }));
+      const log = await json(endpoints.assignments.GET(request("admin", "GET", undefined, "/api/training/assignments?view=log&staffId=junior_mod")));
+      const removed = log.log.find((row) => row.assignment.id === assignmentId);
+      assert.equal(removed.assignment.status, "unassigned", "unassignment is history, not deletion");
+      assert.equal(removed.assignment.unassignReason, "Reworking the onboarding order.");
+      assert.ok(removed.assignment.events.some((event) => event.kind === "assigned") && removed.assignment.events.some((event) => event.kind === "unassigned"), "both events are on the record");
+
+      // Deleting a track with live assignments is refused; a clean draft is removable.
+      assert.equal(await status(endpoints.catalog.DELETE(request("admin", "DELETE", { entity: "track", id: "junior" }))), 409, "a track with active assignments cannot be deleted");
+      assert.equal(await status(endpoints.catalog.DELETE(request("admin", "DELETE", { entity: "track", id: track.track.id }))), 200);
+      const audits = await pool.query("SELECT count(*)::int AS n FROM audit_logs WHERE action LIKE 'training.%'");
+      assert.ok(audits.rows[0].n >= 3, "training administration is audited");
     });
 
     await t.test("records: mentor warnings, private notes, self visibility, resolution", async () => {

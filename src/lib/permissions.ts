@@ -210,7 +210,20 @@ export type Permission =
   | "team:commend"
   | "team:change_rank"
   | "team:schedule_evaluation"
-  | "team:publish_evaluation";
+  | "team:publish_evaluation"
+  /* Training system (Training Builder + team training management) */
+  | "view:team_training"
+  | "view:training_builder"
+  | "create:training_tracks"
+  | "edit:training_tracks"
+  | "publish:training_tracks"
+  | "archive:training_tracks"
+  | "create:training_modules"
+  | "edit:training_modules"
+  | "publish:training_modules"
+  | "archive:training_modules"
+  | "assign:training"
+  | "unassign:training";
 
 const BASE: Permission[] = [
   "view:teams",
@@ -221,6 +234,8 @@ const BASE: Permission[] = [
 ];
 const SENIOR: Permission[] = [
   ...BASE, "view:tools", "view:staff_history", "view:team_standings", "view:mentorship", "manage:requests", "manage:warnings", "team:post_bulletin", "team:commend",
+  // Mentors read their team's training log; assigning stays an Admin grant.
+  "view:team_training",
   // Resource authoring: Senior Moderator and above may create and publish their own resources.
   "view:resource_manager", "create:resources", "publish:own_resources", "restore:resource_versions",
   "view:staff_applications",
@@ -235,6 +250,10 @@ const ADMIN: Permission[] = [
   "manage:resources", "view:article_manager", "manage:other_authors_articles",
   "view:calendar_manager", "manage:calendar_events",
   "view:staff_applications_bypass",
+  // Training system: start-to-finish authority over curriculum and assignments.
+  "view:training_builder", "create:training_tracks", "edit:training_tracks", "publish:training_tracks", "archive:training_tracks",
+  "create:training_modules", "edit:training_modules", "publish:training_modules", "archive:training_modules",
+  "assign:training", "unassign:training",
 ];
 const OWNER: Permission[] = [
   ...ADMIN, "view:ip_details", "view:login_history", "manage:staff_records", "delete:staff_records", "delete:staff_history", "manage:changelog", "manage:animated_backgrounds", "manage:admins", "manage:permissions", "manage:portal", "manage:teams",

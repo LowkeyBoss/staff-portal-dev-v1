@@ -57,9 +57,17 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[] = [], options:
     const startedGeneration = generation;
     const warm = key && cache.has(key) ? (cache.get(key) as T) : null;
 
-    // Paint cached data instantly, then revalidate quietly behind it.
+    // Paint cached (or already-loaded) data instantly, then revalidate quietly behind it.
+    //
+    // `loading` is only true when there is nothing on screen yet. A revalidation that
+    // blanks a mounted subtree would unmount and remount its children — which restarts
+    // their own requests, writing to the store and re-triggering the revalidation: an
+    // endless skeleton. Keeping the painted data mounted breaks that cycle.
     // eslint-disable-next-line react-hooks/set-state-in-effect -- Starting the request is the intentional transition into its pending state.
-    setState((s) => ({ data: warm ?? s.data, loading: warm === null, error: null, errorCode: null, errorStatus: null }));
+    setState((s) => {
+      const visible = warm ?? s.data;
+      return { data: visible, loading: visible === null, error: null, errorCode: null, errorStatus: null };
+    });
 
     const run = (): Promise<T> => {
       try {

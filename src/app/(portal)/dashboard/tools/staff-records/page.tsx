@@ -236,10 +236,20 @@ function RecordDetail({ detail, targets, busy, actionError, canEdit, canResolve,
 function ResolveDialog({ record, busy, error, name, onClose, onSubmit }: { record: InternalStaffRecord | null; busy: boolean; error: string | null; name(id: string): string; onClose(): void; onSubmit(value: string): void }) {
   const me = useCurrentUser();
   const [value, setValue] = useState("");
-  const recordId = record?.id;
-  // Reset the outcome draft whenever a different record starts resolving.
-  const [lastId, setLastId] = useState(recordId ?? "");
-  if (recordId !== lastId) { setLastId(recordId ?? ""); setValue(""); } // derived-state reset during render
+  /**
+   * Reset the outcome draft whenever a different record starts resolving.
+   *
+   * This dialog stays mounted while closed (`record === null`), so the tracked
+   * key must be seeded with the *same null* the closed state produces. Seeding
+   * it with `""` and comparing against `record?.id` made every closed render a
+   * state change (`undefined !== ""`), and a render-phase update that never
+   * settles is an infinite re-render loop — React aborted the whole Staff
+   * Records route with "Too many re-renders". Normalising both sides to
+   * `string | null` keeps the reset one-shot for every real transition.
+   */
+  const recordKey = record?.id ?? null;
+  const [draftKey, setDraftKey] = useState<string | null>(recordKey);
+  if (recordKey !== draftKey) { setDraftKey(recordKey); setValue(""); } // derived-state reset during render
   const meta = record ? RECORD_CATEGORIES[recordCategoryOf(record.type)] : null;
   return <Modal open={!!record} onClose={onClose} closeDisabled={busy} size="md" error={error}
     title="Resolve staff record"

@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import type { Team, TrainingProgressRecord, TrainingTrack } from "@/lib/types";
 import { ROLE_META, compareStaff, roleRank } from "@/lib/permissions";
+import { meetsRankRequirement, requiredRank, requirementLabel, trackAccentVars } from "@/lib/training";
 import { TEAM_FOCUS_META } from "@/config/team-focus";
 import { cn, formatDate, formatRelative, pluralize } from "@/lib/utils";
 import { teamService, trainingService } from "@/services";
@@ -290,7 +291,7 @@ function MyTraining({ tracks, progress, team }: { tracks: TrainingTrack[]; progr
 
   const recFor = (moduleId: string) => progress.find((p) => p.moduleId === moduleId) ?? null;
   // A module is available when a mentor assigned it, or it belongs to a track for your rank.
-  const trackUnlocked = (t: TrainingTrack) => roleRank(t.role) <= roleRank(me.role) || t.modules.some((m) => recFor(m.id)?.assignedBy);
+  const trackUnlocked = (t: TrainingTrack) => meetsRankRequirement(t, me.role) || t.modules.some((m) => recFor(m.id)?.assignedBy);
   const assigned = progress.filter((p) => p.assignedBy && p.status !== "completed");
   const allModules = tracks.flatMap((t) => t.modules);
   const completed = progress.filter((p) => p.status === "completed").length;
@@ -338,17 +339,17 @@ function MyTraining({ tracks, progress, team }: { tracks: TrainingTrack[]; progr
           const unlocked = trackUnlocked(track);
           const done = track.modules.filter((m) => recFor(m.id)?.status === "completed").length;
           const open = firstOpen === track.id;
-          const role = ROLE_META[track.role];
+          const accentVars = trackAccentVars(track);
           return (
             <Card key={track.id} padding="none" className={cn("overflow-hidden", !unlocked && "opacity-70")}>
               <button type="button" onClick={() => setOpenTrack(open ? "" : track.id)} aria-expanded={open} className="flex w-full items-center gap-4 p-5 text-left transition hover:bg-surface-2/50">
-                <span className="rank-gradient rank-glow grid h-14 w-14 shrink-0 place-items-center rounded-2xl text-white" style={{ "--rank": role.hex, "--rank-2": role.hex2 } as React.CSSProperties} aria-hidden>
+                <span className="rank-gradient rank-glow grid h-14 w-14 shrink-0 place-items-center rounded-2xl text-white" style={accentVars as React.CSSProperties} aria-hidden>
                   <MetaIcon name={track.icon} className="h-6 w-6" />
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="flex flex-wrap items-center gap-2">
                     <span className="text-lg font-semibold text-fg">{track.title}</span>
-                    {!unlocked && <Badge tone="neutral" size="sm"><Lock className="h-3 w-3" />Unlocks at {role.label}</Badge>}
+                    {!unlocked && <Badge tone="neutral" size="sm"><Lock className="h-3 w-3" />Available to {requirementLabel(track)}</Badge>}
                     {unlocked && done === track.modules.length && <Badge tone="success" size="sm">Complete</Badge>}
                   </span>
                   <span className="mt-0.5 block text-sm text-muted">{track.description}</span>

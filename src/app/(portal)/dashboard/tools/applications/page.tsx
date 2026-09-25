@@ -658,12 +658,20 @@ function SubmissionCard({ submission, expanded, onToggle, onUpdate, canManage }:
   const [statusOverride, setStatusOverride] = useState<ApplicationSubmissionStatus | null>(null);
   const [staffIdOverride, setStaffIdOverride] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  // Failures from this modal stay in this modal, next to the Save button.
+  const [saveError, setSaveError] = useState<string | null>(null);
   const status = statusOverride ?? submission.status;
   const staffId = staffIdOverride ?? submission.applicantStaffId ?? "";
   const save = async () => {
     setSaving(true);
+    setSaveError(null);
     const saved = await onUpdate({ id: submission.id, status, applicantStaffId: staffId || null });
-    if (saved) { setStatusOverride(null); setStaffIdOverride(null); }
+    if (saved) {
+      setStatusOverride(null);
+      setStaffIdOverride(null);
+    } else {
+      setSaveError("The review could not be saved. Check your permission for review changes and try again.");
+    }
     setSaving(false);
   };
   return (
@@ -676,7 +684,7 @@ function SubmissionCard({ submission, expanded, onToggle, onUpdate, canManage }:
         </div>
         <Button variant="secondary" size="sm" onClick={onToggle} aria-haspopup="dialog" leftIcon={<Eye className="h-4 w-4" />}>Review answers</Button>
       </div>
-      <Modal open={expanded} onClose={onToggle} closeDisabled={saving} title={`Application review · ${submission.applicantName}`} description={`${submission.formSnapshot.title} · version ${submission.formVersion}`} size="xl" bodyClassName="!p-4 sm:!p-6">
+      <Modal open={expanded} onClose={onToggle} closeDisabled={saving} error={saveError} title={`Application review · ${submission.applicantName}`} description={`${submission.formSnapshot.title} · version ${submission.formVersion}`} size="xl" bodyClassName="!p-4 sm:!p-6">
         <div>
         <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(250px,0.65fr)]">
           <div className="space-y-3">
