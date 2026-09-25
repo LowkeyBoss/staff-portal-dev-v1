@@ -1,19 +1,22 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/db";
-import { userSettings } from "@/db/schema";
+import { userBackgrounds, userSettings } from "@/db/schema";
 import { DEFAULT_APPEARANCE, SUPPORTED_LANGUAGES } from "@/lib/i18n";
+import { normalizeAppearance } from "@/lib/appearance";
+import { isAnimatedImageUrl } from "@/lib/background-presets";
+import { validBackgroundPosition } from "@/lib/background-validation";
 import { ACCENTS } from "@/config/accents";
 import { PALETTES } from "@/config/themes";
 import { AccessError, authorize, jsonObject, protectedEndpoint } from "@/server/authorization";
-import { requirePermission, safeImage } from "@/server/staff-service";
+import { safeImage } from "@/server/staff-service";
 import { writeAudit } from "@/server/auth";
 
 export const dynamic = "force-dynamic";
 
-const APPEARANCE_KEYS = new Set(["backgroundId", "backgroundImage", "backgroundFit", "backgroundPosition", "blur", "opacity", "saturation", "speed", "scrim", "effectsIntensity", "vignette", "parallax", "sidebarOrientation", "animatedBackground", "effects", "scrollbars", "density", "urlBar", "reduceMotion", "confirmDestructive", "compactTables", "timeFormat", "weekStartsOn", "autoMarkAnnouncementsRead", "avatarShape", "backToTop"]);
+const APPEARANCE_KEYS = new Set(["backgroundId", "backgroundImage", "backgroundFit", "backgroundPosition", "selectedBackgroundId", "blur", "opacity", "saturation", "speed", "scrim", "effectsIntensity", "vignette", "parallax", "sidebarOrientation", "animatedBackground", "effects", "scrollbars", "density", "urlBar", "reduceMotion", "confirmDestructive", "compactTables", "timeFormat", "weekStartsOn", "autoMarkAnnouncementsRead", "avatarShape", "backToTop"]);
 
-function sanitizeAppearance(value: unknown): typeof DEFAULT_APPEARANCE | null {
+function sanitizeAppearance(value: unknown, previous: typeof DEFAULT_APPEARANCE): typeof DEFAULT_APPEARANCE | null {
   if (value === undefined) return null;
   if (!value || typeof value !== "object") throw new AccessError(400, "invalid_input", "Invalid appearance settings.");
   const input = { ...(value as Record<string, unknown>) };
@@ -25,10 +28,12 @@ function sanitizeAppearance(value: unknown): typeof DEFAULT_APPEARANCE | null {
   for (const key of Object.keys(input)) {
     if (!APPEARANCE_KEYS.has(key)) throw new AccessError(400, "invalid_input", `Unknown appearance setting: ${key}`);
   }
+  // Full appearance PUTs retain their original behavior. A partial/older
+  // client must not erase a previously saved animated or personal background.
   const clean = {
-    ...DEFAULT_APPEARANCE,
-    animatedBackground: { ...DEFAULT_APPEARANCE.animatedBackground },
-    backToTop: { ...DEFAULT_APPEARANCE.backToTop },
+    ...previous,
+    animatedBackground: { ...previous.animatedBackground },
+    backToTop: { ...previous.backToTop },
   };
   const pickEnum = <T extends string>(key: string, allowed: readonly T[]): T | undefined => {
     if (!(key in input)) return undefined;
@@ -57,7 +62,7 @@ function sanitizeAppearance(value: unknown): typeof DEFAULT_APPEARANCE | null {
     if (!ab || typeof ab !== "object") throw new AccessError(400, "invalid_input", "Invalid animated background settings.");
     const a = ab as Record<string, unknown>;
     for (const key of Object.keys(a)) {
-      if (!["enabled", "source", "mediaUrl"].includes(key)) throw new AccessError(400, "invalid_input", `Unknown animated background setting: ${key}`);
+      if (!["enabled", "source", "mediaUrl", "fit", "position"].includes(key)) throw new AccessError(400, "invalid_input", `Unknown animated background setting: ${key}`);
     }
     if ("enabled" in a) {
       if (typeof a.enabled !== "boolean") throw new AccessError(400, "invalid_input", "Invalid animated background enabled.");
@@ -74,6 +79,14 @@ function sanitizeAppearance(value: unknown): typeof DEFAULT_APPEARANCE | null {
         if (media === undefined) throw new AccessError(400, "invalid_input", "Animated background must be an https URL or a small data image.");
         clean.animatedBackground.mediaUrl = media;
       } else throw new AccessError(400, "invalid_input", "Invalid animated background media.");
+    }
+    if ("fit" in a) {
+      if (a.fit !== "cover" && a.fit !== "contain") throw new AccessError(400, "invalid_input", "Invalid animated background fit.");
+      clean.animatedBackground.fit = a.fit;
+    }
+    if ("position" in a) {
+      if (!validBackgroundPosition(a.position)) throw new AccessError(400, "invalid_input", "Invalid animated background position.");
+      clean.animatedBackground.position = a.position.trim();
     }
   }
   const density = pickEnum("density", ["comfortable", "compact"] as const);
@@ -124,10 +137,12 @@ function sanitizeAppearance(value: unknown): typeof DEFAULT_APPEARANCE | null {
     clean.backgroundFit = input.backgroundFit;
   }
   if ("backgroundPosition" in input) {
-    if (typeof input.backgroundPosition !== "string" || input.backgroundPosition.length > 64) throw new AccessError(400, "invalid_input", "Invalid background position.");
-    // Allow only safe characters for CSS object-position
-    if (!/^[a-z0-9%\s.,-]+$/i.test(input.backgroundPosition)) throw new AccessError(400, "invalid_input", "Invalid background position format.");
-    clean.backgroundPosition = input.backgroundPosition;
+    if (!validBackgroundPosition(input.backgroundPosition)) throw new AccessError(400, "invalid_input", "Invalid background position format.");
+    clean.backgroundPosition = input.backgroundPosition.trim();
+  }
+  if ("selectedBackgroundId" in input) {
+    if (input.selectedBackgroundId !== null && (typeof input.selectedBackgroundId !== "string" || !/^[a-f0-9-]{36}$/i.test(input.selectedBackgroundId))) throw new AccessError(400, "invalid_input", "Invalid saved background reference.");
+    clean.selectedBackgroundId = input.selectedBackgroundId;
   }
   if ("backToTop" in input) {
     const btt = input.backToTop;
@@ -201,8 +216,8 @@ function rowToSettings(row: typeof userSettings.$inferSelect | undefined) {
  * (theme, appearance, accent, sidebar, language, etc.), per production requirements.
  */
 export const GET = protectedEndpoint(async (request) => {
-  const auth = await authorize(request);
-  const userId = auth.impersonating ? auth.subject.id : auth.actor.id;
+  const auth = await authorize(request, "view:settings");
+  const userId = auth.subject.id;
   const [row] = await getDb().select().from(userSettings).where(eq(userSettings.userId, userId)).limit(1);
   return NextResponse.json(rowToSettings(row));
 });
@@ -212,9 +227,14 @@ export const GET = protectedEndpoint(async (request) => {
  * During normal read-only impersonation, mutations are blocked by authorize() above.
  */
 export const PUT = protectedEndpoint(async (request) => {
-  const auth = await authorize(request, undefined, { mutation: true });
-  requirePermission(auth, "view:directory");
-  const body = await jsonObject(request);
+  const auth = await authorize(request, "view:settings", { mutation: true });
+  // Inline data images were already an accepted appearance format. The old
+  // default 16 KB request cap inadvertently made them impossible to PUT.
+  const body = await jsonObject(request, 6_100_000);
+  const db = getDb();
+  const effectiveUserId = auth.subject.id;
+  const [existing] = await db.select().from(userSettings).where(eq(userSettings.userId, effectiveUserId)).limit(1);
+  const priorAppearance = normalizeAppearance(existing?.appearance as Partial<typeof DEFAULT_APPEARANCE> | null);
   const patch: Partial<typeof userSettings.$inferInsert> = { updatedAt: new Date() };
   const language = sanitizeLanguage(body.language);
   if (language) patch.language = language;
@@ -232,8 +252,41 @@ export const PUT = protectedEndpoint(async (request) => {
     if (body.paletteCustom !== null && (typeof body.paletteCustom !== "string" || !/^#[0-9a-fA-F]{6}$/.test(body.paletteCustom))) throw new AccessError(400, "invalid_input", "Custom palette color must be a hex color.");
     patch.paletteCustom = body.paletteCustom;
   }
-  const appearance = sanitizeAppearance(body.appearance);
-  if (appearance) patch.appearance = appearance;
+  const appearance = sanitizeAppearance(body.appearance, priorAppearance);
+  if (appearance) {
+    if (!auth.permissions.includes("manage:animated_backgrounds")) {
+      // Older clients submit the entire appearance object. They may still
+      // change normal settings if their animated payload is identical to what
+      // was already saved, but may not create/replace/toggle animated media.
+      const oldAnimated = priorAppearance.animatedBackground;
+      const nextAnimated = appearance.animatedBackground;
+      // Allow turning an old animation *off* after the grant is revoked. It
+      // would otherwise trap members on a hidden background indefinitely.
+      const disablingOnly = oldAnimated.enabled && !nextAnimated.enabled
+        && JSON.stringify({ ...nextAnimated, enabled: true }) === JSON.stringify(oldAnimated);
+      if (JSON.stringify(nextAnimated) !== JSON.stringify(oldAnimated) && !disablingOnly) {
+        throw new AccessError(403, "forbidden", "Animated backgrounds require permission.");
+      }
+      if (appearance.backgroundId === "custom" && appearance.backgroundImage && isAnimatedImageUrl(appearance.backgroundImage)
+        && appearance.backgroundImage !== priorAppearance.backgroundImage) {
+        throw new AccessError(403, "forbidden", "GIFs belong in the permission-gated Animated section.");
+      }
+    }
+    if (appearance.selectedBackgroundId) {
+      const [saved] = await db.select({ kind: userBackgrounds.kind }).from(userBackgrounds)
+        .where(and(eq(userBackgrounds.id, appearance.selectedBackgroundId), eq(userBackgrounds.userId, effectiveUserId))).limit(1);
+      if (!saved) throw new AccessError(409, "not_found", "That saved background is no longer in your library.");
+      // A revoked grant must not make every ordinary preference update fail
+      // while an old animated preset is still selected. Selecting a *new*
+      // animated preset remains forbidden; the renderer independently gates
+      // playback against the current permission.
+      if (saved.kind !== "image" && !auth.permissions.includes("manage:animated_backgrounds")
+        && appearance.selectedBackgroundId !== priorAppearance.selectedBackgroundId) {
+        throw new AccessError(403, "forbidden", "Animated backgrounds require permission.");
+      }
+    }
+    patch.appearance = appearance;
+  }
   if (body.notifications !== undefined) {
     if (!body.notifications || typeof body.notifications !== "object") throw new AccessError(400, "invalid_input", "Invalid notification settings.");
     const input = body.notifications as Record<string, unknown>;
@@ -244,9 +297,6 @@ export const PUT = protectedEndpoint(async (request) => {
     }
     patch.notifications = clean;
   }
-  const db = getDb();
-  const effectiveUserId = auth.impersonating && auth.impersonationMode === "master" ? auth.subject.id : auth.actor.id;
-  const [existing] = await db.select().from(userSettings).where(eq(userSettings.userId, effectiveUserId)).limit(1);
   let row: typeof userSettings.$inferSelect;
   if (existing) {
     [row] = await db.update(userSettings).set(patch).where(eq(userSettings.userId, effectiveUserId)).returning();

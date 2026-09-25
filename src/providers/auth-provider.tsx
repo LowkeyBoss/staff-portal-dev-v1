@@ -9,6 +9,7 @@ import { invalidateAsyncCache } from "@/hooks/use-async";
 import { SENSITIVE_PERMISSIONS, evaluatePermission, hasPermission, setPermissionOverrides, type Permission } from "@/lib/permissions";
 import { AuthError } from "@/lib/auth-error";
 import { auditService, authService, permissionsService, staffService, subscribeToChanges } from "@/services";
+import { useTheme } from "@/providers/theme-provider";
 import { clearLegacyClientAuthStorage, identityFromUser, setSessionMeta, apiStartImpersonation, apiStopImpersonation, type ApiUser } from "@/services/api/auth";
 
 export type AuthStatus = "loading" | "authenticated" | "unauthenticated";
@@ -91,13 +92,17 @@ export function AuthProvider({
   children,
   bootstrap = null,
   autoValidate = true,
+  dashboardAppearance = false,
 }: {
   children: ReactNode;
   /** Production: server-verified session snapshot for this request (skips the loading state). */
   bootstrap?: AuthBootstrap | null;
   /** Demo: validate the local mock session on mount. Login sets this false in production. */
   autoValidate?: boolean;
+  /** The protected portal alone may activate account appearance (never Login/Home). */
+  dashboardAppearance?: boolean;
 }) {
+  const { activateAppearance, deactivateAppearance } = useTheme();
   const initial = useMemo(() => (bootstrap ? bootstrapUser(bootstrap) : null), [bootstrap]);
   const [realUser, setRealUser] = useState<StaffMember | null>(initial?.realUser ?? null);
   const [status, setStatus] = useState<AuthStatus>(initial ? "authenticated" : autoValidate ? "loading" : "unauthenticated");
@@ -124,6 +129,18 @@ export function AuthProvider({
     const identity = impersonating ?? realUser;
     return identity && IS_PRODUCTION ? { ...identity, effectivePermissions: permissionSnapshot?.permissions ?? [] } : identity;
   }, [impersonating, realUser, permissionSnapshot]);
+
+  const appearanceAccountId = user?.id ?? null;
+  // Layout cleanup resets document appearance before a public route can paint.
+  useLayoutEffect(() => {
+    if (!dashboardAppearance) return;
+    if (status === "authenticated" && appearanceAccountId) {
+      activateAppearance(appearanceAccountId);
+      return () => deactivateAppearance();
+    }
+    deactivateAppearance();
+  }, [dashboardAppearance, status, appearanceAccountId, activateAppearance, deactivateAppearance]);
+
   /**
    * Effective-permission revision: changes only when the values `can` evaluates
    * actually change (identity, impersonation, demo role/evaluated overrides,
@@ -330,6 +347,9 @@ export function AuthProvider({
   }, []);
 
   const logout = useCallback(async () => {
+    // Root providers survive route changes. Remove the dashboard appearance
+    // immediately, before the network sign-out and before Login can render.
+    deactivateAppearance();
     await authService.logout();
     setRealUser(null);
     setImpersonating(null);
@@ -340,7 +360,7 @@ export function AuthProvider({
     setStatus("unauthenticated");
     setPermissionSnapshot(null); snapshotRef.current = null; invalidateAsyncCache();
     if (typeof window !== "undefined") window.localStorage.removeItem(APP_CONFIG.storage.impersonation);
-  }, []);
+  }, [deactivateAppearance]);
 
   const setDemoRole = useCallback(
     async (role: Role | null) => {
@@ -477,11 +497,6 @@ export function useAuth(): AuthContextValue {
   const ctx = useContext(AuthContext);
   if (!ctx) throw new Error("useAuth must be used within AuthProvider");
   return ctx;
-}
-
-/** Optional auth access for shared shell artwork rendered on public routes. */
-export function useOptionalAuth(): AuthContextValue | null {
-  return useContext(AuthContext);
 }
 
 /** Convenience for pages that only render when authenticated. */

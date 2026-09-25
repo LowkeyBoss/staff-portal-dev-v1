@@ -71,6 +71,20 @@ export function portalLoader(options = {}) {
   return { load: load({ stubs }), services };
 }
 
+/** Mirrors the authenticated portal's appearance activation when the auth
+ * context itself is stubbed by a page test. Public/login tests never use this. */
+export function accountAppearance(theme, accountId, children) {
+  function ActivateAppearance({ children: content }) {
+    const { activateAppearance, deactivateAppearance } = theme.useTheme();
+    React.useEffect(() => {
+      activateAppearance(accountId);
+      return () => deactivateAppearance();
+    }, [activateAppearance, deactivateAppearance]);
+    return content;
+  }
+  return React.createElement(ActivateAppearance, null, children);
+}
+
 /** Mounts a named export (or the default export) from a portal module. */
 export async function renderPortalComponent(file, exportName, options = {}) {
   const dom = browserDom(options.url ?? "https://portal.test/dashboard");
@@ -79,7 +93,8 @@ export async function renderPortalComponent(file, exportName, options = {}) {
   const toast = graph.load("src/components/ui/toast.tsx");
   const Component = exportName ? graph.load(file)[exportName] : graph.load(file).default;
   const rendered = await mount(
-    React.createElement(theme.ThemeProvider, null, React.createElement(toast.ToastProvider, null, React.createElement(Component, options.props ?? null))),
+    React.createElement(theme.ThemeProvider, null, accountAppearance(theme, (options.user ?? DEFAULT_USER).id,
+      React.createElement(toast.ToastProvider, null, React.createElement(Component, options.props ?? null)))),
     { settleMs: options.settleMs ?? 900, steps: options.steps ?? 8 },
   );
   return {

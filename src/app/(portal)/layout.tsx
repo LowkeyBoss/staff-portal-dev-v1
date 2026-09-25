@@ -43,7 +43,7 @@ export default async function PortalLayout({ children }: { children: ReactNode }
   }
 
   return (
-    <AuthProvider bootstrap={bootstrap}>
+    <AuthProvider bootstrap={bootstrap} dashboardAppearance>
       <NotificationsProvider>
         <AppShell>{children}</AppShell>
       </NotificationsProvider>

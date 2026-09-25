@@ -206,7 +206,6 @@ export function AppShell({ children }: { children: ReactNode }) {
   if (status !== "authenticated") {
     return (
       <div className="grid min-h-screen place-items-center bg-bg">
-        <AmbientBackground />
         <div className="flex animate-fade-in flex-col items-center gap-4">
           <Logo size={56} className="animate-pulse-soft" />
         </div>

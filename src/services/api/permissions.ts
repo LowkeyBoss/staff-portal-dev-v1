@@ -21,7 +21,7 @@ export class ApiError extends Error {
 export async function governanceRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${APP_CONFIG.api.baseUrl}${path}`, { ...init, credentials: "same-origin", cache: "no-store", headers: { "Content-Type": "application/json", ...init?.headers } });
   const data = await response.json();
-  if (!response.ok) throw new ApiError(response.status, data.error ?? "Request failed.");
+  if (!response.ok) throw new ApiError(response.status, data.error ?? "Request failed.", data.code);
   return data as T;
 }
 let revision: string | null = null;

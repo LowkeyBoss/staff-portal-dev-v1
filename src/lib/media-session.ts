@@ -19,6 +19,7 @@ export function setSessionMedia(url: string | null): void {
     URL.revokeObjectURL(sessionMedia);
   }
   sessionMedia = url;
+  if (typeof window !== "undefined") window.dispatchEvent(new Event("ph:background-session-media"));
 }
 
 export function getSessionMedia(): string | null {

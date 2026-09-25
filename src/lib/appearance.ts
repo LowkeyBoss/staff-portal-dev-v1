@@ -25,7 +25,16 @@ export function normalizeAppearance(
     const pos = base.backgroundPosition.trim();
     if (!/^[a-z0-9%\s.,-]+$/i.test(pos)) base.backgroundPosition = "50% 50%";
   }
+  if (typeof base.selectedBackgroundId !== "string" || !/^[a-f0-9-]{36}$/i.test(base.selectedBackgroundId)) {
+    base.selectedBackgroundId = null;
+  }
   base.animatedBackground = { ...DEFAULT_APPEARANCE.animatedBackground, ...(base.animatedBackground ?? {}) };
+  // Older GIF/MP4 configurations always used cover + center, even when the
+  // static custom image used another fit or focal point.
+  if (base.animatedBackground.fit !== "contain") base.animatedBackground.fit = "cover";
+  if (typeof base.animatedBackground.position !== "string" || !/^[a-z0-9%\s.,-]{1,64}$/i.test(base.animatedBackground.position.trim())) {
+    base.animatedBackground.position = "50% 50%";
+  }
   base.backToTop = { ...DEFAULT_APPEARANCE.backToTop, ...(base.backToTop ?? {}) };
   return base;
 }

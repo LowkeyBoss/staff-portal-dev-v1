@@ -150,6 +150,8 @@ export const APP_CONFIG: AppConfig = {
     palette: "ph.palette",
     paletteCustom: "ph.palette-custom",
     appearance: "ph.appearance",
+    // Cache is only restored for the authenticated account that wrote it.
+    appearanceOwner: "ph.appearance-owner",
     language: "ph.language",
     mockStore: "ph.mock-store",
     sidebar: "ph.sidebar-collapsed",

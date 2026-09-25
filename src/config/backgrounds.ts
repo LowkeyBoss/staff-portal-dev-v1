@@ -218,6 +218,39 @@ export const BACKGROUNDS: BackgroundDef[] = [
   },
 ];
 
+/* Curated image presets live alongside the original gradient definitions, not
+ * in the user's upload library. Their stable IDs are stored in backgroundId;
+ * the image URL is resolved here, so a selection never duplicates the asset in
+ * appearance JSON or depends on a separate rendering pipeline. */
+export interface LibraryBackground {
+  id: string;
+  label: string;
+  image: string;
+}
+
+export const LIBRARY_BACKGROUNDS: readonly LibraryBackground[] = [
+  { id: "library-anime-cat-wallpaper", label: "Blueprint Companions", image: "https://i.pinimg.com/1200x/bd/90/a6/bd90a6c8ea07dc7390e461b655a8b1c6.jpg" },
+  { id: "library-cat-art", label: "Skywatchers", image: "https://i.pinimg.com/1200x/ae/b1/d2/aeb1d2d560705a8f7620b34c35966999.jpg" },
+  { id: "library-amy", label: "Amy's Picnic Day", image: "https://i.pinimg.com/1200x/59/2a/55/592a5532986b30c081b0640764944518.jpg" },
+  { id: "library-adventure-time", label: "Midnight Voyage", image: "https://i.pinimg.com/1200x/e3/d1/b5/e3d1b59477b20d63c0a75db5b0c24127.jpg" },
+  { id: "library-adventure-time-sunset", label: "Golden Horizon", image: "https://i.pinimg.com/1200x/be/de/dc/bededc00fac939c0046488060d15d1e4.jpg" },
+  { id: "library-sonic-shadow", label: "Rivalry Night", image: "https://i.pinimg.com/1200x/1c/02/2c/1c022cb5c0a35e7e8e9288b3a8fbbbde.jpg" },
+  { id: "library-sleep-cuddles", label: "Dreamland Companions", image: "https://i.pinimg.com/1200x/bc/c9/f6/bcc9f6beb131c3d6a673d1663f4c3d4b.jpg" },
+  { id: "library-sailor-moon", label: "Moonlit Reverie", image: "https://i.pinimg.com/1200x/24/20/33/242033c6394228a538ab6c6e73a4b714.jpg" },
+  { id: "library-in-the-pool", label: "Reze's Summer Splash", image: "https://i.pinimg.com/1200x/52/f9/9c/52f99cd9821f3489b1b61649604fd947.jpg" },
+  { id: "library-reze-tongue-out", label: "Playful Reze", image: "https://i.pinimg.com/736x/56/d1/ac/56d1acb2593616e93bc0887fc9c0ab95.jpg" },
+  { id: "library-reze-flower-mirror", label: "Shattered Reflection", image: "https://i.pinimg.com/736x/03/41/55/034155da2c2c89482296959aad4583ad.jpg" },
+  { id: "library-reze-guitar", label: "Reze After Dark", image: "https://i.pinimg.com/1200x/5d/90/35/5d9035fee91c755cfac6858530b87cba.jpg" },
+  { id: "library-bakugou", label: "After the Battle", image: "https://i.pinimg.com/736x/18/9b/56/189b5631f265f73bae0265de0e0cb8ce.jpg" },
+  { id: "library-bakugou-smile", label: "A Rare Smile", image: "https://i.pinimg.com/736x/14/02/59/140259e2d7ad7ac443c4474bda91375d.jpg" },
+  { id: "library-chainsaw-man", label: "Chaos on the Road", image: "https://i.pinimg.com/1200x/7a/9a/22/7a9a22e584b8f787f384bbc3aee99dcc.jpg" },
+  { id: "library-frieren", label: "A Quiet Memory", image: "https://i.pinimg.com/1200x/d8/bb/e6/d8bbe63666c32d46eef9a453fb01eab7.jpg" },
+];
+
+export function findLibraryBackground(id: string): LibraryBackground | undefined {
+  return LIBRARY_BACKGROUNDS.find((background) => background.id === id);
+}
+
 export interface BackgroundEffects {
   /** Gaussian blur applied to the background layers, in px. */
   blur: number;

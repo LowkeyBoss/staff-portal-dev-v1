@@ -11,7 +11,7 @@ import { ToastProvider } from "@/components/ui/toast";
  *
  * AuthProvider and NotificationsProvider intentionally live one level down, in the
  * authenticated (portal) layout: public routes must not initialize protected-session
- * state, and the portal layout bootstraps auth from the server-verified session.
+ * state or account appearance. The portal activates it only after auth is verified.
  */
 export function AppProviders({ children }: { children: ReactNode }) {
   // Any mutation in the service layer clears the navigation cache so the next

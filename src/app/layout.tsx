@@ -51,8 +51,8 @@ export const viewport: Viewport = {
 const K = APP_CONFIG.storage;
 
 /**
- * Applies persisted theme, palette, accent and appearance settings before first paint
- * so there is no flash of the wrong theme after a reload.
+ * Applies shared theme, palette and accent before first paint. Account appearance
+ * is intentionally excluded: this root layout also renders Login/Home and 404.
  */
 const bootScript = `(function(){try{var r=document.documentElement;
 var t=localStorage.getItem(${JSON.stringify(K.theme)});t=t?t.replace(/^"|"$/g,''):'dark';
@@ -60,11 +60,6 @@ var d=t==='dark'||(t==='system'&&window.matchMedia('(prefers-color-scheme: dark)
 var pal=localStorage.getItem(${JSON.stringify(K.palette)});if(pal)pal=pal.replace(/^"|"$/g,'');if(pal)r.setAttribute('data-palette',pal);
 var tint=localStorage.getItem(${JSON.stringify(K.paletteCustom)});if(tint){tint=tint.replace(/^"|"$/g,'');if(pal==='custom'&&tint)r.style.setProperty('--tint',tint);}
 var av=localStorage.getItem(${JSON.stringify(K.accentVars)});if(av){var p=JSON.parse(av);if(p&&p.vars&&p.dark===d){for(var k in p.vars){r.style.setProperty(k,p.vars[k]);}}}
-var ap=localStorage.getItem(${JSON.stringify(K.appearance)});if(ap){var a=JSON.parse(ap);
-if(a.scrollbars)r.setAttribute('data-scrollbars',a.scrollbars);
-if(a.density)r.setAttribute('data-density',a.density);
-r.setAttribute('data-reduce-motion',String(!!a.reduceMotion));
-r.setAttribute('data-url-bar',String(!!a.urlBar));}
 }catch(e){}})();`;
 
 export default function RootLayout({ children }: { children: ReactNode }) {

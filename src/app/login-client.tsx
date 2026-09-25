@@ -13,8 +13,8 @@ import { Button } from "@/components/ui/button";
 import { Checkbox, Field, Input } from "@/components/ui/form";
 import { useToast } from "@/components/ui/toast";
 import { MetaIcon } from "@/components/ui/icon";
-import { AmbientBackground, Logo, Wordmark } from "@/components/domain/logo";
-import { LOGIN_BACKGROUND, pickLoginBackground } from "@/config/login-background";
+import { Logo, Wordmark } from "@/components/domain/logo";
+import { PublicLoginBackground } from "@/components/domain/public-login-background";
 
 export function LoginClient() {
   return (
@@ -94,8 +94,7 @@ function LoginScreen() {
 
   return (
     <div className="relative min-h-screen lg:grid lg:grid-cols-[1.1fr_1fr]">
-      <LoginBackdrop />
-      {LOGIN_BACKGROUND.showAurora && <AmbientBackground intense />}
+      <PublicLoginBackground />
 
       {/* Brand panel */}
       <section className="relative hidden overflow-hidden lg:flex lg:flex-col lg:justify-between lg:p-12 xl:p-16">
@@ -237,36 +236,6 @@ function LoginScreen() {
         </div>
         <p className="mt-6 text-center text-xs text-subtle">© {new Date().getFullYear()} Pride Haven · Staff access only</p>
       </section>
-    </div>
-  );
-}
-
-/** Renders the configured login backdrop (default gradient, fixed image, or a rotating pick). */
-function LoginBackdrop() {
-  const [image, setImage] = useState<string | null>(null);
-  const [loaded, setLoaded] = useState(false);
-
-  useEffect(() => {
-    const chosen = pickLoginBackground();
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- The rotating login background is selected only in the browser.
-    setImage(chosen);
-    if (!chosen) return;
-    const img = new window.Image();
-    img.onload = () => setLoaded(true);
-    img.src = chosen;
-  }, []);
-
-  if (!image) return null;
-  return (
-    <div className="pointer-events-none fixed inset-0 -z-20 overflow-hidden bg-bg" aria-hidden>
-      {/* The image itself is fully static (no Ken-Burns pan/zoom drift) per
-         the current design; only the initial fade-in once it has loaded. */}
-      <div
-        className={cn("absolute inset-0 bg-cover bg-center transition-opacity duration-[1200ms]", loaded ? "opacity-100" : "opacity-0")}
-        style={{ backgroundImage: `url(${image})`, filter: LOGIN_BACKGROUND.blur ? `blur(${LOGIN_BACKGROUND.blur}px)` : undefined }}
-      />
-      <div className="absolute inset-0" style={{ background: `color-mix(in oklab, var(--bg) ${LOGIN_BACKGROUND.scrim}%, transparent)` }} />
-      <div className="absolute inset-0 bg-gradient-to-r from-bg/70 via-transparent to-bg/85" />
     </div>
   );
 }

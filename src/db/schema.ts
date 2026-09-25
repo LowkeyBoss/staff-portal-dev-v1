@@ -164,6 +164,25 @@ export const userSettings = pgTable("user_settings", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+/** Personal background presets. The active choice still lives in
+ * user_settings.appearance; this table only stores reusable snapshots. */
+export const userBackgrounds = pgTable(
+  "user_backgrounds",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull().references(() => staffAccounts.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    kind: text("kind").notNull(), // image | gif | video
+    mediaUrl: text("media_url").notNull(),
+    fit: text("fit").notNull().default("cover"),
+    position: text("position").notNull().default("50% 50%"),
+    effects: jsonb("effects").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("user_backgrounds_user_idx").on(t.userId)],
+);
+
 /** Evaluation templates define criteria; assignments record who reviews whom. */
 export const evaluationTemplates = pgTable("evaluation_templates", {
   id: text("id").primaryKey(),
