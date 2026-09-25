@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { APP_CONFIG, IS_PRODUCTION } from "@/config/app.config";
 import { ACCENTS, customAccent, findAccent, isGradientAccent, type AccentDef } from "@/config/accents";
 import { CUSTOM_PALETTE_ID, findPalette } from "@/config/themes";
@@ -31,6 +31,11 @@ export interface ThemeContextValue {
 
   appearance: AppearanceSettings;
   setAppearance(patch: Partial<AppearanceSettings>): void;
+  /** Confirm a background change with the existing settings service before
+   * displaying it as saved. Errors propagate to the Background UI. */
+  saveAppearance(patch: Partial<AppearanceSettings>): Promise<void>;
+  /** Adopt a server-authoritative appearance returned by preset edit/delete. */
+  adoptAppearance(value: AppearanceSettings): void;
   reduceMotion: boolean;
   setReduceMotion(v: boolean): void;
 
@@ -53,6 +58,10 @@ const read = <T,>(key: string, fallback: T): T => {
     return (raw as T) ?? fallback;
   }
 };
+const patchedAppearance = (current: AppearanceSettings, patch: Partial<AppearanceSettings>): AppearanceSettings => ({
+  ...current, ...patch, backToTop: { ...current.backToTop, ...(patch.backToTop ?? {}) },
+});
+
 const write = (key: string, value: unknown) => {
   if (typeof window === "undefined") return;
   try {
@@ -82,7 +91,14 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const [accentCustom, setAccentCustom] = useState<string | null>(() => read<string | null>(APP_CONFIG.storage.accentCustom, null));
   const [paletteId, setPaletteId] = useState<string>(() => read<string>(APP_CONFIG.storage.palette, "midnight"));
   const [paletteCustom, setPaletteCustom] = useState<string | null>(() => read<string | null>(APP_CONFIG.storage.paletteCustom, null));
-  const [appearance, setAppearanceState] = useState<AppearanceSettings>(() => normalizeAppearance(read<Partial<AppearanceSettings> | null>(APP_CONFIG.storage.appearance, null)));
+  // Server and first client paint must match. Reading a custom background from
+  // localStorage during render makes hydration replace the entire dashboard
+  // after reload (the server rendered Aurora, the browser rendered an image).
+  // Restore the cached preference immediately after hydration instead.
+  const [appearance, setAppearanceState] = useState<AppearanceSettings>(() => normalizeAppearance(null));
+  const appearanceRef = useRef(appearance);
+  const appearanceVersion = useRef(0);
+  const saveQueue = useRef<Promise<void>>(Promise.resolve());
   // Language always starts as English so server rendered markup and the first
   // client render match exactly; the saved preference applies right after mount.
   const [language, setLanguageState] = useState<string>("en");
@@ -101,10 +117,22 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     const stored = read<string>(APP_CONFIG.storage.language, "en");
     const id = stored !== "en" ? window.setTimeout(() => setLanguageState(stored), 0) : null;
     let alive = true;
+    const cachedAppearance = read<Partial<AppearanceSettings> | null>(APP_CONFIG.storage.appearance, null);
+    const restore = cachedAppearance ? window.setTimeout(() => {
+      // Don't overwrite an API response or a newer choice made while mounting.
+      if (!alive || appearanceVersion.current !== 0) return;
+      const next = normalizeAppearance(cachedAppearance);
+      appearanceRef.current = next;
+      appearanceVersion.current++;
+      setAppearanceState(next);
+    }, 0) : null;
     const load = () => {
       void settingsService.load().then((remote) => {
         if (!alive || !remote) return;
-        setAppearanceState((prev) => normalizeAppearance({ ...prev, ...remote.appearance }));
+        const next = normalizeAppearance({ ...appearanceRef.current, ...remote.appearance });
+        appearanceRef.current = next;
+        appearanceVersion.current++;
+        setAppearanceState(next);
         if (remote.theme) setThemeState(remote.theme);
         if (remote.accentId) setAccentId(remote.accentId);
         setAccentCustom(remote.accentCustom ?? null);
@@ -124,6 +152,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     return () => {
       alive = false;
       if (id !== null) window.clearTimeout(id);
+      if (restore !== null) window.clearTimeout(restore);
       window.removeEventListener("ph:impersonation-changed" as never, onImpersonationChanged);
       window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onFocus);
@@ -204,14 +233,31 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     write(APP_CONFIG.storage.paletteCustom, customTint);
     void settingsService.saveTheme({ paletteId: id, paletteCustom: customTint }).catch(() => undefined);
   }, []);
-  const setAppearance = useCallback((patch: Partial<AppearanceSettings>) => {
-    setAppearanceState((prev) => {
-      const next = { ...prev, ...patch, backToTop: { ...prev.backToTop, ...(patch.backToTop ?? {}) } };
-      write(APP_CONFIG.storage.appearance, next);
-      void settingsService.saveAppearance(next).catch(() => undefined);
-      return next;
-    });
+  // Serialize whole-appearance PUTs. Without this, rapid slider changes or a
+  // preset apply can arrive out of order and restore an older background.
+  const persistAppearance = useCallback((next: AppearanceSettings) => {
+    const task = saveQueue.current.then(() => settingsService.saveAppearance(next));
+    saveQueue.current = task.catch(() => undefined);
+    return task;
   }, []);
+  const adoptAppearance = useCallback((value: AppearanceSettings) => {
+    const next = normalizeAppearance(value);
+    appearanceRef.current = next;
+    appearanceVersion.current++;
+    setAppearanceState(next);
+    write(APP_CONFIG.storage.appearance, next);
+  }, []);
+  const setAppearance = useCallback((patch: Partial<AppearanceSettings>) => {
+    const next = patchedAppearance(appearanceRef.current, patch);
+    adoptAppearance(next); // original optimistic behavior for unrelated settings
+    void persistAppearance(next).catch(() => undefined);
+  }, [adoptAppearance, persistAppearance]);
+  const saveAppearance = useCallback(async (patch: Partial<AppearanceSettings>) => {
+    const version = appearanceVersion.current;
+    const next = patchedAppearance(appearanceRef.current, patch);
+    await persistAppearance(next);
+    if (version === appearanceVersion.current) adoptAppearance(next);
+  }, [adoptAppearance, persistAppearance]);
   const setReduceMotion = useCallback((v: boolean) => setAppearance({ reduceMotion: v }), [setAppearance]);
   const setLanguage = useCallback((code: string) => {
     write(APP_CONFIG.storage.language, code);
@@ -220,8 +266,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo<ThemeContextValue>(
-    () => ({ theme, resolvedTheme, setTheme, accentId, accentCustom, accent, setAccent, paletteId, paletteCustom, setPalette, appearance, setAppearance, reduceMotion: appearance.reduceMotion, setReduceMotion, language, setLanguage }),
-    [theme, resolvedTheme, setTheme, accentId, accentCustom, accent, setAccent, paletteId, paletteCustom, setPalette, appearance, setAppearance, setReduceMotion, language, setLanguage],
+    () => ({ theme, resolvedTheme, setTheme, accentId, accentCustom, accent, setAccent, paletteId, paletteCustom, setPalette, appearance, setAppearance, saveAppearance, adoptAppearance, reduceMotion: appearance.reduceMotion, setReduceMotion, language, setLanguage }),
+    [theme, resolvedTheme, setTheme, accentId, accentCustom, accent, setAccent, paletteId, paletteCustom, setPalette, appearance, setAppearance, saveAppearance, adoptAppearance, setReduceMotion, language, setLanguage],
   );
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }

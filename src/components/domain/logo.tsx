@@ -4,7 +4,9 @@ import { useEffect, useState } from "react";
 import { addPageScrollListener, getPageScrollTop } from "@/lib/scroll";
 import { cn } from "@/lib/utils";
 import { getSessionMedia } from "@/lib/media-session";
-import { BACKGROUNDS, findBackground, type BackgroundLayer } from "@/config/backgrounds";
+import { BACKGROUNDS, findBackground, findLibraryBackground, type BackgroundLayer } from "@/config/backgrounds";
+import { isAnimatedImageUrl } from "@/lib/background-presets";
+import { useBackgroundMotionReduced } from "@/hooks/use-background-motion";
 import { useOptionalAuth } from "@/providers/auth-provider";
 import { useTheme } from "@/providers/theme-provider";
 import { BackgroundMedia } from "@/components/ui/media";
@@ -64,11 +66,19 @@ export function AmbientBackground({ intense }: { intense?: boolean }) {
   const { appearance } = useTheme();
   const auth = useOptionalAuth();
   const [offset, setOffset] = useState(0);
-  const [mediaFailed, setMediaFailed] = useState(false);
+  const [failedMediaUrl, setFailedMediaUrl] = useState<string | null>(null);
   const [failedCustomUrl, setFailedCustomUrl] = useState<string | null>(null);
+  const [, setSessionRevision] = useState(0);
+  const reducedMotion = useBackgroundMotionReduced(appearance);
 
   useEffect(() => {
-    if (!appearance.parallax) {
+    const onSessionMedia = () => setSessionRevision((version) => version + 1);
+    window.addEventListener("ph:background-session-media", onSessionMedia);
+    return () => window.removeEventListener("ph:background-session-media", onSessionMedia);
+  }, []);
+
+  useEffect(() => {
+    if (!appearance.parallax || reducedMotion) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- Turning parallax off resets its previously captured scroll offset.
       setOffset(0);
       return;
@@ -76,10 +86,16 @@ export function AmbientBackground({ intense }: { intense?: boolean }) {
     const onScroll = () => setOffset(getPageScrollTop() * 0.06);
     onScroll();
     return addPageScrollListener(onScroll);
-  }, [appearance.parallax]);
+  }, [appearance.parallax, reducedMotion]);
 
-  const selectedDef = (appearance.backgroundId === "custom" ? BACKGROUNDS.find((b) => b.id === "custom") : findBackground(appearance.backgroundId)) ?? BACKGROUNDS[0]!;
-  const customMediaUnavailable = selectedDef.id === "custom" && Boolean(appearance.backgroundImage) && failedCustomUrl === appearance.backgroundImage;
+  const curated = findLibraryBackground(appearance.backgroundId);
+  const selectedDef = findBackground(appearance.backgroundId) ?? BACKGROUNDS[0]!;
+  const staticUrl = curated?.image ?? (selectedDef.id === "custom" ? appearance.backgroundImage : null);
+  const animatedAllowed = auth?.can("manage:animated_backgrounds") ?? false;
+  // Legacy custom GIF URLs keep working for authorized users, but must not
+  // sidestep the animated permission or the reduced-motion fallback.
+  const staticIsGif = !!staticUrl && isAnimatedImageUrl(staticUrl);
+  const customMediaUnavailable = !!staticUrl && (failedCustomUrl === staticUrl || (staticIsGif && (!animatedAllowed || reducedMotion)));
   const def = customMediaUnavailable ? (findBackground("aurora") ?? BACKGROUNDS[0]!) : selectedDef;
   const intensity = Math.min(1.4, Math.max(0.5, appearance.effectsIntensity ?? 1));
   const speedFactor = Math.max(0.0001, appearance.speed / 100 / intensity);
@@ -89,45 +105,45 @@ export function AmbientBackground({ intense }: { intense?: boolean }) {
   // manage:animated_backgrounds; when the media can't load (or is a GIF under
   // reduced motion) we fall back to the library background instead of a hole.
   const animated = appearance.animatedBackground;
-  const animatedAllowed = auth?.can("manage:animated_backgrounds") ?? false;
   const sessionMedia = typeof window !== "undefined" ? getSessionMedia() : null;
-  const mediaUrl = animated.enabled && animatedAllowed && !mediaFailed ? (animated.mediaUrl ?? sessionMedia) : null;
+  const candidateMediaUrl = animated.enabled && animatedAllowed ? (animated.mediaUrl ?? sessionMedia) : null;
+  const mediaUrl = candidateMediaUrl && failedMediaUrl !== candidateMediaUrl ? candidateMediaUrl : null;
   const mediaIsVideo = animated.source === "video" || (mediaUrl?.toLowerCase().endsWith(".mp4") ?? false);
-  const reducedMotion = appearance.reduceMotion || appearance.effects !== "enabled";
   // GIFs can't be paused, so under reduced motion we drop to the static library.
   const showMedia = Boolean(mediaUrl) && !(mediaIsVideo ? false : reducedMotion);
   const mediaFilter = `saturate(${appearance.saturation}%)`;
 
   return (
-    <div className="pointer-events-none fixed inset-0 -z-10 overflow-hidden" aria-hidden style={{ transform: appearance.parallax ? `translate3d(0, ${-offset}px, 0)` : undefined }}>
+    <div className="pointer-events-none fixed inset-0 -z-10 overflow-hidden" aria-hidden style={{ transform: appearance.parallax && !reducedMotion ? `translate3d(0, ${-offset}px, 0)` : undefined }}>
       {showMedia && mediaUrl ? (
         <BackgroundMedia
+          key={mediaUrl}
           src={mediaUrl}
           video={mediaIsVideo}
           autoPlay={!reducedMotion}
-          fit="cover"
-          position="50% 50%"
-          onError={() => setMediaFailed(true)}
+          fit={animated.fit}
+          position={animated.position}
+          onError={() => setFailedMediaUrl(mediaUrl)}
           style={{ opacity: Math.min(1, baseOpacity), filter: mediaFilter }}
         />
-      ) : def.id === "custom" && appearance.backgroundImage && failedCustomUrl !== appearance.backgroundImage ? (
-        /* Custom media keeps original quality, preserves aspect via fit setting.
-           Cover (default) fills viewport cropping overflow; contain shows full image
-           with dashboard bg behind. Position controls focal point via object-position.
-           Custom stays sharp (no blur) – scrim/vignette handle readability. */
+      ) : staticUrl && !customMediaUnavailable ? (
+        /* Custom and curated images share the existing media renderer. It keeps
+           original quality, preserves aspect via fit and honours the focal
+           point; scrim/vignette manage readability without softening images. */
         <BackgroundMedia
-          src={appearance.backgroundImage}
+          key={staticUrl}
+          src={staticUrl}
           video={false}
           fit={appearance.backgroundFit ?? "cover"}
           position={appearance.backgroundPosition ?? "50% 50%"}
           style={{ opacity: Math.min(1, baseOpacity), filter: `saturate(${appearance.saturation}%)` }}
-          onError={() => setFailedCustomUrl(appearance.backgroundImage)}
+          onError={() => setFailedCustomUrl(staticUrl)}
         />
       ) : (
         def.layers.map((layer, i) => (
           <div
             key={i}
-            className={cn("absolute rounded-full", layer.animate && appearance.speed > 0 && ANIMATION[layer.animate])}
+            className={cn("absolute rounded-full", layer.animate && !reducedMotion && appearance.speed > 0 && ANIMATION[layer.animate])}
             style={{
               backgroundImage: layer.image,
               width: `${(layer.size ?? 100) * 0.6}vmax`,

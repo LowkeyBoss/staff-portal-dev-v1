@@ -13,7 +13,7 @@ import type {
   AnalyticsService, AnnouncementService, ApplicationsService, AuditService, AuthService, CalendarService, DashboardService,
   ChangelogService, DocumentsAdminService, EvaluationService, HandbookService, MentorshipService, ModerationService, NotificationService,
   LoginHistoryService, PermissionsService, RecordsService, RequestService, ResourceService, SearchService, SessionService, SettingsService,
-  StaffHistoryManagerService, StaffRecordsManagerService, StaffService, SuggestionService, TeamService, TrainingService, UploadService,
+  StaffHistoryManagerService, StaffRecordsManagerService, StaffService, SuggestionService, TeamService, TrainingService, UploadService, BackgroundsService,
 } from "./types";
 import { apiPermissionsService } from "./api/permissions";
 import { apiAuditService } from "./api/audit";
@@ -22,6 +22,7 @@ import { apiAuthService } from "./api/auth";
 import { apiChangelogService, apiEvaluationService, apiMentorshipService, apiRecordsService, apiStaffService } from "./api/staff";
 import { apiTrainingService } from "./api/training";
 import { apiSettingsService } from "./api/settings";
+import { apiBackgroundsService, apiBackgroundUploadService } from "./api/backgrounds";
 import { apiDocumentsAdminService, apiHandbookService, apiResourceService } from "./api/documents";
 import { apiCalendarService } from "./api/calendar";
 import { apiNotificationService } from "./api/notifications";
@@ -41,7 +42,7 @@ import { mockRequestService, mockSuggestionService } from "./mock/community";
 import { mockAnalyticsService, mockAuditService, mockMentorshipService, mockPermissionsService, mockSessionService } from "./mock/governance";
 import { mockLoginHistoryService } from "./mock/security";
 import { mockChangelogService } from "./mock/changelog";
-import { mockSettingsService, mockUploadService } from "./mock/settings";
+import { mockBackgroundsService, mockSettingsService, mockUploadService } from "./mock/settings";
 import { mockTeamService } from "./mock/teams";
 import { resetState, subscribe } from "./mock/store";
 
@@ -73,6 +74,10 @@ export const loginHistoryService: LoginHistoryService = IS_PRODUCTION ? apiLogin
 export const mentorshipService: MentorshipService = IS_PRODUCTION ? apiMentorshipService : mockMentorshipService;
 export const analyticsService: AnalyticsService = IS_PRODUCTION ? unavailableService<AnalyticsService>("analyticsService") : mockAnalyticsService;
 export const settingsService: SettingsService = IS_PRODUCTION ? apiSettingsService : mockSettingsService;
+export const backgroundsService: BackgroundsService = IS_PRODUCTION ? apiBackgroundsService : mockBackgroundsService;
+/** Same UploadService contract as the existing adapter; only backgrounds use
+ * the signed production endpoint. Other uploads keep their existing behavior. */
+export const backgroundUploadService: UploadService = IS_PRODUCTION ? apiBackgroundUploadService : mockUploadService;
 export const uploadService: UploadService = IS_PRODUCTION ? unavailableService<UploadService>("uploadService") : mockUploadService;
 export const teamService: TeamService = IS_PRODUCTION ? unavailableService<TeamService>("teamService") : mockTeamService;
 export const applicationsService: ApplicationsService = IS_PRODUCTION ? apiApplicationsService : mockApplicationsService;

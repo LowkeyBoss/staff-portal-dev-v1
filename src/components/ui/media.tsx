@@ -6,7 +6,7 @@
    primitive below renders a native element with an explicit, intentional
    rendering strategy. */
 /* eslint-disable @next/next/no-img-element */
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Image as ImageIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -166,11 +166,21 @@ export function BannerImage({
  * preserving the source aspect ratio; video keeps its intrinsic ratio through
  * `object-cover` rather than being squashed to the viewport shape.
  */
-export function BackgroundMedia({ src, video, className, style, autoPlay = true, fit = "cover", position = "50% 50%", onError }: { src: string; video: boolean; className?: string; style?: CSSProperties; autoPlay?: boolean; fit?: "cover" | "contain"; position?: string; onError?(): void }) {
+export function BackgroundMedia({ src, video, className, style, autoPlay = true, fit = "cover", position = "50% 50%", loading = "eager", onError, onLoad }: { src: string; video: boolean; className?: string; style?: CSSProperties; autoPlay?: boolean; fit?: "cover" | "contain"; position?: string; loading?: "lazy" | "eager"; onError?(): void; onLoad?(): void }) {
   const fitClass = fit === "contain" ? "object-contain" : "object-cover";
+  const videoRef = useRef<HTMLVideoElement>(null);
+  useEffect(() => {
+    const element = videoRef.current;
+    if (!element) return;
+    // Changing autoPlay alone does not stop an already playing video. Pause it
+    // immediately if either the account or OS requests reduced motion.
+    if (!autoPlay) element.pause();
+    else void element.play().catch(() => undefined);
+  }, [src, autoPlay, video]);
   if (video) {
     return (
       <video
+        ref={videoRef}
         className={cn("absolute inset-0 h-full w-full", fitClass, className)}
         src={src}
         autoPlay={autoPlay}
@@ -179,6 +189,7 @@ export function BackgroundMedia({ src, video, className, style, autoPlay = true,
         playsInline
         preload="auto"
         style={{ objectPosition: position, ...style }}
+        onLoadedData={onLoad}
         onError={onError}
       />
     );
@@ -190,7 +201,9 @@ export function BackgroundMedia({ src, video, className, style, autoPlay = true,
       alt=""
       aria-hidden
       decoding="async"
+      loading={loading}
       style={{ objectPosition: position, ...style }}
+      onLoad={onLoad}
       onError={onError}
     />
   );

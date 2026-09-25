@@ -1,8 +1,12 @@
 import { APP_CONFIG } from "@/config/app.config";
 import type { AppearanceSettings, ProfileLink, UserPreferences, UserSettings } from "@/lib/types";
 import { DEFAULT_APPEARANCE } from "@/lib/types";
+import { appearanceForSavedBackground, isAnimatedImageUrl, MAX_CUSTOM_BACKGROUND_BYTES, MAX_SAVED_BACKGROUNDS, MediaStorageUnavailableError, type SavedBackground } from "@/lib/background-presets";
+import { validateSavedBackground } from "@/lib/background-validation";
+import { normalizeAppearance } from "@/lib/appearance";
 import { uid } from "@/lib/utils";
-import type { SettingsService, UploadService } from "../types";
+import type { BackgroundsService, SettingsService, UploadService } from "../types";
+import { can, requireDemoNotImpersonating, requireDemoPermission } from "./security";
 import { commit, delay, findStaff, getState, nowIso, pushAudit } from "./store";
 
 const STORE_KEY = "ph.user-settings";
@@ -18,21 +22,21 @@ function currentUserId(): string | null {
   }
 }
 
-function readAll(): Record<string, UserSettings> {
+type DemoSettings = UserSettings & { savedBackgrounds?: SavedBackground[] };
+
+function readAll(): Record<string, DemoSettings> {
   if (typeof window === "undefined") return {};
   try {
-    return JSON.parse(window.localStorage.getItem(STORE_KEY) ?? "{}") as Record<string, UserSettings>;
+    return JSON.parse(window.localStorage.getItem(STORE_KEY) ?? "{}") as Record<string, DemoSettings>;
   } catch {
     return {};
   }
 }
-function writeAll(all: Record<string, UserSettings>): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(STORE_KEY, JSON.stringify(all));
-  } catch {
-    /* ignore */
-  }
+function writeAll(all: Record<string, DemoSettings>): void {
+  if (typeof window === "undefined") throw new Error("Demo settings are only available in the browser.");
+  // Quota failures (especially for legacy data-URL images) must not be reported
+  // as a successful save. Production never uses this demo store.
+  window.localStorage.setItem(STORE_KEY, JSON.stringify(all));
 }
 
 /**
@@ -51,10 +55,27 @@ export const mockSettingsService: SettingsService = {
   },
 
   async saveAppearance(appearance: AppearanceSettings) {
+    requireDemoPermission("view:settings");
+    requireDemoNotImpersonating();
     const id = currentUserId();
-    if (!id) return;
+    if (!id) throw new Error("Sign in to save your appearance.");
     const all = readAll();
-    all[id] = { ...(all[id] ?? blank()), appearance, updatedAt: nowIso() };
+    const previous = normalizeAppearance(all[id]?.appearance);
+    const next = normalizeAppearance(appearance);
+    if (!can("manage:animated_backgrounds")) {
+      const before = previous.animatedBackground;
+      const after = next.animatedBackground;
+      const disablingOnly = before.enabled && !after.enabled
+        && JSON.stringify({ ...after, enabled: true }) === JSON.stringify(before);
+      if (JSON.stringify(after) !== JSON.stringify(before) && !disablingOnly) throw new Error("Animated backgrounds require permission.");
+      if (next.backgroundId === "custom" && next.backgroundImage && isAnimatedImageUrl(next.backgroundImage) && next.backgroundImage !== previous.backgroundImage) throw new Error("GIFs belong in Animated.");
+    }
+    if (next.selectedBackgroundId) {
+      const selected = all[id]?.savedBackgrounds?.find((bg) => bg.id === next.selectedBackgroundId);
+      if (!selected) throw new Error("That saved background is no longer in your library.");
+      if (selected.kind !== "image" && !can("manage:animated_backgrounds") && next.selectedBackgroundId !== previous.selectedBackgroundId) throw new Error("Animated backgrounds require permission.");
+    }
+    all[id] = { ...(all[id] ?? blank()), appearance: next, updatedAt: nowIso() };
     writeAll(all);
   },
 
@@ -145,7 +166,78 @@ export const mockSettingsService: SettingsService = {
   },
 };
 
-function blank(): UserSettings {
+/* Personal presets use the *same per-account demo settings store*, never a
+ * second localStorage key. The API service uses PostgreSQL instead. */
+export const mockBackgroundsService: BackgroundsService = {
+  async list() {
+    requireDemoPermission("view:settings");
+    const id = currentUserId();
+    await delay(0.2);
+    return [...(id ? readAll()[id]?.savedBackgrounds ?? [] : [])]
+      .filter((background) => background.kind === "image" || can("manage:animated_backgrounds"));
+  },
+  async create(input) {
+    requireDemoPermission("view:settings");
+    requireDemoNotImpersonating();
+    const valid = validateSavedBackground(input as unknown as Record<string, unknown>);
+    if (valid.kind !== "image") requireDemoPermission("manage:animated_backgrounds");
+    const id = currentUserId();
+    if (!id) throw new Error("Sign in to save a background.");
+    const all = readAll();
+    const account = all[id] ?? blank();
+    if ((account.savedBackgrounds?.length ?? 0) >= MAX_SAVED_BACKGROUNDS) throw new Error(`You can save up to ${MAX_SAVED_BACKGROUNDS} backgrounds.`);
+    const at = nowIso();
+    const background: SavedBackground = { ...valid, id: globalThis.crypto.randomUUID(), createdAt: at, updatedAt: at };
+    all[id] = { ...account, savedBackgrounds: [background, ...(account.savedBackgrounds ?? [])], updatedAt: at };
+    writeAll(all);
+    return background;
+  },
+  async update(id, patch) {
+    requireDemoPermission("view:settings");
+    requireDemoNotImpersonating();
+    const userId = currentUserId();
+    if (!userId) throw new Error("Sign in to edit a background.");
+    const all = readAll();
+    const account = all[userId] ?? blank();
+    const saved = account.savedBackgrounds?.find((background) => background.id === id);
+    if (!saved) throw new Error("Background not found.");
+    if (saved.kind !== "image") requireDemoPermission("manage:animated_backgrounds");
+    if (Object.keys(patch).some((key) => !["name", "mediaUrl", "fit", "position", "effects"].includes(key))) throw new Error("Unsupported background change.");
+    const valid = validateSavedBackground({ name: saved.name, kind: saved.kind, mediaUrl: saved.mediaUrl, fit: saved.fit, position: saved.position, effects: saved.effects, ...patch });
+    const background: SavedBackground = { ...saved, ...valid, updatedAt: nowIso() };
+    let appearance: AppearanceSettings | null = null;
+    if (account.appearance?.selectedBackgroundId === id) {
+      const current = normalizeAppearance(account.appearance);
+      appearance = normalizeAppearance({ ...current, ...appearanceForSavedBackground(background, current) });
+    }
+    all[userId] = { ...account, savedBackgrounds: account.savedBackgrounds?.map((entry) => entry.id === id ? background : entry), appearance: appearance ?? account.appearance, updatedAt: nowIso() };
+    writeAll(all);
+    return { background, appearance };
+  },
+  async remove(id) {
+    requireDemoPermission("view:settings");
+    requireDemoNotImpersonating();
+    const userId = currentUserId();
+    if (!userId) throw new Error("Sign in to delete a background.");
+    const all = readAll();
+    const account = all[userId] ?? blank();
+    const saved = account.savedBackgrounds?.find((background) => background.id === id);
+    if (!saved) throw new Error("Background not found.");
+    if (saved.kind !== "image") requireDemoPermission("manage:animated_backgrounds");
+    let appearance: AppearanceSettings | null = null;
+    if (account.appearance?.selectedBackgroundId === id) {
+      const current = normalizeAppearance(account.appearance);
+      appearance = normalizeAppearance(saved.kind === "image"
+        ? { ...current, backgroundId: "aurora", backgroundImage: null, backgroundFit: "cover", backgroundPosition: "50% 50%", selectedBackgroundId: null }
+        : { ...current, animatedBackground: { ...current.animatedBackground, enabled: false, mediaUrl: null }, selectedBackgroundId: null });
+    }
+    all[userId] = { ...account, savedBackgrounds: account.savedBackgrounds?.filter((entry) => entry.id !== id), appearance: appearance ?? account.appearance, updatedAt: nowIso() };
+    writeAll(all);
+    return { appearance };
+  },
+};
+
+function blank(): DemoSettings {
   return { language: "en", appearance: DEFAULT_APPEARANCE, notifications: { announcements: true, evaluations: true, training: true, birthdays: true, requests: true, security: true }, theme: "dark", accentId: "pride", accentCustom: null, paletteId: "midnight", paletteCustom: null, updatedAt: nowIso() };
 }
 
@@ -164,8 +256,15 @@ export const mockUploadService: UploadService = {
   async uploadImage(file, folder = "staff") {
     const cloud = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME;
     const preset = process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET;
-    if (file.size > 8_000_000) throw new Error("Images must be under 8 MB.");
-    if (!file.type.startsWith("image/")) throw new Error("That file isn't an image.");
+    if (folder === "backgrounds") {
+      requireDemoPermission("view:settings");
+      requireDemoNotImpersonating();
+      if (file.size > MAX_CUSTOM_BACKGROUND_BYTES) throw new Error("Keep custom backgrounds under 4 MB.");
+      if (!["image/png", "image/jpeg", "image/webp", "image/avif"].includes(file.type)) throw new Error("Choose a still PNG, JPG, WebP or AVIF image.");
+    } else {
+      if (file.size > 8_000_000) throw new Error("Images must be under 8 MB.");
+      if (!file.type.startsWith("image/")) throw new Error("That file isn't an image.");
+    }
 
     if (cloud && preset) {
       const body = new FormData();
@@ -194,6 +293,8 @@ export const mockUploadService: UploadService = {
    * instead of pretending it persisted.
    */
   async uploadMedia(file, folder = "backgrounds") {
+    requireDemoPermission("manage:animated_backgrounds");
+    requireDemoNotImpersonating();
     const cloud = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME;
     const preset = process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET;
     const isGif = file.type === "image/gif";
@@ -214,7 +315,7 @@ export const mockUploadService: UploadService = {
       return data.secure_url;
     }
 
-    throw new Error("Media storage (Cloudinary) is not configured, so this file can't be saved. You can still preview it for this session, or paste a direct .gif / .mp4 URL.");
+    throw new MediaStorageUnavailableError();
   },
 
   /** Pasted URLs bypass Cloudinary entirely and are stored as-is. */

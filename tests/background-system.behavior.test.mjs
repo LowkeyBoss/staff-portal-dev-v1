@@ -54,7 +54,7 @@ test("AmbientBackground uses fit and position from appearance", () => {
 });
 
 test("Settings Background UI has fit, position, remove, preview, and quality warning", () => {
-  const settings = readFileSync(new URL("../src/app/(portal)/dashboard/settings/page.tsx", import.meta.url), "utf8");
+  const settings = readFileSync(new URL("../src/components/domain/background-settings.tsx", import.meta.url), "utf8");
   // Fit control
   assert.match(settings, /backgroundFit/);
   assert.match(settings, /Cover/);
@@ -72,12 +72,12 @@ test("Settings Background UI has fit, position, remove, preview, and quality war
   assert.match(settings, /1920×1080/);
   assert.match(settings, /may appear soft/);
   // Cloudinary for custom uploads
-  assert.match(settings, /uploadService\.uploadImage/);
-  assert.match(settings, /original quality preserved/);
+  assert.match(settings, /backgroundUploadService\.uploadImage/);
+  assert.match(settings, /original quality preserved/i);
 });
 
 test("custom background preserves quality – no resize/compress/thumbnail-as-bg", () => {
-  const settings = readFileSync(new URL("../src/app/(portal)/dashboard/settings/page.tsx", import.meta.url), "utf8");
+  const settings = readFileSync(new URL("../src/components/domain/background-settings.tsx", import.meta.url), "utf8");
   const media = readFileSync(new URL("../src/components/ui/media.tsx", import.meta.url), "utf8");
   const logo = readFileSync(new URL("../src/components/domain/logo.tsx", import.meta.url), "utf8");
 

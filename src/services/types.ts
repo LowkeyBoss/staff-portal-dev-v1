@@ -1,3 +1,4 @@
+import type { SavedBackground, SavedBackgroundInput } from "@/lib/background-presets";
 import type {
   AppearanceSettings, Commendation, EvaluationSchedule, ProfileLink, StaffApplicationSettings, Team, TeamFocus, TeamStats, UserSettings,
   AccountStatus, ActivityItem, Announcement, AnnouncementPriority, AuditAction, AuditEntry, AuditSeverity, CalendarEvent, CalendarEventType,
@@ -568,6 +569,13 @@ export interface SettingsService {
   addLink(staffId: string, input: { staffId?: string | null; displayName: string; avatar?: string | null; relationship: ProfileLink["relationship"]; since?: string | null; note?: string | null }, actorId: string): Promise<ProfileLink[]>;
   confirmLink(staffId: string, linkId: string): Promise<ProfileLink[]>;
   removeLink(staffId: string, linkId: string): Promise<ProfileLink[]>;
+}
+
+export interface BackgroundsService {
+  list(): Promise<SavedBackground[]>;
+  create(input: SavedBackgroundInput): Promise<SavedBackground>;
+  update(id: string, patch: Partial<Omit<SavedBackgroundInput, "kind">>): Promise<{ background: SavedBackground; appearance: AppearanceSettings | null }>;
+  remove(id: string): Promise<{ appearance: AppearanceSettings | null }>;
 }
 
 export interface UploadService {

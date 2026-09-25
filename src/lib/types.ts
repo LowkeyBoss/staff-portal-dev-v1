@@ -632,13 +632,16 @@ export interface AppearanceSettings {
   backgroundFit: "cover" | "contain";
   /** Focal point for custom background, CSS object-position syntax e.g. "50% 50%". Default "50% 50%". */
   backgroundPosition: string;
+  /** Personal preset reference; null for built-in, curated and unsaved images. */
+  selectedBackgroundId: string | null;
   /**
    * Permission-gated animated background (GIF / MP4 upload / media URL).
    * `mediaUrl` holds a persistent URL (Cloudinary or pasted). In environments
    * without media storage the upload is previewed session-only and `mediaUrl`
-   * stays null — the renderer then falls back gracefully.
+   * stays null — the renderer then falls back gracefully. Fit/position default
+   * to the original cover/center, independently of static image settings.
    */
-  animatedBackground: { enabled: boolean; source: "gif" | "video"; mediaUrl: string | null };
+  animatedBackground: { enabled: boolean; source: "gif" | "video"; mediaUrl: string | null; fit: "cover" | "contain"; position: string };
   blur: number;
   opacity: number;
   saturation: number;
@@ -673,7 +676,8 @@ export const DEFAULT_APPEARANCE: AppearanceSettings = {
   backgroundImage: null,
   backgroundFit: "cover",
   backgroundPosition: "50% 50%",
-  animatedBackground: { enabled: false, source: "video", mediaUrl: null },
+  selectedBackgroundId: null,
+  animatedBackground: { enabled: false, source: "video", mediaUrl: null, fit: "cover", position: "50% 50%" },
   blur: 120,
   opacity: 100,
   saturation: 100,

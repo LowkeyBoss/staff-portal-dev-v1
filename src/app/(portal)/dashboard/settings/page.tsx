@@ -1,18 +1,16 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Bell, Check, Clock, Download, Eye, EyeOff, Film, FlaskConical, Gauge, KeyRound, Laptop, Link2, LogOut, Monitor, MonitorSmartphone, Moon, Palette, RefreshCw, ShieldCheck, Smartphone, Sun, Upload, User, Image as ImageIcon, Trash2 } from "lucide-react";
-import type { AccountStatus, AppearanceSettings, Role, UserPreferences } from "@/lib/types";
+import { Bell, Check, Clock, Download, Eye, EyeOff, FlaskConical, Gauge, KeyRound, Laptop, LogOut, Monitor, MonitorSmartphone, Moon, Palette, RefreshCw, ShieldCheck, Smartphone, Sun, User, Image as ImageIcon } from "lucide-react";
+import type { AccountStatus, Role, UserPreferences } from "@/lib/types";
 import { APP_CONFIG, IS_DEMO, IS_PRODUCTION, SHOW_DEMO_UI } from "@/config/app.config";
 import { ROLE_META, ROLE_ORDER, effectivePermissions, isOverrideDriven } from "@/lib/permissions";
 import { SUPPORTED_LANGUAGES } from "@/lib/i18n";
 import { ACCENTS, ACCENT_GROUPS, customAccent, isGradientAccent } from "@/config/accents";
 import { CUSTOM_PALETTE_ID, PALETTES } from "@/config/themes";
-import { BACKGROUNDS, BACKGROUND_GROUPS } from "@/config/backgrounds";
 import { isHex } from "@/lib/color";
 import { cn, formatClock, formatDate, formatRelative } from "@/lib/utils";
-import { setSessionMedia, getSessionMedia } from "@/lib/media-session";
-import { applicationsService, authService, sessionService, settingsService, uploadService } from "@/services";
+import { applicationsService, authService, sessionService, settingsService } from "@/services";
 import { useAsync } from "@/hooks/use-async";
 import { useLocalStorageState } from "@/hooks/use-misc";
 import { useMinuteClock } from "@/hooks/use-clock";
@@ -21,7 +19,6 @@ import { useTheme, useLanguage, useT, accentVars, type ThemeMode } from "@/provi
 import { useToast } from "@/components/ui/toast";
 import { Card, CardHeader, PageHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Tabs } from "@/components/ui/tabs";
 import { Field, Input, Switch, Textarea } from "@/components/ui/form";
 import { SelectMenu, type SelectOption } from "@/components/ui/select-menu";
 import { IconText } from "@/components/ui/icon";
@@ -33,7 +30,7 @@ import { ProfileMedia } from "@/components/domain/profile-media";
 import { TimezoneSelect } from "@/components/domain/timezone-select";
 import { RequirePermission } from "@/components/domain/require-permission";
 import { BackToToolsLink } from "@/components/domain/tool-page";
-import { BackgroundMedia, CoverImage } from "@/components/ui/media";
+import { BackgroundSection } from "@/components/domain/background-settings";
 
 type Section = "account" | "appearance" | "interface" | "background" | "notifications" | "permissions" | "security" | "demo";
 const DEFAULT_PREFS: UserPreferences = { notifications: { announcements: true, evaluations: true, training: true, birthdays: true, requests: true, security: true } };
@@ -65,6 +62,24 @@ function Settings() {
   // Appearance Studio card lands on the right section and keeps the shared back link.
   const [hubLink] = useState(readSettingsLink);
   const [section, setSection] = useState<Section>(hubLink.section ?? "account");
+  const navRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    // On phones the Settings navigation scrolls sideways. Deep links to
+    // Background (and later sections) must show their active tab, rather than
+    // leaving Account/Appearance visible while an unrelated panel is open.
+    const nav = navRef.current;
+    if (!nav) return;
+    const sync = () => {
+      if (window.matchMedia("(min-width: 1024px)").matches) { nav.scrollLeft = 0; return; }
+      const active = nav.querySelector<HTMLElement>('[aria-current="page"]');
+      if (!active) return;
+      nav.scrollLeft += active.getBoundingClientRect().left - nav.getBoundingClientRect().left
+        - (nav.clientWidth - active.clientWidth) / 2;
+    };
+    sync();
+    window.addEventListener("resize", sync);
+    return () => window.removeEventListener("resize", sync);
+  }, [section]);
   const sections: Array<{ id: Section; label: string; icon: typeof User; show: boolean }> = [
     { id: "account", label: t("settings.section.account"), icon: User, show: true },
     { id: "appearance", label: t("settings.section.appearance"), icon: Palette, show: true },
@@ -82,7 +97,7 @@ function Settings() {
       <PageHeader eyebrow={hubLink.fromTools ? "Tools" : "You"} title={hubLink.fromTools ? "Appearance Studio" : "Settings"} description="Your account, how the portal looks and feels, what you're notified about, what you're allowed to do, and how your access is secured." />
       {IS_PRODUCTION && <p className="mb-5 rounded-xl border border-border p-3 text-sm text-muted">Account, appearance, background, notification and language preferences are saved to your account and follow you across devices. Permissions and security are enforced by the server.</p>}
       <div className="grid gap-6 lg:grid-cols-[220px_minmax(0,1fr)]">
-        <nav aria-label="Settings sections" className="no-scrollbar -mx-4 flex gap-1 overflow-x-auto px-4 lg:sticky lg:top-6 lg:mx-0 lg:max-h-[calc(100dvh-3rem)] lg:flex-col lg:self-start lg:overflow-y-auto lg:px-0">
+        <nav ref={navRef} aria-label="Settings sections" className="no-scrollbar -mx-4 flex gap-1 overflow-x-auto px-4 lg:sticky lg:top-6 lg:mx-0 lg:max-h-[calc(100dvh-3rem)] lg:flex-col lg:self-start lg:overflow-y-auto lg:px-0">
           {visible.map((s) => (
             <button key={s.id} type="button" onClick={() => setSection(s.id)} aria-current={section === s.id ? "page" : undefined} className={cn("flex shrink-0 items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm font-medium transition", section === s.id ? "bg-accent/12 text-fg" : "text-muted hover:bg-surface-2 hover:text-fg")}>
               <s.icon className={cn("h-4 w-4", section === s.id ? "text-accent" : "text-subtle")} />{s.label}
@@ -469,481 +484,6 @@ function AppearanceSection() {
     </>
   );
 }
-
-/* ------------------------------------------------------------------ */
-/*  Animated background (permission-gated)                             */
-/* ------------------------------------------------------------------ */
-function AnimatedBackgroundCard() {
-  const { appearance, setAppearance } = useTheme();
-  const { can } = useAuth();
-  const toast = useToast();
-  const [mode, setMode] = useState<"upload" | "url">("upload");
-  const [url, setUrl] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [pending, setPending] = useState<{ url: string; source: "gif" | "video" } | null>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
-
-  const cfg = appearance.animatedBackground;
-  if (!can("manage:animated_backgrounds")) return null;
-
-  const sessionUrl = typeof window !== "undefined" ? getSessionMedia() : null;
-  const effectiveUrl = cfg.mediaUrl ?? sessionUrl;
-  const sessionOnly = !cfg.mediaUrl && Boolean(sessionUrl);
-  const isVideo = cfg.source === "video" || (effectiveUrl?.toLowerCase().endsWith(".mp4") ?? false);
-
-  const sourceOf = (file: File | string): "gif" | "video" =>
-    typeof file === "string" ? (file.toLowerCase().endsWith(".mp4") ? "video" : "gif") : file.type === "video/mp4" ? "video" : "gif";
-
-  const applySettings = (source: "gif" | "video", mediaUrl: string | null, title: string, description: string, success: boolean) => {
-    setAppearance({ animatedBackground: { ...cfg, source, mediaUrl, enabled: true } });
-    (success ? toast.success : toast.warning)(title, description);
-  };
-
-  const onFile = async (file: File | undefined) => {
-    if (!file) return;
-    setBusy(true);
-    try {
-      const mediaUrl = await uploadService.uploadMedia(file);
-      applySettings(sourceOf(file), mediaUrl, "Animated background applied", "Saved and now playing behind the dashboard.", true);
-    } catch (err) {
-      // No media storage (or rejected file): preview in-memory for this session
-      // only — never written to localStorage, never claimed as persisted.
-      const objectUrl = URL.createObjectURL(file);
-      setPending({ url: objectUrl, source: sourceOf(file) });
-      toast.error("Can't save this file yet", err instanceof Error ? err.message : undefined);
-    } finally {
-      setBusy(false);
-      if (fileRef.current) fileRef.current.value = "";
-    }
-  };
-
-  const applyPending = () => {
-    if (!pending) return;
-    setSessionMedia(pending.url);
-    setPending(null);
-    applySettings(pending.source, null, "Session-only preview", "Media storage isn't configured, so this plays only until you close the tab. The setting itself is saved.", false);
-  };
-
-  const onUrlApply = async () => {
-    setBusy(true);
-    try {
-      const mediaUrl = await uploadService.useUrl(url);
-      applySettings(sourceOf(mediaUrl), mediaUrl, "Animated background applied", "Saved and now playing behind the dashboard.", true);
-      setUrl("");
-    } catch (err) {
-      toast.error("Invalid URL", err instanceof Error ? err.message : undefined);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const clearMedia = () => {
-    setSessionMedia(null);
-    setPending(null);
-    setAppearance({ animatedBackground: { ...cfg, mediaUrl: null, enabled: false } });
-    toast.info("Animated background removed", "The portal is back on its static background.");
-  };
-
-  return (
-    <Card className={sessionOnly ? "border-warning/40" : undefined}>
-      <CardHeader title="Animated background" description="Play a GIF or MP4 behind the dashboard instead of a static background. Requires the Animated backgrounds permission. A readability scrim is always layered on top, and media that fails to load falls back to the static background. GIFs are hidden when reduced motion is enabled." />
-      <div className="space-y-4">
-        {/* Live preview */}
-        <div className={cn("relative h-44 overflow-hidden rounded-2xl border bg-surface-2", sessionOnly ? "border-warning/50" : "border-border")}>
-          {effectiveUrl ? (
-            <BackgroundMedia
-              src={effectiveUrl}
-              video={isVideo}
-              fit="cover"
-              position="50% 50%"
-              style={{ filter: "saturate(90%) brightness(0.85)" }}
-              onError={() => toast.error("Background media failed to load", "Falling back to the static background.")}
-            />
-          ) : (
-            <div className="grid h-full place-items-center text-subtle"><Film className="h-6 w-6" /><span className="sr-only">No animated background set</span></div>
-          )}
-          <div className="absolute inset-0 bg-[color-mix(in_oklab,var(--bg)_45%,transparent)]" aria-hidden />
-          {sessionOnly && <span className="absolute left-3 top-3 flex items-center gap-1.5 rounded-full bg-warning px-2.5 py-1 text-[11px] font-bold text-warning-foreground shadow-sm"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-warning-foreground" /> Session-only — not saved</span>}
-          {cfg.enabled && effectiveUrl && !sessionOnly && <span className="absolute left-3 top-3"><Badge tone="success" size="sm" dot="bg-success">Playing</Badge></span>}
-        </div>
-        {sessionOnly && (
-          <div className="rounded-xl border border-warning/40 bg-warning/10 p-3 text-[13px] leading-5 text-fg">
-            <p className="font-semibold">This animated background is a session-only preview.</p>
-            <p className="mt-1 text-xs text-muted">Media storage (Cloudinary) isn&apos;t configured, so this file can&apos;t be saved permanently. It will play only until you close the tab. To make it persistent, configure Cloudinary or use a direct https:// URL. The dashboard falls back to your static background on reload.</p>
-          </div>
-        )}
-
-        {pending && (
-          <div className="flex flex-wrap items-center gap-3 rounded-xl border border-warning/40 bg-warning/10 p-3">
-            <p className="min-w-0 flex-1 text-[13px] leading-5 text-fg">
-              <span className="font-semibold">Ready for session-only preview.</span> This upload can&apos;t be saved permanently here, but you can preview it now – it lasts until you close the tab.
-            </p>
-            <Button size="sm" onClick={applyPending}>Preview this session</Button>
-            <Button size="sm" variant="ghost" onClick={() => { URL.revokeObjectURL(pending.url); setPending(null); }}>Cancel</Button>
-          </div>
-        )}
-
-        {/* Source selection */}
-        <div className="inline-flex self-start rounded-xl border border-border bg-surface-2 p-0.5" role="tablist" aria-label="Animated background source">
-          {(["upload", "url"] as const).map((m) => (
-            <button key={m} type="button" role="tab" aria-selected={mode === m} onClick={() => setMode(m)} className={cn("inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition", mode === m ? "bg-surface text-fg shadow-sm" : "text-muted hover:text-fg")}>
-              {m === "upload" ? <Upload className="h-3.5 w-3.5" /> : <Link2 className="h-3.5 w-3.5" />}
-              {m === "upload" ? "Upload" : "Use a URL"}
-            </button>
-          ))}
-        </div>
-
-        {mode === "upload" ? (
-          <div className="flex flex-wrap items-center gap-3">
-            <input ref={fileRef} type="file" accept="image/gif,video/mp4" className="sr-only" aria-label="Choose GIF or MP4 file" disabled={busy} onChange={(e) => void onFile(e.target.files?.[0])} />
-            <Button variant="secondary" loading={busy} leftIcon={busy ? undefined : <Upload className="h-4 w-4" />} onClick={() => fileRef.current?.click()}>Choose GIF or MP4</Button>
-            <p className="text-xs text-subtle">GIF up to 25 MB · MP4 up to 100 MB. With media storage configured the file is saved and persists; otherwise it previews for this session only.</p>
-          </div>
-        ) : (
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
-            <Field label="Media URL" htmlFor="anim-url" className="flex-1" hint="Direct .gif or .mp4 address (https).">
-              <Input id="anim-url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…/loop.mp4" />
-            </Field>
-            <Button variant="secondary" loading={busy} onClick={() => void onUrlApply()} disabled={!url.trim()}>Apply URL</Button>
-          </div>
-        )}
-
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
-          <Switch
-            checked={cfg.enabled && Boolean(effectiveUrl)}
-            onChange={(v) => { setAppearance({ animatedBackground: { ...cfg, enabled: v } }); toast.success(v ? "Animated background on" : "Animated background off"); }}
-            disabled={!effectiveUrl}
-            label="Play animated background"
-            description={effectiveUrl ? "Replaces the static dashboard background while enabled." : "Add a GIF, video or URL first."}
-          />
-          {effectiveUrl && (
-            <Button variant="ghost" size="sm" leftIcon={<Trash2 className="h-3.5 w-3.5" />} onClick={clearMedia}>Remove background</Button>
-          )}
-        </div>
-      </div>
-    </Card>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/*  Background                                                         */
-/* ------------------------------------------------------------------ */
-function BackgroundSection() {
-  const { appearance, setAppearance } = useTheme();
-  const toast = useToast();
-  const [url, setUrl] = useState(appearance.backgroundImage ?? "");
-  const [resolution, setResolution] = useState<{ w: number; h: number } | null>(null);
-  const [showCustomPos, setShowCustomPos] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const fileRef = useRef<HTMLInputElement>(null);
-
-  // Position presets for quick selection
-  const POSITION_PRESETS = [
-    { value: "50% 50%", label: "Center" },
-    { value: "50% 0%", label: "Top" },
-    { value: "50% 100%", label: "Bottom" },
-    { value: "0% 50%", label: "Left" },
-    { value: "100% 50%", label: "Right" },
-    { value: "0% 0%", label: "Top left" },
-    { value: "100% 0%", label: "Top right" },
-    { value: "0% 100%", label: "Bottom left" },
-    { value: "100% 100%", label: "Bottom right" },
-  ] as const;
-
-  const GRID_POSITIONS = [
-    "0% 0%", "50% 0%", "100% 0%",
-    "0% 50%", "50% 50%", "100% 50%",
-    "0% 100%", "50% 100%", "100% 100%",
-  ];
-
-  const parsePosition = (pos: string) => {
-    const parts = pos.trim().split(/\s+/);
-    const xStr = parts[0] ?? "50%";
-    const yStr = parts[1] ?? "50%";
-    const x = parseInt(xStr, 10);
-    const y = parseInt(yStr, 10);
-    return {
-      x: Number.isNaN(x) ? 50 : Math.min(100, Math.max(0, x)),
-      y: Number.isNaN(y) ? 50 : Math.min(100, Math.max(0, y)),
-    };
-  };
-
-  const pos = parsePosition(appearance.backgroundPosition ?? "50% 50%");
-  const isCustomActive = appearance.backgroundId === "custom" && !!appearance.backgroundImage;
-
-  // Resolution check for current custom image
-  useEffect(() => {
-    if (!appearance.backgroundImage) {
-      setResolution(null);
-      return;
-    }
-    // Only check for data URLs and https images, not for preset
-    const src = appearance.backgroundImage;
-    if (src.startsWith("data:") || /^https?:\/\//.test(src)) {
-      const img = new Image();
-      img.onload = () => setResolution({ w: img.naturalWidth, h: img.naturalHeight });
-      img.onerror = () => setResolution(null);
-      img.src = src;
-    } else {
-      setResolution(null);
-    }
-  }, [appearance.backgroundImage]);
-
-  // Keep url input in sync when backgroundImage changes externally
-  useEffect(() => {
-    if (appearance.backgroundImage && !appearance.backgroundImage.startsWith("data:")) {
-      setUrl(appearance.backgroundImage);
-    }
-  }, [appearance.backgroundImage]);
-
-  const onFile = async (file: File | undefined) => {
-    if (!file) return;
-    if (file.size > 4_000_000) {
-      toast.error("Image too large", "Keep custom backgrounds under 4 MB.");
-      return;
-    }
-    if (!file.type.startsWith("image/")) {
-      toast.error("Invalid file", "Please select an image file.");
-      return;
-    }
-    setBusy(true);
-    try {
-      // Resolution check before upload
-      const objectUrl = URL.createObjectURL(file);
-      const dims = await new Promise<{ w: number; h: number } | null>((resolve) => {
-        const img = new Image();
-        img.onload = () => {
-          resolve({ w: img.naturalWidth, h: img.naturalHeight });
-          URL.revokeObjectURL(objectUrl);
-        };
-        img.onerror = () => {
-          resolve(null);
-          URL.revokeObjectURL(objectUrl);
-        };
-        img.src = objectUrl;
-      });
-      if (dims && (dims.w < 1920 || dims.h < 1080)) {
-        toast.warning("Small image", "This image may appear soft on larger displays. A 1920×1080 or larger image is recommended.");
-      }
-
-      // Try Cloudinary via existing upload architecture for new uploads
-      try {
-        const secureUrl = await uploadService.uploadImage(file, "backgrounds");
-        setUrl(secureUrl);
-        setAppearance({ backgroundId: "custom", backgroundImage: secureUrl });
-        toast.success("Custom background applied", "Uploaded via media storage and now saved.");
-      } catch (err) {
-        // Fallback to data URL when Cloudinary not configured – preserves existing architecture
-        const reader = new FileReader();
-        reader.onload = () => {
-          const value = String(reader.result);
-          setUrl(value);
-          setAppearance({ backgroundId: "custom", backgroundImage: value });
-          toast.success("Custom background applied", "Saved locally – original quality preserved.");
-        };
-        reader.onerror = () => toast.error("Could not read file");
-        reader.readAsDataURL(file);
-      }
-    } finally {
-      setBusy(false);
-      if (fileRef.current) fileRef.current.value = "";
-    }
-  };
-
-  const handleUrlApply = () => {
-    if (!/^https?:\/\//.test(url.trim())) {
-      toast.error("Invalid URL", "Enter a full https:// image URL.");
-      return;
-    }
-    setAppearance({ backgroundId: "custom", backgroundImage: url.trim() });
-    toast.success("Custom background applied", "Using direct URL – original quality preserved.");
-  };
-
-  const handleRemove = () => {
-    setAppearance({ backgroundId: "aurora", backgroundImage: null, backgroundFit: "cover", backgroundPosition: "50% 50%" });
-    setUrl("");
-    setResolution(null);
-    toast.success("Custom background removed", "Returned to Aurora preset.");
-  };
-
-  const slider = (label: string, value: number, min: number, max: number, key: "blur" | "opacity" | "saturation" | "speed" | "scrim", unit = "", hint?: string) => (
-    <div>
-      <div className="mb-1.5 flex items-center justify-between text-sm"><span className="font-medium text-fg">{label}</span><span className="tabular-nums text-accent">{value}{unit}</span></div>
-      {hint && <p className="mb-1.5 text-[11px] text-muted">{hint}</p>}
-      <input type="range" min={min} max={max} value={value} onChange={(e) => setAppearance({ [key]: Number(e.target.value) } as never)} className="w-full" aria-label={label} />
-    </div>
-  );
-
-  return (
-    <>
-      <AnimatedBackgroundCard />
-
-      {/* Large live preview – uses same fit/position logic as dashboard */}
-      <Card>
-        <CardHeader title="Live preview" description="Shows your background exactly as it appears on the dashboard – same fit, position, and effects. Updates instantly." />
-        <div className="relative h-72 overflow-hidden rounded-2xl border border-border bg-bg">
-          {isCustomActive && appearance.backgroundImage ? (
-            <BackgroundMedia
-              src={appearance.backgroundImage}
-              video={false}
-              fit={appearance.backgroundFit}
-              position={appearance.backgroundPosition}
-              style={{ opacity: Math.min(1, appearance.opacity / 100), filter: `saturate(${appearance.saturation}%)` }}
-            />
-          ) : (
-            // Show selected preset in preview when custom not active
-            (() => {
-              const def = BACKGROUNDS.find((b) => b.id === appearance.backgroundId) ?? BACKGROUNDS[0]!;
-              if (def.id === "custom") {
-                return <div className="grid h-full place-items-center text-subtle"><ImageIcon className="h-8 w-8" /><span className="mt-2 text-xs">No custom image set</span></div>;
-              }
-              return def.layers.slice(0, 4).map((l, i) => (
-                <span key={i} className="absolute rounded-full" style={{ backgroundImage: l.image, width: `${(l.size ?? 60) * 0.7}%`, height: `${(l.size ?? 60) * 0.7}%`, left: `${i * 22 - 5}%`, top: i % 2 === 0 ? "-10%" : "20%", filter: `blur(${appearance.blur * 0.15}px)`, opacity: (l.opacity ?? 0.85) * (appearance.opacity / 100) }} />
-              ));
-            })()
-          )}
-          {appearance.scrim > 0 && <div className="absolute inset-0" style={{ background: `color-mix(in oklab, var(--bg) ${appearance.scrim}%, transparent)` }} />}
-          {appearance.vignette && <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_45%,transparent_40%,rgba(0,0,0,0.45))]" />}
-          <div className="absolute left-3 top-3 flex flex-wrap gap-1.5">
-            <Badge tone="neutral" size="sm">{appearance.backgroundFit === "contain" ? "Contain" : "Cover"} · {appearance.backgroundPosition}</Badge>
-            {isCustomActive && resolution && <Badge tone={resolution.w < 1920 || resolution.h < 1080 ? "warning" : "neutral"} size="sm">{resolution.w}×{resolution.h}</Badge>}
-          </div>
-        </div>
-        {isCustomActive && resolution && (resolution.w < 1920 || resolution.h < 1080) && (
-          <p className="mt-3 rounded-xl border border-warning/30 bg-warning/10 p-2.5 text-xs leading-5 text-fg">⚠️ This image is {resolution.w}×{resolution.h}. This image may appear soft on larger displays. A 1920×1080 or larger image is recommended. Original quality is preserved – no resize or compression.</p>
-        )}
-        {!isCustomActive && (
-          <p className="mt-3 text-xs text-muted">Select a preset below or upload a custom image. Custom images use Cover + Center by default – original quality preserved, no stretch, aspect ratio preserved via object-fit.</p>
-        )}
-      </Card>
-
-      <Card>
-        <CardHeader title="Presets" description="Animated, static, pride-themed. Click to apply instantly – effects and theme still apply." />
-        {BACKGROUND_GROUPS.map((g) => (
-          <div key={g.id} className="mb-5 last:mb-0">
-            <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-subtle">{g.label}</p>
-            <div className="grid gap-2 sm:grid-cols-3 xl:grid-cols-4">
-              {BACKGROUNDS.filter((b) => b.group === g.id).map((b) => {
-                const active = appearance.backgroundId === b.id && (b.id !== "custom" || !isCustomActive ? true : false);
-                // For custom tile, active when custom active
-                const isActive = b.id === "custom" ? isCustomActive : appearance.backgroundId === b.id;
-                return (
-                  <button key={b.id} type="button" aria-pressed={isActive} onClick={() => { setAppearance({ backgroundId: b.id }); toast.success(`${b.label} background applied`); }} className={cn("overflow-hidden rounded-2xl border p-2 text-left transition hover:-translate-y-0.5", isActive ? "border-accent/60 ring-1 ring-accent/30" : "border-border hover:border-border-strong")}>
-                    <span className="relative block h-16 w-full overflow-hidden rounded-xl" style={{ background: "var(--surface-2)" }}>
-                      {b.id === "custom" ? (
-                        appearance.backgroundImage ? <CoverImage src={appearance.backgroundImage} /> : <span className="grid h-full place-items-center text-subtle"><ImageIcon className="h-5 w-5" /></span>
-                      ) : (
-                        b.layers.slice(0, 3).map((l, i) => (
-                          <span key={i} className="absolute rounded-full" style={{ backgroundImage: l.image, width: `${(l.size ?? 60) * 0.9}%`, height: `${(l.size ?? 60) * 0.9}%`, left: i * 22 - 10 + "%", top: i % 2 === 0 ? "-20%" : "20%", filter: "blur(14px)", opacity: l.opacity ?? 0.85 }} />
-                        ))
-                      )}
-                      {isActive && <span className="absolute right-1.5 top-1.5 grid h-5 w-5 place-items-center rounded-full bg-accent text-white"><Check className="h-3 w-3" /></span>}
-                    </span>
-                    <span className="mt-2 block text-[13px] font-medium text-fg">{b.label}</span>
-                    <span className="block truncate text-[11px] text-muted">{b.description}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        ))}
-      </Card>
-
-      <Card>
-        <CardHeader title="Custom background" description="Upload an image or paste a direct URL. Original quality is preserved – no resize, no compression, no low-res preview used as background. Cloudinary is used for new uploads when configured, otherwise a safe data URL fallback preserves existing architecture." />
-        <div className="space-y-6">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-            <Field label="Image URL" htmlFor="bg-url" className="flex-1" hint="Direct https:// image URL – stored as-is, no transformation."><Input id="bg-url" value={url.startsWith("data:") ? "" : url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…" /></Field>
-            <div className="flex gap-2">
-              <label className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-border-strong px-4 text-sm font-medium text-fg transition hover:bg-surface-2">
-                <ImageIcon className="h-4 w-4" /> {busy ? "Uploading…" : "Upload image"}
-                <input ref={fileRef} type="file" accept="image/*" className="sr-only" disabled={busy} onChange={(e) => onFile(e.target.files?.[0])} />
-              </label>
-              <Button disabled={!/^https?:\/\//.test(url) || busy} onClick={handleUrlApply}>Apply URL</Button>
-            </div>
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Fit" htmlFor="bg-fit" hint={appearance.backgroundFit === "cover" ? "Cover (default) – fills viewport, preserves ratio, crops overflow." : "Contain – shows full image, no crop, dashboard background behind."}>
-              <SelectMenu ariaLabel="Background fit" id="bg-fit" value={appearance.backgroundFit} onChange={(v) => setAppearance({ backgroundFit: v as any })} options={[{ value: "cover", label: "Cover", description: "Fills viewport, crops overflow (default)" }, { value: "contain", label: "Contain", description: "Full image, no crop, letterboxed" }]} />
-            </Field>
-            <Field label="Position" htmlFor="bg-pos" hint="Focal point – controls which part stays visible when using Cover. Uses CSS object-position.">
-              <SelectMenu
-                ariaLabel="Background position"
-                id="bg-pos"
-                value={POSITION_PRESETS.some((p) => p.value === appearance.backgroundPosition) ? appearance.backgroundPosition : "custom"}
-                onChange={(v) => {
-                  if (v === "custom") {
-                    setShowCustomPos(true);
-                  } else {
-                    setAppearance({ backgroundPosition: v });
-                    setShowCustomPos(false);
-                  }
-                }}
-                options={[...POSITION_PRESETS.map((p) => ({ value: p.value, label: p.label })), { value: "custom", label: "Custom…" }]}
-              />
-            </Field>
-          </div>
-
-          <div>
-            <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-subtle">Quick position – click to set focal point</p>
-            <div className="grid w-fit grid-cols-3 gap-1.5 rounded-xl border border-border bg-surface-2 p-1.5">
-              {GRID_POSITIONS.map((posValue) => {
-                const active = appearance.backgroundPosition === posValue;
-                return (
-                  <button key={posValue} type="button" aria-pressed={active} onClick={() => setAppearance({ backgroundPosition: posValue })} className={cn("h-9 w-12 rounded-lg border text-[10px] font-medium transition", active ? "border-accent bg-accent/15 text-accent" : "border-border bg-surface text-muted hover:text-fg hover:border-border-strong")} title={posValue}>
-                    {posValue === "50% 50%" ? "·" : posValue.replace(/%/g, "").replace(/\s+/g, " ")}
-                  </button>
-                );
-              })}
-            </div>
-            {(showCustomPos || !POSITION_PRESETS.some((p) => p.value === appearance.backgroundPosition)) && (
-              <div className="mt-4 grid gap-4 rounded-xl border border-border bg-surface-2/60 p-3 sm:grid-cols-2">
-                <div>
-                  <div className="mb-1.5 flex items-center justify-between text-sm"><span className="font-medium text-fg">Horizontal</span><span className="tabular-nums text-accent">{pos.x}%</span></div>
-                  <input type="range" min={0} max={100} value={pos.x} onChange={(e) => setAppearance({ backgroundPosition: `${e.target.value}% ${pos.y}%` })} className="w-full" aria-label="Horizontal position" />
-                </div>
-                <div>
-                  <div className="mb-1.5 flex items-center justify-between text-sm"><span className="font-medium text-fg">Vertical</span><span className="tabular-nums text-accent">{pos.y}%</span></div>
-                  <input type="range" min={0} max={100} value={pos.y} onChange={(e) => setAppearance({ backgroundPosition: `${pos.x}% ${e.target.value}%` })} className="w-full" aria-label="Vertical position" />
-                </div>
-                <p className="col-span-full text-[11px] text-muted">Custom: {appearance.backgroundPosition} – controls object-position, same as dashboard rendering.</p>
-              </div>
-            )}
-          </div>
-
-          {isCustomActive && (
-            <div className="flex flex-col gap-3 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between">
-              <div className="min-w-0">
-                <p className="text-sm font-medium text-fg">Current custom background</p>
-                <p className="truncate text-xs text-muted">{appearance.backgroundImage?.startsWith("data:") ? `Uploaded image – ${resolution ? `${resolution.w}×${resolution.h}` : "data URL"} – original quality preserved` : appearance.backgroundImage}</p>
-              </div>
-              <Button variant="ghost" size="sm" leftIcon={<Trash2 className="h-3.5 w-3.5" />} onClick={handleRemove}>Remove custom background</Button>
-            </div>
-          )}
-        </div>
-      </Card>
-
-      <Card>
-        <CardHeader title="Background effects" description="Fine-tune readability and motion. Blur intentionally affects only preset gradient layers – custom and animated media stay sharp so source quality is preserved. Opacity, saturation, scrim and vignette affect all backgrounds." />
-        <div className="grid gap-5 sm:grid-cols-2">
-          {slider("Blur (presets only)", appearance.blur, 0, 200, "blur", "px", "Applies to preset blobs only – custom/animated stay sharp")}
-          {slider("Opacity", appearance.opacity, 0, 100, "opacity", "%", "Overall background opacity")}
-          {slider("Saturation", appearance.saturation, 0, 200, "saturation", "%", "Color intensity")}
-          {slider("Animation speed", appearance.speed, 0, 200, "speed", "%", "Preset blob drift speed – 0 pauses")}
-          {slider("Readability scrim", appearance.scrim, 0, 80, "scrim", "%", "Darkens background behind content for readability")}
-          <div className="space-y-3 pt-1">
-            <Switch checked={appearance.vignette} onChange={(v) => setAppearance({ vignette: v })} label="Vignette" description="Darken corners for focus – affects all backgrounds." />
-            <Switch checked={appearance.parallax} onChange={(v) => setAppearance({ parallax: v })} label="Parallax on scroll" description="Subtle drift as you scroll – disabled when reduced motion." />
-          </div>
-        </div>
-        <Button variant="secondary" className="mt-5" leftIcon={<RefreshCw className="h-4 w-4" />} onClick={() => { setAppearance({ blur: 120, opacity: 100, saturation: 100, speed: 100, scrim: 0, vignette: false, parallax: false }); toast.success("Effects reset"); }}>Reset effects</Button>
-      </Card>
-    </>
-  );
-}
-
-
 
 /* ------------------------------------------------------------------ */
 /*  Notifications                                                      */
