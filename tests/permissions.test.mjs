@@ -130,7 +130,7 @@ test("new permission keys are registered in the catalog and default to the right
 });
 
 test("sensitive permissions stay out of the catalog payload unless the viewer holds them", () => {
-  assert.deepEqual([...policy.SENSITIVE_PERMISSIONS].sort(), ["view:ip_details", "view:login_history"]);
+  assert.deepEqual([...policy.SENSITIVE_PERMISSIONS].sort(), ["view:ip_details", "view:login_history", "view:master_impersonation"]);
   const endpoint = readFileSync(new URL("../src/app/api/permissions/effective/route.ts", import.meta.url), "utf8");
   // Filtering must be driven by the shared list, not a single hard-coded key.
   assert.match(endpoint, /SENSITIVE_PERMISSIONS/);

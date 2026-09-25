@@ -178,6 +178,7 @@ export type Permission =
   | "view:analytics"
   | "view:management"
   | "view:impersonation"
+  | "view:master_impersonation"
   | "manage:requests"
   | "manage:suggestions"
   | "manage:warnings"
@@ -256,7 +257,7 @@ const ADMIN: Permission[] = [
   "assign:training", "unassign:training",
 ];
 const OWNER: Permission[] = [
-  ...ADMIN, "view:ip_details", "view:login_history", "manage:staff_records", "delete:staff_records", "delete:staff_history", "manage:changelog", "manage:animated_backgrounds", "manage:admins", "manage:permissions", "manage:portal", "manage:teams",
+  ...ADMIN, "view:ip_details", "view:login_history", "manage:staff_records", "delete:staff_records", "delete:staff_history", "manage:changelog", "manage:animated_backgrounds", "manage:admins", "manage:permissions", "manage:portal", "manage:teams", "view:master_impersonation",
   "view:application_forms", "create:application_forms", "edit:application_forms", "publish:application_forms",
   "manage:application_availability", "manage:application_versions", "restore:application_versions",
   "view:application_submissions", "manage:application_submissions",
@@ -289,7 +290,7 @@ export const PERMISSION_KEYS: readonly Permission[] = [...new Set(OWNER)];
  * these out, so the existing IP privacy behaviour (and now login-history
  * access) isn't advertised to unauthorized viewers.
  */
-export const SENSITIVE_PERMISSIONS: readonly Permission[] = ["view:ip_details", "view:login_history"];
+export const SENSITIVE_PERMISSIONS: readonly Permission[] = ["view:ip_details", "view:login_history", "view:master_impersonation"];
 
 export const OWNER_ONLY: readonly Permission[] = ["manage:permissions", "manage:admins", "manage:portal", "manage:teams"];
 export function isPermission(value: unknown): value is Permission {

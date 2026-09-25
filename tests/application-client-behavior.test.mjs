@@ -11,13 +11,17 @@ test("retired link-preview values normalize identically on first load and refres
   const firstLoad = normalizeAppearance(null);
   const legacyOff = normalizeAppearance({ sidebarOrientation: "right", linkPreview: false });
   const legacyOn = normalizeAppearance({ sidebarOrientation: "right", linkPreview: true });
+  const legacyBehavior = normalizeAppearance({ sidebarOrientation: "right", linkPreviewBehavior: "hover" });
 
   assert.deepEqual(legacyOff, legacyOn);
   assert.equal(Object.hasOwn(firstLoad, "linkPreview"), false);
   assert.equal(Object.hasOwn(legacyOff, "linkPreview"), false);
+  assert.equal(Object.hasOwn(firstLoad, "linkPreviewBehavior"), false);
+  assert.equal(Object.hasOwn(legacyBehavior, "linkPreviewBehavior"), false);
   assert.equal(legacyOff.sidebarOrientation, "right");
   const settingsRoute = readFileSync(new URL("../src/app/api/settings/route.ts", import.meta.url), "utf8");
   assert.match(settingsRoute, /delete input\.linkPreview/);
+  assert.match(settingsRoute, /linkPreviewBehavior/);
 });
 
 test("shell navigation preserves ordinary anchor and browser-native destination behavior", () => {
@@ -40,18 +44,20 @@ test("account settings tabs expose tab-panel relationships and preserve keyboard
   const load = loader();
   const { Tabs } = load("src/components/ui/tabs.tsx");
   const markup = renderToStaticMarkup(React.createElement(Tabs, {
-    items: [{ value: "profile", label: "Profile" }, { value: "privacy", label: "Privacy" }],
-    value: "privacy", onChange() {}, ariaLabel: "Account settings sections", idPrefix: "account-settings", panelId: "account-settings-panel",
+    items: [{ value: "profile", label: "Profile" }],
+    value: "profile", onChange() {}, ariaLabel: "Account settings sections", idPrefix: "account-settings", panelId: "account-settings-panel",
   }));
   assert.match(markup, /role="tablist" aria-label="Account settings sections"/);
-  assert.match(markup, /id="account-settings-tab-privacy" role="tab"[^>]*aria-controls="account-settings-panel"[^>]*aria-selected="true"/);
   const source = readFileSync(new URL("../src/components/ui/tabs.tsx", import.meta.url), "utf8");
   assert.match(source, /e\.key === "ArrowRight"/);
   assert.match(source, /e\.key === "ArrowLeft"/);
   assert.match(source, /e\.key === "Home"/);
   assert.match(source, /e\.key === "End"/);
   const settings = readFileSync(new URL("../src/app/(portal)/dashboard/settings/page.tsx", import.meta.url), "utf8");
-  assert.match(settings, /aria-labelledby=\{`account-settings-tab-\$\{accountTab\}`\}/);
+  // Account now contains only Profile — Privacy moved to Privacy & Security
+  assert.doesNotMatch(settings, /accountTab/);
+  assert.match(settings, /AccountProfileSection/);
+  assert.match(settings, /AccountPrivacySection/);
 });
 
 test("impersonation frame portals to the viewport root above managed overlays without catching input", () => {

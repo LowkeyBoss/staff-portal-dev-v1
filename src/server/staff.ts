@@ -14,7 +14,7 @@ export function safeImage(value: unknown): string | null | undefined {
   if (value === undefined) return undefined;
   if (value === null) return null;
   if (typeof value !== "string") return undefined as never;
-  if (value.startsWith("data:image/") && value.length <= 700_000) return value;
+  if (value.startsWith("data:image/") && value.length <= 6_000_000) return value;
   if (/^https:\/\/[^\s"'<>]+$/i.test(value) && value.length <= 2048) return value;
   return undefined as never;
 }

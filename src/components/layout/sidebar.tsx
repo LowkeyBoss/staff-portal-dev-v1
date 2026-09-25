@@ -47,10 +47,10 @@ export function Sidebar({ collapsed, onToggleCollapsed, mobileOpen, onCloseMobil
   const groups = NAV_GROUPS.map((g) => ({ ...g, items: g.items.filter((i) => can(i.permission)) })).filter((g) => g.items.length > 0);
 
   const nav = (compact: boolean) => (
-    <nav className={cn("flex-1 space-y-5 overflow-y-auto py-4", RAIL_PAD(compact))} aria-label="Primary">
+    <nav className={cn("flex-1 space-y-5 overflow-y-auto overscroll-contain py-4 [transform:translateZ(0)] [backface-visibility:hidden] isolate", RAIL_PAD(compact))} aria-label="Primary" style={{ WebkitTransform: "translateZ(0)" }}>
       {groups.map((group, gi) => (
-        <div key={group.label ?? `g${gi}`}>
-          {group.label && !compact && <p className="mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-[0.14em] text-subtle">{group.label}</p>}
+        <div key={group.label ?? `g${gi}`} className="relative isolate [transform:translateZ(0)]">
+          {group.label && !compact && <p className="relative isolate mb-1.5 px-3 text-[11px] font-semibold uppercase tracking-[0.14em] text-subtle [transform:translateZ(0)] [backface-visibility:hidden] [-webkit-font-smoothing:antialiased]" style={{ WebkitTransform: "translateZ(0)", backfaceVisibility: "hidden" as const }}>{group.label}</p>}
           {/* Collapsed: the separator spans the rail so it is centred on the
               same axis as the icons it divides. */}
           {group.label && compact && <div className="mb-2 h-px w-10 bg-border-strong" aria-hidden />}
@@ -120,8 +120,11 @@ export function Sidebar({ collapsed, onToggleCollapsed, mobileOpen, onCloseMobil
 
   return (
     <>
-      {/* Desktop / tablet sidebar */}
-      <aside className={cn("fixed inset-y-0 z-40 hidden flex-col bg-surface/70 backdrop-blur-xl transition-[width] duration-300 lg:flex", orientation === "right" ? "right-0 border-l border-border" : "left-0 border-r border-border", collapsed ? "w-[76px]" : "w-[272px]")}>
+      {/* Desktop / tablet sidebar
+          Scroll stability: isolate + translateZ(0) prevents category labels from jittering
+          when the backdrop-blur container and its overflow-y-auto child composite.
+          The nav itself is also promoted to its own layer and overscroll-contained. */}
+      <aside className={cn("fixed inset-y-0 z-40 hidden flex-col bg-surface/70 backdrop-blur-xl transition-[width] duration-300 lg:flex isolate [transform:translateZ(0)]", orientation === "right" ? "right-0 border-l border-border" : "left-0 border-r border-border", collapsed ? "w-[76px]" : "w-[272px]")}>
         {/* Header shares the nav's rail padding, so the brand mark sits on the
             same left edge (expanded) / centre line (collapsed) as every icon. */}
         <div className={cn("flex h-16 items-center border-b border-border", collapsed ? "justify-center" : "justify-between", RAIL_PAD(collapsed))}>

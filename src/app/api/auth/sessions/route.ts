@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 
 /** GET /api/auth/sessions — list the caller's active sessions (not available while impersonating). */
 export const GET = protectedEndpoint(async (request) => {
-  const auth = await authorize(request, "view:settings");
+  const auth = await authorize(request, "view:sessions");
   if (auth.impersonating) throw new AccessError(403, "forbidden", "Session details are unavailable while impersonating.");
   const resolved = { account: auth.actor, session: auth.session };
 
@@ -46,7 +46,7 @@ export const GET = protectedEndpoint(async (request) => {
  * Mutation: rejected while impersonating (read-only mode).
  */
 export const POST = protectedEndpoint(async (request) => {
-  const auth = await authorize(request, "view:settings", { mutation: true });
+  const auth = await authorize(request, "view:sessions", { mutation: true });
   const resolved = { account: auth.actor, session: auth.session };
   const body = await jsonObject(request);
   if (body.others !== undefined && typeof body.others !== "boolean") throw new AccessError(400, "invalid_input", "Invalid others flag.");

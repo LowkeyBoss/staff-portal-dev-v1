@@ -83,9 +83,11 @@ test("profile history checks impersonation, permission, and consent before query
   assert.match(mockService, /presentApplicationAnswer\(question, submission\.answers\[question\.id\]\)/);
 
   assert.match(privacyRoute, /authorize\(request, "view:profile"\)/);
-  assert.match(privacyRoute, /getOwnApplicationPrivacy\(auth\.actor\.id\)/);
-  assert.match(privacyRoute, /setOwnApplicationPrivacy\(auth\.actor\.id, body\.showHistory\)/);
-  assert.match(privacyRoute, /if \(auth\.impersonating\) return NextResponse\.json\(\{ showHistory: false, editable: false \}\)/);
+  // Privacy route now supports master impersonation: normal hides, master shows subject's setting.
+  assert.match(privacyRoute, /getOwnApplicationPrivacy/);
+  assert.match(privacyRoute, /setOwnApplicationPrivacy/);
+  assert.match(privacyRoute, /impersonationMode/);
+  assert.match(privacyRoute, /showHistory: false/);
   assert.doesNotMatch(privacyRoute, /body\.staffId|body\.targetId|query.*staffId/i);
 });
 

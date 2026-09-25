@@ -105,17 +105,21 @@ export function AmbientBackground({ intense }: { intense?: boolean }) {
           src={mediaUrl}
           video={mediaIsVideo}
           autoPlay={!reducedMotion}
+          fit="cover"
+          position="50% 50%"
           onError={() => setMediaFailed(true)}
           style={{ opacity: Math.min(1, baseOpacity), filter: mediaFilter }}
         />
       ) : def.id === "custom" && appearance.backgroundImage && failedCustomUrl !== appearance.backgroundImage ? (
-        /* Cover preserves the source ratio and lets the browser pick the best
-           available resolution. Custom media is kept sharp; the readability
-           scrim/vignette handles contrast instead of the ambient-layer blur
-           used by preset blobs. */
+        /* Custom media keeps original quality, preserves aspect via fit setting.
+           Cover (default) fills viewport cropping overflow; contain shows full image
+           with dashboard bg behind. Position controls focal point via object-position.
+           Custom stays sharp (no blur) – scrim/vignette handle readability. */
         <BackgroundMedia
           src={appearance.backgroundImage}
           video={false}
+          fit={appearance.backgroundFit ?? "cover"}
+          position={appearance.backgroundPosition ?? "50% 50%"}
           style={{ opacity: Math.min(1, baseOpacity), filter: `saturate(${appearance.saturation}%)` }}
           onError={() => setFailedCustomUrl(appearance.backgroundImage)}
         />

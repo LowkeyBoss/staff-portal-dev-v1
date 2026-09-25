@@ -16,6 +16,7 @@ import type {
 } from "./types";
 import { readingMinutes } from "./documents";
 import { ROLE_META, roleRank } from "./permissions";
+import { shiftHue } from "./color";
 
 /* ------------------------------------------------------------------ */
 /*  Module types (extensible registry)                                 */
@@ -174,10 +175,13 @@ export function byTrackOrder(a: TrainingTrack, b: TrainingTrack): number {
   return a.order - b.order || a.title.localeCompare(b.title);
 }
 
-/** Accent used by the rank-gradient shells; falls back to the default accent. */
+/** Accent used by the rank-gradient shells; falls back to the default accent.
+ * Returns a true two-stop gradient (accent + hue-shifted companion) so gradients
+ * render as animated gradients, not a single static color.
+ */
 export function trackAccentVars(track: Pick<TrainingTrack, "accent">): Record<string, string> {
-  const accent = /^#[0-9a-fA-F]{6}$/.test(track.accent ?? "") ? track.accent : "#a78bfa";
-  return { "--rank": accent, "--rank-2": accent };
+  const accent = /^#[0-9a-fA-F]{6}$/.test(track.accent ?? "") ? track.accent! : "#a78bfa";
+  return { "--rank": accent, "--rank-2": shiftHue(accent, 28) };
 }
 
 export const TRACK_STATUS_META: Record<TrainingContentStatus, { label: string; tone: "success" | "warning" | "neutral"; description: string }> = {

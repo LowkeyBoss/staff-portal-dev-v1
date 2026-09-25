@@ -34,6 +34,8 @@ function overrideFingerprint(list: PermissionOverride[]): string {
 export interface AuthBootstrap {
   user: ApiUser;
   impersonating: ApiUser | null;
+  impersonationMode?: "read_only" | "master" | null;
+  impersonationId?: string | null;
 }
 
 interface AuthContextValue {
@@ -51,9 +53,11 @@ interface AuthContextValue {
   setDemoRole(role: Role | null): Promise<void>;
   updateProfile(patch: Partial<Pick<StaffMember, "displayName" | "pronouns" | "bio" | "timezone" | "birthdayVisible" | "avatar" | "banner">>): Promise<void>;
 
-  /* Impersonation (read-only) */
+  /* Impersonation (read-only + master) */
   impersonating: StaffMember | null;
-  startImpersonation(staffId: string): Promise<void>;
+  impersonationMode: "read_only" | "master" | null;
+  impersonationId: string | null;
+  startImpersonation(staffId: string, mode?: "read_only" | "master"): Promise<void>;
   stopImpersonation(): Promise<void>;
   readOnly: boolean;
 
@@ -72,10 +76,15 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 /** Synchronous identity derivation from a server bootstrap payload. */
-function bootstrapUser(bootstrap: AuthBootstrap): { realUser: StaffMember; impersonating: StaffMember | null } {
+function bootstrapUser(bootstrap: AuthBootstrap): { realUser: StaffMember; impersonating: StaffMember | null; impersonationMode: "read_only" | "master" | null; impersonationId: string | null } {
   const realUser = identityFromUser(bootstrap.user);
   const impersonating = bootstrap.impersonating ? identityFromUser(bootstrap.impersonating) : null;
-  return { realUser, impersonating };
+  return {
+    realUser,
+    impersonating,
+    impersonationMode: (bootstrap.impersonationMode as "read_only" | "master" | null) ?? (bootstrap.impersonating ? "read_only" : null),
+    impersonationId: bootstrap.impersonationId ?? null,
+  };
 }
 
 export function AuthProvider({
@@ -94,6 +103,8 @@ export function AuthProvider({
   const [status, setStatus] = useState<AuthStatus>(initial ? "authenticated" : autoValidate ? "loading" : "unauthenticated");
   const [demoRole, setDemoRoleState] = useState<Role | null>(null);
   const [impersonating, setImpersonating] = useState<StaffMember | null>(initial?.impersonating ?? null);
+  const [impersonationMode, setImpersonationMode] = useState<"read_only" | "master" | null>(initial?.impersonationMode ?? null);
+  const [impersonationId, setImpersonationId] = useState<string | null>(initial?.impersonationId ?? null);
   const [overrides, setOverrides] = useState<PermissionOverride[]>([]);
   const [sessionExpiresAt, setSessionExpiresAt] = useState<string | null>(initial ? ([bootstrap?.user.tokenExpiresAt, bootstrap?.user.sessionExpiresAt].filter((value): value is string => !!value).sort()[0] ?? null) : null);
   const [tokenVersion, setTokenVersion] = useState<number | null>(initial ? (bootstrap?.user.tokenVersion ?? null) : null);
@@ -116,15 +127,16 @@ export function AuthProvider({
   /**
    * Effective-permission revision: changes only when the values `can` evaluates
    * actually change (identity, impersonation, demo role/evaluated overrides,
-   * production snapshot revision, error state).
+   * production snapshot revision, error state, mode).
    */
   const permissionRevision = useMemo(() => [
     user ? `${user.id}:${user.role}:${user.account.status}` : "anonymous",
     impersonating ? `impersonating:${impersonating.id}` : "",
+    impersonationMode ? `mode:${impersonationMode}` : "",
     realUser ? `actor:${realUser.id}` : "",
     permissionError ? "error" : "ok",
     IS_PRODUCTION ? `snapshot:${permissionSnapshot?.revision ?? "none"}` : `overrides:${overrideFingerprint(overrides)}`,
-  ].join("|"), [user, impersonating, realUser, permissionError, permissionSnapshot, overrides]);
+  ].join("|"), [user, impersonating, impersonationMode, realUser, permissionError, permissionSnapshot, overrides]);
 
   const permissionCatalog = useMemo(() => IS_PRODUCTION ? permissionSnapshot?.catalog ?? [] : PERMISSION_CATALOG.map((g) => ({ ...g, items: g.items.filter((p) => !SENSITIVE_PERMISSIONS.includes(p.id) || evaluatePermission(user ? { id: user.id, role: user.role, status: user.account.status } : null, p.id, overrides)) })).filter((g) => g.items.length > 0), [permissionSnapshot, user, overrides]);
 
@@ -144,6 +156,8 @@ export function AuthProvider({
         setPermissionSnapshot(next);
         setRealUser(identityFromUser(next.user));
         setImpersonating(next.impersonating ? identityFromUser(next.impersonating) : null);
+        setImpersonationMode((next.impersonationMode as "read_only" | "master" | null) ?? (next.impersonating ? "read_only" : null));
+        setImpersonationId(next.impersonationId ?? null);
       }
       // Policy revisions are independent of token renewal. A passive permissions poll
       // may observe a freshly renewed cookie without any permission change.
@@ -319,6 +333,8 @@ export function AuthProvider({
     await authService.logout();
     setRealUser(null);
     setImpersonating(null);
+    setImpersonationMode(null);
+    setImpersonationId(null);
     setDemoRoleState(null);
     setSessionExpiresAt(null);
     setStatus("unauthenticated");
@@ -344,20 +360,27 @@ export function AuthProvider({
   );
 
   const startImpersonation = useCallback(
-    async (staffId: string) => {
+    async (staffId: string, mode: "read_only" | "master" = "read_only") => {
       if (!realUser) return;
       if (IS_PRODUCTION) {
         // Server-side authorization (rank, target lookup) + signed marker cookie + audit.
-        const target = await apiStartImpersonation(staffId);
+        // Master mode requires view:master_impersonation and is fully audited.
+        const target = await apiStartImpersonation(staffId, mode);
         setImpersonating(identityFromUser(target));
+        setImpersonationMode(mode);
         await revalidatePermissions();
+        if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("ph:impersonation-changed"));
         return;
       }
       const target = await staffService.getById(staffId);
       if (!target) throw new Error("Staff member not found.");
       setImpersonating(target);
-      if (typeof window !== "undefined") window.localStorage.setItem(APP_CONFIG.storage.impersonation, staffId);
-      await auditService.record({ actorId: realUser.id, action: "auth.impersonate", targetType: "staff", targetId: staffId, severity: "critical", summary: `Started read-only impersonation of ${target.displayName}`, impersonating: staffId });
+      setImpersonationMode(mode);
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem(APP_CONFIG.storage.impersonation, staffId);
+        window.dispatchEvent(new CustomEvent("ph:impersonation-changed"));
+      }
+      await auditService.record({ actorId: realUser.id, action: "auth.impersonate", targetType: "staff", targetId: staffId, severity: mode === "master" ? "critical" : "critical", summary: mode === "master" ? `Started MASTER impersonation of ${target.displayName}` : `Started read-only impersonation of ${target.displayName}`, impersonating: staffId });
     },
     [realUser, revalidatePermissions],
   );
@@ -367,13 +390,21 @@ export function AuthProvider({
     if (IS_PRODUCTION) {
       await apiStopImpersonation();
       setImpersonating(null);
+      setImpersonationMode(null);
+      setImpersonationId(null);
       await revalidatePermissions();
+      if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("ph:impersonation-changed"));
       return;
     }
-    await auditService.record({ actorId: realUser.id, action: "auth.impersonate_end", targetType: "staff", targetId: impersonating.id, severity: "notice", summary: `Ended impersonation of ${impersonating.displayName}` });
+    await auditService.record({ actorId: realUser.id, action: "auth.impersonate_end", targetType: "staff", targetId: impersonating.id, severity: impersonationMode === "master" ? "critical" : "notice", summary: impersonationMode === "master" ? `Ended MASTER impersonation of ${impersonating.displayName}` : `Ended impersonation of ${impersonating.displayName}` });
     setImpersonating(null);
-    if (typeof window !== "undefined") window.localStorage.removeItem(APP_CONFIG.storage.impersonation);
-  }, [realUser, impersonating, revalidatePermissions]);
+    setImpersonationMode(null);
+    setImpersonationId(null);
+    if (typeof window !== "undefined") {
+      window.localStorage.removeItem(APP_CONFIG.storage.impersonation);
+      window.dispatchEvent(new CustomEvent("ph:impersonation-changed"));
+    }
+  }, [realUser, impersonating, impersonationMode, revalidatePermissions]);
 
   /* Restore a demo impersonation session across reloads (production uses the server cookie,
      delivered via the bootstrap payload instead). */
@@ -393,10 +424,14 @@ export function AuthProvider({
       if (IS_PRODUCTION) return !permissionError && (permissionSnapshot?.permissions.includes(permission) ?? false);
       const subjectAllowed = evaluatePermission({ id: user.id, role: user.role, status: user.account.status }, permission, overrides);
       if (!impersonating) return subjectAllowed;
-      // Match the server's read-only intersection, including the non-delegable
+      // Master impersonation: full access as target (demo parity with server)
+      if (impersonationMode === "master") {
+        return subjectAllowed;
+      }
+      // Normal read-only: Match the server's read-only intersection, including the non-delegable
       // mask on restricted records/IP data. Hiding a link is not authorization;
       // both demo services and production APIs independently enforce this rule.
-      if (!permission.startsWith("view:") || permission === "view:impersonation" || permission === "view:ip_details" || permission === "view:staff_records") return false;
+      if (!permission.startsWith("view:") || permission === "view:impersonation" || permission === "view:master_impersonation" || permission === "view:ip_details" || permission === "view:login_history" || permission === "view:staff_records") return false;
       if (permission === "view:sensitive_info" && realUser?.role !== "owner") return false;
       return subjectAllowed && !!realUser && evaluatePermission({ id: realUser.id, role: realUser.role, status: realUser.account.status }, permission, overrides);
     },
@@ -421,10 +456,10 @@ export function AuthProvider({
   const value = useMemo<AuthContextValue>(
     () => ({
       user, realUser, status, login, logout, refresh, can, canAny, demoRole, setDemoRole, updateProfile,
-      impersonating, startImpersonation, stopImpersonation, readOnly: !!impersonating,
+      impersonating, impersonationMode, impersonationId, startImpersonation, stopImpersonation, readOnly: !!impersonating && impersonationMode !== "master",
       sessionExpiresAt, tokenVersion, secondsRemaining, extendSession, permissionCatalog, overrides, reloadOverrides,
     }),
-    [user, realUser, status, login, logout, refresh, can, canAny, demoRole, setDemoRole, updateProfile, impersonating, startImpersonation, stopImpersonation, sessionExpiresAt, tokenVersion, secondsRemaining, extendSession, permissionCatalog, overrides, reloadOverrides],
+    [user, realUser, status, login, logout, refresh, can, canAny, demoRole, setDemoRole, updateProfile, impersonating, impersonationMode, impersonationId, startImpersonation, stopImpersonation, sessionExpiresAt, tokenVersion, secondsRemaining, extendSession, permissionCatalog, overrides, reloadOverrides],
   );
 
   const blocked = IS_PRODUCTION && status === "authenticated" && (!permissionSnapshot || permissionError);

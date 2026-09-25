@@ -108,21 +108,10 @@ function Settings() {
 /*  Account                                                            */
 /* ------------------------------------------------------------------ */
 function AccountSection() {
-  const [accountTab, setAccountTab] = useState<"profile" | "privacy">("profile");
+  // Account now contains only Profile settings — Privacy moved to Privacy & Security.
   return (
     <div className="space-y-5">
-      <Tabs<"profile" | "privacy">
-        value={accountTab}
-        onChange={setAccountTab}
-        variant="pills"
-        ariaLabel="Account settings sections"
-        idPrefix="account-settings"
-        panelId="account-settings-panel"
-        items={[{ value: "profile", label: "Profile", icon: User }, { value: "privacy", label: "Privacy", icon: ShieldCheck }]}
-      />
-      <div id="account-settings-panel" role="tabpanel" aria-labelledby={`account-settings-tab-${accountTab}`} tabIndex={0}>
-        {accountTab === "profile" ? <AccountProfileSection /> : <AccountPrivacySection />}
-      </div>
+      <AccountProfileSection />
     </div>
   );
 }
@@ -311,29 +300,55 @@ function LanguageCard() {
 /* ------------------------------------------------------------------ */
 function InterfaceSection() {
   const { appearance, setAppearance } = useTheme();
-  const [search, setSearch] = useState("");
-  void search;
+  const toast = useToast();
   return (
     <>
       <Card>
-        <CardHeader title="Link destination previews" description="What hovering a link in the portal shows you before you open it." />
-        <div className="space-y-4">
-          <Field label="Preview behaviour" hint="Applies to internal portal links: the sidebar, cards and in-page actions.">
-            <SelectMenu
-              ariaLabel="Link preview behaviour"
-              value={appearance.linkPreviewBehavior}
-              onChange={(value) => setAppearance({ linkPreviewBehavior: value as AppearanceSettings["linkPreviewBehavior"] })}
-              options={[
-                { value: "disabled", label: "Disabled (default)", description: "Links behave normally: no extra preview is shown." },
-                { value: "hover", label: "Show a preview on hover and keyboard focus", description: "A small card names the destination inside the portal." },
-              ]}
-            />
+        <CardHeader title="Interface" description="Scrollbars, density and the URL bar." />
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          <Field label="Scrollbars" hint="Hidden by default; accent tinting follows your accent colour.">
+            <SelectMenu ariaLabel="Scrollbar style" value={appearance.scrollbars} onChange={(v) => setAppearance({ scrollbars: v })} options={[{ value: "hidden", label: "Hidden", description: "No visible scrollbars anywhere" }, { value: "default", label: "Default", description: "Subtle neutral scrollbars" }, { value: "accent", label: "Accent coloured", description: "Scrollbars follow your accent" }]} />
           </Field>
-          <div className="rounded-xl border border-border bg-surface-2/40 p-3 text-sm leading-6 text-muted">
-            <p><span className="font-medium text-fg">What this controls:</span> an in-app card, drawn by the dashboard, that names the page a link opens. It exists only inside the portal.</p>
-            <p className="mt-2"><span className="font-medium text-fg">What it cannot control:</span> your browser&apos;s own link behaviour — the status-bar URL, tab previews, hover banners or the context menu. Those belong to the browser and the portal has no access to them. Turning previews off here does not turn them off in your browser, and turning them on here adds nothing outside the portal.</p>
-          </div>
+          <Field label="Density">
+            <SelectMenu ariaLabel="Interface density" value={appearance.density} onChange={(v) => setAppearance({ density: v })} options={[{ value: "comfortable", label: "Comfortable", description: "Default spacing" }, { value: "compact", label: "Compact", description: "Tighter spacing, more on screen" }]} />
+          </Field>
+          <Field label="Time format" hint="Examples show your device's actual local time and update every minute.">
+            <TimeFormatSelect value={appearance.timeFormat} onChange={(v) => setAppearance({ timeFormat: v })} />
+          </Field>
+          <Field label="Week starts on" hint="Used by the calendar and birthday views.">
+            <SelectMenu ariaLabel="Week start" value={appearance.weekStartsOn} onChange={(v) => setAppearance({ weekStartsOn: v })} options={[{ value: "sunday", label: "Sunday" }, { value: "monday", label: "Monday" }]} />
+          </Field>
+          <Field label="Profile picture shape" hint="Applies to every avatar in the portal.">
+            <SelectMenu ariaLabel="Avatar shape" value={appearance.avatarShape} onChange={(v) => setAppearance({ avatarShape: v })} options={[{ value: "circle", label: "Circle" }, { value: "rounded", label: "Rounded square" }, { value: "squircle", label: "Squircle" }, { value: "square", label: "Square" }, { value: "hex", label: "Hexagon" }]} />
+          </Field>
+          <Field label="Navigation position" hint="Where the persistent sidebar docks on desktop.">
+            <SelectMenu ariaLabel="Navigation position" value={appearance.sidebarOrientation} onChange={(v) => { setAppearance({ sidebarOrientation: v }); toast.success(`Navigation moved to the ${v} side`); }} options={[{ value: "left", label: "Left (default)" }, { value: "right", label: "Right" }]} />
+          </Field>
         </div>
+        <div className="mt-4 grid gap-3 border-t border-border pt-4">
+          <Switch checked={appearance.urlBar} onChange={(v) => setAppearance({ urlBar: v })} label="Show URL / breadcrumb bar" description="Displays the current route and breadcrumb trail under the top navigation. Off by default." />
+          <Switch checked={appearance.compactTables} onChange={(v) => setAppearance({ compactTables: v })} label="Compact tables" description="Reduce row height in data tables." />
+          <Switch checked={appearance.confirmDestructive} onChange={(v) => setAppearance({ confirmDestructive: v })} label="Confirm destructive actions" description="Always ask before removing staff, denying requests or clearing data." />
+          <Switch checked={appearance.autoMarkAnnouncementsRead} onChange={(v) => setAppearance({ autoMarkAnnouncementsRead: v })} label="Auto-mark announcements read" description="Mark announcements as read when you expand them." />
+        </div>
+      </Card>
+
+      <Card>
+        <CardHeader title="Back to top" description="A floating shortcut that appears once you scroll down, and returns you to the top with a smooth animation." />
+        <Switch checked={appearance.backToTop.enabled} onChange={(v) => setAppearance({ backToTop: { ...appearance.backToTop, enabled: v } })} label="Enable the back-to-top button" description="Disabled by default. It follows your accent colour and never overlaps the sidebar or navigation." />
+        {appearance.backToTop.enabled && (
+          <div className="mt-4 grid gap-4 border-t border-border pt-4 sm:grid-cols-3">
+            <Field label="Position">
+              <SelectMenu ariaLabel="Button position" value={appearance.backToTop.position} onChange={(v) => setAppearance({ backToTop: { ...appearance.backToTop, position: v } })} options={[{ value: "bottom-right", label: "Bottom right" }, { value: "bottom-left", label: "Bottom left" }, { value: "bottom-center", label: "Bottom centre" }]} />
+            </Field>
+            <Field label="Icon">
+              <SelectMenu ariaLabel="Button icon" value={appearance.backToTop.icon} onChange={(v) => setAppearance({ backToTop: { ...appearance.backToTop, icon: v } })} options={[{ value: "arrow", label: "Arrow" }, { value: "chevron", label: "Chevron" }, { value: "caret", label: "Caret" }, { value: "rocket", label: "Rocket" }]} />
+            </Field>
+            <Field label="Shape">
+              <SelectMenu ariaLabel="Button shape" value={appearance.backToTop.shape} onChange={(v) => setAppearance({ backToTop: { ...appearance.backToTop, shape: v } })} options={[{ value: "circle", label: "Circle" }, { value: "rounded", label: "Rounded" }, { value: "square", label: "Square" }, { value: "pill", label: "Pill" }]} />
+            </Field>
+          </div>
+        )}
       </Card>
     </>
   );
@@ -409,66 +424,31 @@ function AppearanceSection() {
           </div>
         ))}
         <div className="mt-5 flex flex-col gap-3 border-t border-border pt-4 sm:flex-row sm:items-end">
-          <Field label="Custom accent" htmlFor="st-hex" hint="Enter any hex code." className="flex-1">
-            <div className="flex gap-2">
+          <Field label="Custom accent" htmlFor="st-hex" hint="Enter any hex code — previews as a true gradient." className="flex-1">
+            <div className="flex items-center gap-2">
               <input id="st-hex" type="color" value={isHex(hex) ? hex : "#7c3aed"} onChange={(e) => setHex(e.target.value)} className="h-10 w-12 shrink-0 cursor-pointer rounded-xl border border-border bg-surface-2 p-1" aria-label="Custom accent colour picker" />
               <Input value={hex} onChange={(e) => setHex(e.target.value)} placeholder="#7c3aed" invalid={!!hex && !isHex(hex)} />
+              {isHex(hex) && (() => {
+                const preview = customAccent(hex);
+                return <span className="h-10 w-10 shrink-0 rounded-xl ring-1 ring-border-strong" style={{ background: `linear-gradient(135deg, ${preview.from}, ${preview.to})` }} aria-hidden />;
+              })()}
             </div>
           </Field>
           <Button disabled={!isHex(hex)} onClick={() => { setAccent("custom", hex); toast.success("Custom accent applied"); }}>Apply accent</Button>
         </div>
-        {accentId === "custom" && accentCustom && (
-          <p className="mt-3 text-xs text-muted">Active custom accent: <span className="font-mono text-fg">{accentCustom}</span> · {Object.entries(accentVars(customAccent(accentCustom), resolvedTheme === "dark")).map(([k, v]) => `${k} ${v}`).join(" · ")}</p>
-        )}
+        {accentId === "custom" && accentCustom && (() => {
+          const def = customAccent(accentCustom);
+          const isGrad = isGradientAccent(def);
+          return (
+            <div className="mt-3 flex items-center gap-2.5 rounded-xl border border-border bg-surface-2 p-2.5">
+              <span className="h-8 w-8 shrink-0 rounded-full ring-2 ring-surface" style={{ background: isGrad ? `linear-gradient(135deg, ${def.from}, ${def.to})` : def.from }} aria-hidden />
+              <p className="text-xs text-muted">Active custom accent: <span className="font-mono text-fg">{accentCustom}</span> → gradient <span className="font-mono text-fg">{def.from} → {def.to}</span> · {Object.entries(accentVars(def, resolvedTheme === "dark")).map(([k, v]) => `${k} ${v}`).join(" · ")}</p>
+            </div>
+          );
+        })()}
       </Card>
 
-      <Card>
-        <CardHeader title="Interface" description="Scrollbars, density and the URL bar." />
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          <Field label="Scrollbars" hint="Hidden by default; accent tinting follows your accent colour.">
-            <SelectMenu ariaLabel="Scrollbar style" value={appearance.scrollbars} onChange={(v) => setAppearance({ scrollbars: v })} options={[{ value: "hidden", label: "Hidden", description: "No visible scrollbars anywhere" }, { value: "default", label: "Default", description: "Subtle neutral scrollbars" }, { value: "accent", label: "Accent coloured", description: "Scrollbars follow your accent" }]} />
-          </Field>
-          <Field label="Density">
-            <SelectMenu ariaLabel="Interface density" value={appearance.density} onChange={(v) => setAppearance({ density: v })} options={[{ value: "comfortable", label: "Comfortable", description: "Default spacing" }, { value: "compact", label: "Compact", description: "Tighter spacing, more on screen" }]} />
-          </Field>
-          <Field label="Time format" hint="Examples show your device's actual local time and update every minute.">
-            <TimeFormatSelect value={appearance.timeFormat} onChange={(v) => setAppearance({ timeFormat: v })} />
-          </Field>
-          <Field label="Week starts on" hint="Used by the calendar and birthday views.">
-            <SelectMenu ariaLabel="Week start" value={appearance.weekStartsOn} onChange={(v) => setAppearance({ weekStartsOn: v })} options={[{ value: "sunday", label: "Sunday" }, { value: "monday", label: "Monday" }]} />
-          </Field>
-          <Field label="Profile picture shape" hint="Applies to every avatar in the portal.">
-            <SelectMenu ariaLabel="Avatar shape" value={appearance.avatarShape} onChange={(v) => setAppearance({ avatarShape: v })} options={[{ value: "circle", label: "Circle" }, { value: "rounded", label: "Rounded square" }, { value: "squircle", label: "Squircle" }, { value: "square", label: "Square" }, { value: "hex", label: "Hexagon" }]} />
-          </Field>
-          <Field label="Navigation position" hint="Where the persistent sidebar docks on desktop.">
-            <SelectMenu ariaLabel="Navigation position" value={appearance.sidebarOrientation} onChange={(v) => { setAppearance({ sidebarOrientation: v }); toast.success(`Navigation moved to the ${v} side`); }} options={[{ value: "left", label: "Left (default)" }, { value: "right", label: "Right" }]} />
-          </Field>
-        </div>
-        <div className="mt-4 grid gap-3 border-t border-border pt-4">
-          <Switch checked={appearance.urlBar} onChange={(v) => setAppearance({ urlBar: v })} label="Show URL / breadcrumb bar" description="Displays the current route and breadcrumb trail under the top navigation. Off by default." />
-          <Switch checked={appearance.compactTables} onChange={(v) => setAppearance({ compactTables: v })} label="Compact tables" description="Reduce row height in data tables." />
-          <Switch checked={appearance.confirmDestructive} onChange={(v) => setAppearance({ confirmDestructive: v })} label="Confirm destructive actions" description="Always ask before removing staff, denying requests or clearing data." />
-          <Switch checked={appearance.autoMarkAnnouncementsRead} onChange={(v) => setAppearance({ autoMarkAnnouncementsRead: v })} label="Auto-mark announcements read" description="Mark announcements as read when you expand them." />
-        </div>
-      </Card>
-
-      <Card>
-        <CardHeader title="Back to top" description="A floating shortcut that appears once you scroll down, and returns you to the top with a smooth animation." />
-        <Switch checked={appearance.backToTop.enabled} onChange={(v) => setAppearance({ backToTop: { ...appearance.backToTop, enabled: v } })} label="Enable the back-to-top button" description="Disabled by default. It follows your accent colour and never overlaps the sidebar or navigation." />
-        {appearance.backToTop.enabled && (
-          <div className="mt-4 grid gap-4 border-t border-border pt-4 sm:grid-cols-3">
-            <Field label="Position">
-              <SelectMenu ariaLabel="Button position" value={appearance.backToTop.position} onChange={(v) => setAppearance({ backToTop: { ...appearance.backToTop, position: v } })} options={[{ value: "bottom-right", label: "Bottom right" }, { value: "bottom-left", label: "Bottom left" }, { value: "bottom-center", label: "Bottom centre" }]} />
-            </Field>
-            <Field label="Icon">
-              <SelectMenu ariaLabel="Button icon" value={appearance.backToTop.icon} onChange={(v) => setAppearance({ backToTop: { ...appearance.backToTop, icon: v } })} options={[{ value: "arrow", label: "Arrow" }, { value: "chevron", label: "Chevron" }, { value: "caret", label: "Caret" }, { value: "rocket", label: "Rocket" }]} />
-            </Field>
-            <Field label="Shape">
-              <SelectMenu ariaLabel="Button shape" value={appearance.backToTop.shape} onChange={(v) => setAppearance({ backToTop: { ...appearance.backToTop, shape: v } })} options={[{ value: "circle", label: "Circle" }, { value: "rounded", label: "Rounded" }, { value: "square", label: "Square" }, { value: "pill", label: "Pill" }]} />
-            </Field>
-          </div>
-        )}
-      </Card>
+      
 
       <Card>
         <CardHeader title="Motion &amp; effects" description="Full effects by default. Reduced softens motion (and follows your system preference); Disabled removes it." />
@@ -565,15 +545,17 @@ function AnimatedBackgroundCard() {
   };
 
   return (
-    <Card>
-      <CardHeader title="Animated background" description="Play a GIF or MP4 behind the dashboard instead of a static background. Requires the Animated backgrounds permission. A readability scrim is always layered on top, and media that fails to load falls back to the static background." />
+    <Card className={sessionOnly ? "border-warning/40" : undefined}>
+      <CardHeader title="Animated background" description="Play a GIF or MP4 behind the dashboard instead of a static background. Requires the Animated backgrounds permission. A readability scrim is always layered on top, and media that fails to load falls back to the static background. GIFs are hidden when reduced motion is enabled." />
       <div className="space-y-4">
         {/* Live preview */}
-        <div className="relative h-44 overflow-hidden rounded-2xl border border-border bg-surface-2">
+        <div className={cn("relative h-44 overflow-hidden rounded-2xl border bg-surface-2", sessionOnly ? "border-warning/50" : "border-border")}>
           {effectiveUrl ? (
             <BackgroundMedia
               src={effectiveUrl}
               video={isVideo}
+              fit="cover"
+              position="50% 50%"
               style={{ filter: "saturate(90%) brightness(0.85)" }}
               onError={() => toast.error("Background media failed to load", "Falling back to the static background.")}
             />
@@ -581,14 +563,20 @@ function AnimatedBackgroundCard() {
             <div className="grid h-full place-items-center text-subtle"><Film className="h-6 w-6" /><span className="sr-only">No animated background set</span></div>
           )}
           <div className="absolute inset-0 bg-[color-mix(in_oklab,var(--bg)_45%,transparent)]" aria-hidden />
-          {sessionOnly && <span className="absolute left-3 top-3"><Badge tone="warning" size="sm">Session-only preview — not saved</Badge></span>}
+          {sessionOnly && <span className="absolute left-3 top-3 flex items-center gap-1.5 rounded-full bg-warning px-2.5 py-1 text-[11px] font-bold text-warning-foreground shadow-sm"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-warning-foreground" /> Session-only — not saved</span>}
           {cfg.enabled && effectiveUrl && !sessionOnly && <span className="absolute left-3 top-3"><Badge tone="success" size="sm" dot="bg-success">Playing</Badge></span>}
         </div>
+        {sessionOnly && (
+          <div className="rounded-xl border border-warning/40 bg-warning/10 p-3 text-[13px] leading-5 text-fg">
+            <p className="font-semibold">This animated background is a session-only preview.</p>
+            <p className="mt-1 text-xs text-muted">Media storage (Cloudinary) isn&apos;t configured, so this file can&apos;t be saved permanently. It will play only until you close the tab. To make it persistent, configure Cloudinary or use a direct https:// URL. The dashboard falls back to your static background on reload.</p>
+          </div>
+        )}
 
         {pending && (
           <div className="flex flex-wrap items-center gap-3 rounded-xl border border-warning/40 bg-warning/10 p-3">
             <p className="min-w-0 flex-1 text-[13px] leading-5 text-fg">
-              <span className="font-semibold">Saved for this session only.</span> The upload can&apos;t be persisted here, but you can preview it now and it lasts until you close the tab.
+              <span className="font-semibold">Ready for session-only preview.</span> This upload can&apos;t be saved permanently here, but you can preview it now – it lasts until you close the tab.
             </p>
             <Button size="sm" onClick={applyPending}>Preview this session</Button>
             <Button size="sm" variant="ghost" onClick={() => { URL.revokeObjectURL(pending.url); setPending(null); }}>Cancel</Button>
@@ -644,23 +632,144 @@ function BackgroundSection() {
   const { appearance, setAppearance } = useTheme();
   const toast = useToast();
   const [url, setUrl] = useState(appearance.backgroundImage ?? "");
+  const [resolution, setResolution] = useState<{ w: number; h: number } | null>(null);
+  const [showCustomPos, setShowCustomPos] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
 
-  const onFile = (file: File | undefined) => {
-    if (!file) return;
-    if (file.size > 4_000_000) return toast.error("Image too large", "Keep custom backgrounds under 4 MB.");
-    const reader = new FileReader();
-    reader.onload = () => {
-      const value = String(reader.result);
-      setUrl(value);
-      setAppearance({ backgroundId: "custom", backgroundImage: value });
-      toast.success("Custom background applied");
+  // Position presets for quick selection
+  const POSITION_PRESETS = [
+    { value: "50% 50%", label: "Center" },
+    { value: "50% 0%", label: "Top" },
+    { value: "50% 100%", label: "Bottom" },
+    { value: "0% 50%", label: "Left" },
+    { value: "100% 50%", label: "Right" },
+    { value: "0% 0%", label: "Top left" },
+    { value: "100% 0%", label: "Top right" },
+    { value: "0% 100%", label: "Bottom left" },
+    { value: "100% 100%", label: "Bottom right" },
+  ] as const;
+
+  const GRID_POSITIONS = [
+    "0% 0%", "50% 0%", "100% 0%",
+    "0% 50%", "50% 50%", "100% 50%",
+    "0% 100%", "50% 100%", "100% 100%",
+  ];
+
+  const parsePosition = (pos: string) => {
+    const parts = pos.trim().split(/\s+/);
+    const xStr = parts[0] ?? "50%";
+    const yStr = parts[1] ?? "50%";
+    const x = parseInt(xStr, 10);
+    const y = parseInt(yStr, 10);
+    return {
+      x: Number.isNaN(x) ? 50 : Math.min(100, Math.max(0, x)),
+      y: Number.isNaN(y) ? 50 : Math.min(100, Math.max(0, y)),
     };
-    reader.readAsDataURL(file);
   };
 
-  const slider = (label: string, value: number, min: number, max: number, key: "blur" | "opacity" | "saturation" | "speed" | "scrim", unit = "") => (
+  const pos = parsePosition(appearance.backgroundPosition ?? "50% 50%");
+  const isCustomActive = appearance.backgroundId === "custom" && !!appearance.backgroundImage;
+
+  // Resolution check for current custom image
+  useEffect(() => {
+    if (!appearance.backgroundImage) {
+      setResolution(null);
+      return;
+    }
+    // Only check for data URLs and https images, not for preset
+    const src = appearance.backgroundImage;
+    if (src.startsWith("data:") || /^https?:\/\//.test(src)) {
+      const img = new Image();
+      img.onload = () => setResolution({ w: img.naturalWidth, h: img.naturalHeight });
+      img.onerror = () => setResolution(null);
+      img.src = src;
+    } else {
+      setResolution(null);
+    }
+  }, [appearance.backgroundImage]);
+
+  // Keep url input in sync when backgroundImage changes externally
+  useEffect(() => {
+    if (appearance.backgroundImage && !appearance.backgroundImage.startsWith("data:")) {
+      setUrl(appearance.backgroundImage);
+    }
+  }, [appearance.backgroundImage]);
+
+  const onFile = async (file: File | undefined) => {
+    if (!file) return;
+    if (file.size > 4_000_000) {
+      toast.error("Image too large", "Keep custom backgrounds under 4 MB.");
+      return;
+    }
+    if (!file.type.startsWith("image/")) {
+      toast.error("Invalid file", "Please select an image file.");
+      return;
+    }
+    setBusy(true);
+    try {
+      // Resolution check before upload
+      const objectUrl = URL.createObjectURL(file);
+      const dims = await new Promise<{ w: number; h: number } | null>((resolve) => {
+        const img = new Image();
+        img.onload = () => {
+          resolve({ w: img.naturalWidth, h: img.naturalHeight });
+          URL.revokeObjectURL(objectUrl);
+        };
+        img.onerror = () => {
+          resolve(null);
+          URL.revokeObjectURL(objectUrl);
+        };
+        img.src = objectUrl;
+      });
+      if (dims && (dims.w < 1920 || dims.h < 1080)) {
+        toast.warning("Small image", "This image may appear soft on larger displays. A 1920×1080 or larger image is recommended.");
+      }
+
+      // Try Cloudinary via existing upload architecture for new uploads
+      try {
+        const secureUrl = await uploadService.uploadImage(file, "backgrounds");
+        setUrl(secureUrl);
+        setAppearance({ backgroundId: "custom", backgroundImage: secureUrl });
+        toast.success("Custom background applied", "Uploaded via media storage and now saved.");
+      } catch (err) {
+        // Fallback to data URL when Cloudinary not configured – preserves existing architecture
+        const reader = new FileReader();
+        reader.onload = () => {
+          const value = String(reader.result);
+          setUrl(value);
+          setAppearance({ backgroundId: "custom", backgroundImage: value });
+          toast.success("Custom background applied", "Saved locally – original quality preserved.");
+        };
+        reader.onerror = () => toast.error("Could not read file");
+        reader.readAsDataURL(file);
+      }
+    } finally {
+      setBusy(false);
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  };
+
+  const handleUrlApply = () => {
+    if (!/^https?:\/\//.test(url.trim())) {
+      toast.error("Invalid URL", "Enter a full https:// image URL.");
+      return;
+    }
+    setAppearance({ backgroundId: "custom", backgroundImage: url.trim() });
+    toast.success("Custom background applied", "Using direct URL – original quality preserved.");
+  };
+
+  const handleRemove = () => {
+    setAppearance({ backgroundId: "aurora", backgroundImage: null, backgroundFit: "cover", backgroundPosition: "50% 50%" });
+    setUrl("");
+    setResolution(null);
+    toast.success("Custom background removed", "Returned to Aurora preset.");
+  };
+
+  const slider = (label: string, value: number, min: number, max: number, key: "blur" | "opacity" | "saturation" | "speed" | "scrim", unit = "", hint?: string) => (
     <div>
       <div className="mb-1.5 flex items-center justify-between text-sm"><span className="font-medium text-fg">{label}</span><span className="tabular-nums text-accent">{value}{unit}</span></div>
+      {hint && <p className="mb-1.5 text-[11px] text-muted">{hint}</p>}
       <input type="range" min={min} max={max} value={value} onChange={(e) => setAppearance({ [key]: Number(e.target.value) } as never)} className="w-full" aria-label={label} />
     </div>
   );
@@ -668,16 +777,58 @@ function BackgroundSection() {
   return (
     <>
       <AnimatedBackgroundCard />
+
+      {/* Large live preview – uses same fit/position logic as dashboard */}
       <Card>
-        <CardHeader title="Dashboard background" description="Animated, static, pride-themed or your own image. Effects apply instantly." />
+        <CardHeader title="Live preview" description="Shows your background exactly as it appears on the dashboard – same fit, position, and effects. Updates instantly." />
+        <div className="relative h-72 overflow-hidden rounded-2xl border border-border bg-bg">
+          {isCustomActive && appearance.backgroundImage ? (
+            <BackgroundMedia
+              src={appearance.backgroundImage}
+              video={false}
+              fit={appearance.backgroundFit}
+              position={appearance.backgroundPosition}
+              style={{ opacity: Math.min(1, appearance.opacity / 100), filter: `saturate(${appearance.saturation}%)` }}
+            />
+          ) : (
+            // Show selected preset in preview when custom not active
+            (() => {
+              const def = BACKGROUNDS.find((b) => b.id === appearance.backgroundId) ?? BACKGROUNDS[0]!;
+              if (def.id === "custom") {
+                return <div className="grid h-full place-items-center text-subtle"><ImageIcon className="h-8 w-8" /><span className="mt-2 text-xs">No custom image set</span></div>;
+              }
+              return def.layers.slice(0, 4).map((l, i) => (
+                <span key={i} className="absolute rounded-full" style={{ backgroundImage: l.image, width: `${(l.size ?? 60) * 0.7}%`, height: `${(l.size ?? 60) * 0.7}%`, left: `${i * 22 - 5}%`, top: i % 2 === 0 ? "-10%" : "20%", filter: `blur(${appearance.blur * 0.15}px)`, opacity: (l.opacity ?? 0.85) * (appearance.opacity / 100) }} />
+              ));
+            })()
+          )}
+          {appearance.scrim > 0 && <div className="absolute inset-0" style={{ background: `color-mix(in oklab, var(--bg) ${appearance.scrim}%, transparent)` }} />}
+          {appearance.vignette && <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_45%,transparent_40%,rgba(0,0,0,0.45))]" />}
+          <div className="absolute left-3 top-3 flex flex-wrap gap-1.5">
+            <Badge tone="neutral" size="sm">{appearance.backgroundFit === "contain" ? "Contain" : "Cover"} · {appearance.backgroundPosition}</Badge>
+            {isCustomActive && resolution && <Badge tone={resolution.w < 1920 || resolution.h < 1080 ? "warning" : "neutral"} size="sm">{resolution.w}×{resolution.h}</Badge>}
+          </div>
+        </div>
+        {isCustomActive && resolution && (resolution.w < 1920 || resolution.h < 1080) && (
+          <p className="mt-3 rounded-xl border border-warning/30 bg-warning/10 p-2.5 text-xs leading-5 text-fg">⚠️ This image is {resolution.w}×{resolution.h}. This image may appear soft on larger displays. A 1920×1080 or larger image is recommended. Original quality is preserved – no resize or compression.</p>
+        )}
+        {!isCustomActive && (
+          <p className="mt-3 text-xs text-muted">Select a preset below or upload a custom image. Custom images use Cover + Center by default – original quality preserved, no stretch, aspect ratio preserved via object-fit.</p>
+        )}
+      </Card>
+
+      <Card>
+        <CardHeader title="Presets" description="Animated, static, pride-themed. Click to apply instantly – effects and theme still apply." />
         {BACKGROUND_GROUPS.map((g) => (
           <div key={g.id} className="mb-5 last:mb-0">
             <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-subtle">{g.label}</p>
             <div className="grid gap-2 sm:grid-cols-3 xl:grid-cols-4">
               {BACKGROUNDS.filter((b) => b.group === g.id).map((b) => {
-                const active = appearance.backgroundId === b.id;
+                const active = appearance.backgroundId === b.id && (b.id !== "custom" || !isCustomActive ? true : false);
+                // For custom tile, active when custom active
+                const isActive = b.id === "custom" ? isCustomActive : appearance.backgroundId === b.id;
                 return (
-                  <button key={b.id} type="button" aria-pressed={active} onClick={() => { setAppearance({ backgroundId: b.id }); toast.success(`${b.label} background applied`); }} className={cn("overflow-hidden rounded-2xl border p-2 text-left transition hover:-translate-y-0.5", active ? "border-accent/60 ring-1 ring-accent/30" : "border-border hover:border-border-strong")}>
+                  <button key={b.id} type="button" aria-pressed={isActive} onClick={() => { setAppearance({ backgroundId: b.id }); toast.success(`${b.label} background applied`); }} className={cn("overflow-hidden rounded-2xl border p-2 text-left transition hover:-translate-y-0.5", isActive ? "border-accent/60 ring-1 ring-accent/30" : "border-border hover:border-border-strong")}>
                     <span className="relative block h-16 w-full overflow-hidden rounded-xl" style={{ background: "var(--surface-2)" }}>
                       {b.id === "custom" ? (
                         appearance.backgroundImage ? <CoverImage src={appearance.backgroundImage} /> : <span className="grid h-full place-items-center text-subtle"><ImageIcon className="h-5 w-5" /></span>
@@ -686,7 +837,7 @@ function BackgroundSection() {
                           <span key={i} className="absolute rounded-full" style={{ backgroundImage: l.image, width: `${(l.size ?? 60) * 0.9}%`, height: `${(l.size ?? 60) * 0.9}%`, left: i * 22 - 10 + "%", top: i % 2 === 0 ? "-20%" : "20%", filter: "blur(14px)", opacity: l.opacity ?? 0.85 }} />
                         ))
                       )}
-                      {active && <span className="absolute right-1.5 top-1.5 grid h-5 w-5 place-items-center rounded-full bg-accent text-white"><Check className="h-3 w-3" /></span>}
+                      {isActive && <span className="absolute right-1.5 top-1.5 grid h-5 w-5 place-items-center rounded-full bg-accent text-white"><Check className="h-3 w-3" /></span>}
                     </span>
                     <span className="mt-2 block text-[13px] font-medium text-fg">{b.label}</span>
                     <span className="block truncate text-[11px] text-muted">{b.description}</span>
@@ -699,28 +850,91 @@ function BackgroundSection() {
       </Card>
 
       <Card>
-        <CardHeader title="Custom image" description="Paste a URL or upload a file from your device." />
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-          <Field label="Image URL" htmlFor="bg-url" className="flex-1"><Input id="bg-url" value={url.startsWith("data:") ? "" : url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…" /></Field>
-          <label className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-border-strong px-4 text-sm font-medium text-fg transition hover:bg-surface-2">
-            <ImageIcon className="h-4 w-4" /> Upload image
-            <input type="file" accept="image/*" className="sr-only" onChange={(e) => onFile(e.target.files?.[0])} />
-          </label>
-          <Button disabled={!/^https?:\/\//.test(url)} onClick={() => { setAppearance({ backgroundId: "custom", backgroundImage: url }); toast.success("Custom background applied"); }}>Apply URL</Button>
+        <CardHeader title="Custom background" description="Upload an image or paste a direct URL. Original quality is preserved – no resize, no compression, no low-res preview used as background. Cloudinary is used for new uploads when configured, otherwise a safe data URL fallback preserves existing architecture." />
+        <div className="space-y-6">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+            <Field label="Image URL" htmlFor="bg-url" className="flex-1" hint="Direct https:// image URL – stored as-is, no transformation."><Input id="bg-url" value={url.startsWith("data:") ? "" : url} onChange={(e) => setUrl(e.target.value)} placeholder="https://…" /></Field>
+            <div className="flex gap-2">
+              <label className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-border-strong px-4 text-sm font-medium text-fg transition hover:bg-surface-2">
+                <ImageIcon className="h-4 w-4" /> {busy ? "Uploading…" : "Upload image"}
+                <input ref={fileRef} type="file" accept="image/*" className="sr-only" disabled={busy} onChange={(e) => onFile(e.target.files?.[0])} />
+              </label>
+              <Button disabled={!/^https?:\/\//.test(url) || busy} onClick={handleUrlApply}>Apply URL</Button>
+            </div>
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Fit" htmlFor="bg-fit" hint={appearance.backgroundFit === "cover" ? "Cover (default) – fills viewport, preserves ratio, crops overflow." : "Contain – shows full image, no crop, dashboard background behind."}>
+              <SelectMenu ariaLabel="Background fit" id="bg-fit" value={appearance.backgroundFit} onChange={(v) => setAppearance({ backgroundFit: v as any })} options={[{ value: "cover", label: "Cover", description: "Fills viewport, crops overflow (default)" }, { value: "contain", label: "Contain", description: "Full image, no crop, letterboxed" }]} />
+            </Field>
+            <Field label="Position" htmlFor="bg-pos" hint="Focal point – controls which part stays visible when using Cover. Uses CSS object-position.">
+              <SelectMenu
+                ariaLabel="Background position"
+                id="bg-pos"
+                value={POSITION_PRESETS.some((p) => p.value === appearance.backgroundPosition) ? appearance.backgroundPosition : "custom"}
+                onChange={(v) => {
+                  if (v === "custom") {
+                    setShowCustomPos(true);
+                  } else {
+                    setAppearance({ backgroundPosition: v });
+                    setShowCustomPos(false);
+                  }
+                }}
+                options={[...POSITION_PRESETS.map((p) => ({ value: p.value, label: p.label })), { value: "custom", label: "Custom…" }]}
+              />
+            </Field>
+          </div>
+
+          <div>
+            <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-subtle">Quick position – click to set focal point</p>
+            <div className="grid w-fit grid-cols-3 gap-1.5 rounded-xl border border-border bg-surface-2 p-1.5">
+              {GRID_POSITIONS.map((posValue) => {
+                const active = appearance.backgroundPosition === posValue;
+                return (
+                  <button key={posValue} type="button" aria-pressed={active} onClick={() => setAppearance({ backgroundPosition: posValue })} className={cn("h-9 w-12 rounded-lg border text-[10px] font-medium transition", active ? "border-accent bg-accent/15 text-accent" : "border-border bg-surface text-muted hover:text-fg hover:border-border-strong")} title={posValue}>
+                    {posValue === "50% 50%" ? "·" : posValue.replace(/%/g, "").replace(/\s+/g, " ")}
+                  </button>
+                );
+              })}
+            </div>
+            {(showCustomPos || !POSITION_PRESETS.some((p) => p.value === appearance.backgroundPosition)) && (
+              <div className="mt-4 grid gap-4 rounded-xl border border-border bg-surface-2/60 p-3 sm:grid-cols-2">
+                <div>
+                  <div className="mb-1.5 flex items-center justify-between text-sm"><span className="font-medium text-fg">Horizontal</span><span className="tabular-nums text-accent">{pos.x}%</span></div>
+                  <input type="range" min={0} max={100} value={pos.x} onChange={(e) => setAppearance({ backgroundPosition: `${e.target.value}% ${pos.y}%` })} className="w-full" aria-label="Horizontal position" />
+                </div>
+                <div>
+                  <div className="mb-1.5 flex items-center justify-between text-sm"><span className="font-medium text-fg">Vertical</span><span className="tabular-nums text-accent">{pos.y}%</span></div>
+                  <input type="range" min={0} max={100} value={pos.y} onChange={(e) => setAppearance({ backgroundPosition: `${pos.x}% ${e.target.value}%` })} className="w-full" aria-label="Vertical position" />
+                </div>
+                <p className="col-span-full text-[11px] text-muted">Custom: {appearance.backgroundPosition} – controls object-position, same as dashboard rendering.</p>
+              </div>
+            )}
+          </div>
+
+          {isCustomActive && (
+            <div className="flex flex-col gap-3 border-t border-border pt-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-fg">Current custom background</p>
+                <p className="truncate text-xs text-muted">{appearance.backgroundImage?.startsWith("data:") ? `Uploaded image – ${resolution ? `${resolution.w}×${resolution.h}` : "data URL"} – original quality preserved` : appearance.backgroundImage}</p>
+              </div>
+              <Button variant="ghost" size="sm" leftIcon={<Trash2 className="h-3.5 w-3.5" />} onClick={handleRemove}>Remove custom background</Button>
+            </div>
+          )}
         </div>
       </Card>
 
       <Card>
-        <CardHeader title="Background effects" description="Blur, opacity, saturation, animation speed and readability scrim. Blur affects preset layers; custom and animated media stay sharp." />
+        <CardHeader title="Background effects" description="Fine-tune readability and motion. Blur intentionally affects only preset gradient layers – custom and animated media stay sharp so source quality is preserved. Opacity, saturation, scrim and vignette affect all backgrounds." />
         <div className="grid gap-5 sm:grid-cols-2">
-          {slider("Blur", appearance.blur, 0, 200, "blur", "px")}
-          {slider("Opacity", appearance.opacity, 0, 100, "opacity", "%")}
-          {slider("Saturation", appearance.saturation, 0, 200, "saturation", "%")}
-          {slider("Animation speed", appearance.speed, 0, 200, "speed", "%")}
-          {slider("Readability scrim", appearance.scrim, 0, 80, "scrim", "%")}
+          {slider("Blur (presets only)", appearance.blur, 0, 200, "blur", "px", "Applies to preset blobs only – custom/animated stay sharp")}
+          {slider("Opacity", appearance.opacity, 0, 100, "opacity", "%", "Overall background opacity")}
+          {slider("Saturation", appearance.saturation, 0, 200, "saturation", "%", "Color intensity")}
+          {slider("Animation speed", appearance.speed, 0, 200, "speed", "%", "Preset blob drift speed – 0 pauses")}
+          {slider("Readability scrim", appearance.scrim, 0, 80, "scrim", "%", "Darkens background behind content for readability")}
           <div className="space-y-3 pt-1">
-            <Switch checked={appearance.vignette} onChange={(v) => setAppearance({ vignette: v })} label="Vignette" description="Darken the corners for focus." />
-            <Switch checked={appearance.parallax} onChange={(v) => setAppearance({ parallax: v })} label="Parallax on scroll" description="Subtle drift as you scroll the page." />
+            <Switch checked={appearance.vignette} onChange={(v) => setAppearance({ vignette: v })} label="Vignette" description="Darken corners for focus – affects all backgrounds." />
+            <Switch checked={appearance.parallax} onChange={(v) => setAppearance({ parallax: v })} label="Parallax on scroll" description="Subtle drift as you scroll – disabled when reduced motion." />
           </div>
         </div>
         <Button variant="secondary" className="mt-5" leftIcon={<RefreshCw className="h-4 w-4" />} onClick={() => { setAppearance({ blur: 120, opacity: 100, saturation: 100, speed: 100, scrim: 0, vignette: false, parallax: false }); toast.success("Effects reset"); }}>Reset effects</Button>
@@ -728,6 +942,8 @@ function BackgroundSection() {
     </>
   );
 }
+
+
 
 /* ------------------------------------------------------------------ */
 /*  Notifications                                                      */
@@ -810,8 +1026,9 @@ function PermissionsSection() {
 /* ------------------------------------------------------------------ */
 /*  Security                                                           */
 /* ------------------------------------------------------------------ */
+
 function SecuritySection() {
-  const { user, readOnly } = useAuth();
+  const { user, readOnly, can } = useAuth();
   const toast = useToast();
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
@@ -820,11 +1037,28 @@ function SecuritySection() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmOthers, setConfirmOthers] = useState(false);
+  const canViewSessions = can("view:sessions") || user?.role === "owner";
+  const canViewLoginHistory = can("view:login_history") || user?.role === "owner";
+
   const { data, loading, reload, setData } = useAsync(async () => {
     if (!user) return { sessions: [], logins: [] };
-    const [sessions, logins] = await Promise.all([authService.listSessions(user.id), authService.getLoginHistory(user.id)]);
-    return { sessions, logins };
-  }, [user?.id]);
+    // Only fetch what user is allowed to see — server also enforces permission.
+    const tasks: Promise<any>[] = [];
+    const keys: string[] = [];
+    if (canViewSessions) {
+      tasks.push(authService.listSessions(user.id));
+      keys.push("sessions");
+    }
+    if (canViewLoginHistory) {
+      tasks.push(authService.getLoginHistory(user.id));
+      keys.push("logins");
+    }
+    if (tasks.length === 0) return { sessions: [], logins: [] };
+    const results = await Promise.all(tasks);
+    const out: any = { sessions: [], logins: [] };
+    keys.forEach((k, i) => { out[k] = results[i]; });
+    return out;
+  }, [user?.id, canViewSessions, canViewLoginHistory]);
 
   if (!user) return null;
   const eyeButton = (
@@ -855,7 +1089,7 @@ function SecuritySection() {
   const revoke = async (sessionId: string) => {
     try {
       await authService.revokeSession(sessionId, user.id);
-      setData((d) => (d ? { ...d, sessions: d.sessions.filter((s) => s.id !== sessionId) } : d));
+      setData((d: any) => (d ? { ...d, sessions: d.sessions.filter((s: any) => s.id !== sessionId) } : d));
       toast.success("Session revoked", "That device must sign in again.");
     } catch (err) {
       toast.error("Unable to revoke session", err instanceof Error ? err.message : undefined);
@@ -878,6 +1112,9 @@ function SecuritySection() {
         </div>
       </Card>
 
+      {/* Privacy settings moved from Account → Privacy & Security */}
+      <AccountPrivacySection />
+
       <form onSubmit={change} noValidate>
         <Card>
           <CardHeader title="Password" description="Use at least 10 characters with a mix of letters and numbers." icon={KeyRound} />
@@ -898,42 +1135,46 @@ function SecuritySection() {
         <p className="text-sm leading-6 text-muted">2FA is provisioned through Discord once the backend is connected. Until then, access is protected by short-lived signed tokens, per-account token versioning and revocable sessions.</p>
       </Card>
 
-      <Card>
-        <CardHeader title="Active sessions" description="Every device currently holding a valid access token. Revoking one signs that device out immediately; it disappears from this list and must authenticate again." icon={Laptop} action={<Button size="xs" variant="secondary" onClick={() => setConfirmOthers(true)}>Sign out everywhere else</Button>} />
-        {loading || !data ? <SkeletonList rows={3} /> : data.sessions.length === 0 ? <EmptyState compact title="No other sessions" description="You're only signed in here." /> : (
-          <ul className="divide-y divide-border">
-            {data.sessions.map((s) => {
-              const expired = new Date(s.expiresAt) < new Date();
-              return (
-                <li key={s.id} className="flex flex-wrap items-center gap-3 py-3 first:pt-0 last:pb-0">
-                  <span className="grid h-9 w-9 place-items-center rounded-xl bg-surface-2 text-muted">{/iphone|android|mobile/i.test(s.device) ? <Smartphone className="h-4 w-4" /> : <Laptop className="h-4 w-4" />}</span>
-                  <span className="min-w-0 flex-1">
-                    <span className="flex flex-wrap items-center gap-2"><span className="text-sm font-medium text-fg">{s.device}</span>{s.current && <Badge tone="success" size="sm">This session</Badge>}{expired && <Badge tone="danger" size="sm">Expired</Badge>}</span>
-                    <span className="block text-xs text-muted">{s.location} · active {formatRelative(s.lastActive)} · token v{s.tokenVersion}</span>
-                  </span>
-                  {!s.current && <Button size="xs" variant="ghost" leftIcon={<LogOut className="h-3.5 w-3.5" />} onClick={() => void revoke(s.id)}>Revoke</Button>}
+      {canViewSessions && (
+        <Card>
+          <CardHeader title="Active sessions" description="Every device currently holding a valid access token. Revoking one signs that device out immediately; it disappears from this list and must authenticate again." icon={Laptop} action={<Button size="xs" variant="secondary" onClick={() => setConfirmOthers(true)}>Sign out everywhere else</Button>} />
+          {loading || !data ? <SkeletonList rows={3} /> : data.sessions.length === 0 ? <EmptyState compact title="No other sessions" description="You're only signed in here." /> : (
+            <ul className="divide-y divide-border">
+              {data.sessions.map((s: any) => {
+                const expired = new Date(s.expiresAt) < new Date();
+                return (
+                  <li key={s.id} className="flex flex-wrap items-center gap-3 py-3 first:pt-0 last:pb-0">
+                    <span className="grid h-9 w-9 place-items-center rounded-xl bg-surface-2 text-muted">{/iphone|android|mobile/i.test(s.device) ? <Smartphone className="h-4 w-4" /> : <Laptop className="h-4 w-4" />}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex flex-wrap items-center gap-2"><span className="text-sm font-medium text-fg">{s.device}</span>{s.current && <Badge tone="success" size="sm">This session</Badge>}{expired && <Badge tone="danger" size="sm">Expired</Badge>}</span>
+                      <span className="block text-xs text-muted">{s.location} · active {formatRelative(s.lastActive)} · token v{s.tokenVersion}</span>
+                    </span>
+                    {!s.current && <Button size="xs" variant="ghost" leftIcon={<LogOut className="h-3.5 w-3.5" />} onClick={() => void revoke(s.id)}>Revoke</Button>}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </Card>
+      )}
+
+      {canViewLoginHistory && (
+        <Card>
+          <CardHeader title="Login history" description="Recent sign-in attempts against your account, including failures." />
+          {loading || !data ? <SkeletonList rows={3} /> : (
+            <ul className="divide-y divide-border">
+              {data.logins.length === 0 ? <li className="py-3 text-sm text-muted">No login history recorded yet.</li> : data.logins.map((l: any) => (
+                <li key={l.id} className="flex flex-wrap items-center justify-between gap-3 py-2.5 text-sm first:pt-0 last:pb-0">
+                  <span className="text-fg">{l.device} · <span className="text-muted">{l.location}</span></span>
+                  <span className="flex items-center gap-2 text-xs text-muted"><Badge tone={l.success ? "success" : "danger"} size="sm">{l.success ? "Success" : "Failed"}</Badge>{formatDate(l.at, "datetime")}</span>
                 </li>
-              );
-            })}
-          </ul>
-        )}
-      </Card>
+              ))}
+            </ul>
+          )}
+        </Card>
+      )}
 
-      <Card>
-        <CardHeader title="Login history" description="Recent sign-in attempts against your account, including failures." />
-        {loading || !data ? <SkeletonList rows={3} /> : (
-          <ul className="divide-y divide-border">
-            {data.logins.map((l) => (
-              <li key={l.id} className="flex flex-wrap items-center justify-between gap-3 py-2.5 text-sm first:pt-0 last:pb-0">
-                <span className="text-fg">{l.device} · <span className="text-muted">{l.location}</span></span>
-                <span className="flex items-center gap-2 text-xs text-muted"><Badge tone={l.success ? "success" : "danger"} size="sm">{l.success ? "Success" : "Failed"}</Badge>{formatDate(l.at, "datetime")}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Card>
-
-      <ConfirmDialog open={confirmOthers} onClose={() => setConfirmOthers(false)} tone="danger" confirmLabel="Sign out everywhere else" title="Revoke all other sessions?" description="Every other device holding a token for your account will be signed out immediately and will need to authenticate again." onConfirm={async () => { await authService.revokeOtherSessions(user.id); setData((d) => (d ? { ...d, sessions: d.sessions.filter((s) => s.current) } : d)); setConfirmOthers(false); toast.success("Other sessions revoked"); }} />
+      <ConfirmDialog open={confirmOthers} onClose={() => setConfirmOthers(false)} tone="danger" confirmLabel="Sign out everywhere else" title="Revoke all other sessions?" description="Every other device holding a token for your account will be signed out immediately and will need to authenticate again." onConfirm={async () => { await authService.revokeOtherSessions(user.id); setData((d: any) => (d ? { ...d, sessions: d.sessions.filter((s: any) => s.current) } : d)); setConfirmOthers(false); toast.success("Other sessions revoked"); }} />
     </>
   );
 }

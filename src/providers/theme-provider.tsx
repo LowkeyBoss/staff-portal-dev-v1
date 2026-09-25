@@ -89,7 +89,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   const accent = useMemo<AccentDef>(() => {
     if (accentId === "custom" && accentCustom && isHex(accentCustom)) {
-      return { ...customAccent(accentCustom), from: accentCustom, to: shiftHue(accentCustom, 28) };
+      return customAccent(accentCustom);
     }
     return findAccent(accentId) ?? ACCENTS[0]!;
   }, [accentId, accentCustom]);
@@ -101,19 +101,32 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     const stored = read<string>(APP_CONFIG.storage.language, "en");
     const id = stored !== "en" ? window.setTimeout(() => setLanguageState(stored), 0) : null;
     let alive = true;
-    void settingsService.load().then((remote) => {
-      if (!alive || !remote) return;
-      setAppearanceState((prev) => normalizeAppearance({ ...prev, ...remote.appearance }));
-      if (remote.theme) setThemeState(remote.theme);
-      if (remote.accentId) setAccentId(remote.accentId);
-      setAccentCustom(remote.accentCustom ?? null);
-      if (remote.paletteId) setPaletteId(remote.paletteId);
-      setPaletteCustom(remote.paletteCustom ?? null);
-      if (remote.language) setLanguageState(remote.language);
-    });
+    const load = () => {
+      void settingsService.load().then((remote) => {
+        if (!alive || !remote) return;
+        setAppearanceState((prev) => normalizeAppearance({ ...prev, ...remote.appearance }));
+        if (remote.theme) setThemeState(remote.theme);
+        if (remote.accentId) setAccentId(remote.accentId);
+        setAccentCustom(remote.accentCustom ?? null);
+        if (remote.paletteId) setPaletteId(remote.paletteId);
+        setPaletteCustom(remote.paletteCustom ?? null);
+        if (remote.language) setLanguageState(remote.language);
+      });
+    };
+    load();
+    // Reload settings when impersonation starts/stops so the dashboard renders as the target user
+    // (theme, appearance, accent, sidebar, language, etc.), per production requirements.
+    const onImpersonationChanged = () => load();
+    const onFocus = () => { if (document.visibilityState === "visible") load(); };
+    window.addEventListener("ph:impersonation-changed" as never, onImpersonationChanged);
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onFocus);
     return () => {
       alive = false;
       if (id !== null) window.clearTimeout(id);
+      window.removeEventListener("ph:impersonation-changed" as never, onImpersonationChanged);
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onFocus);
     };
   }, []);
 

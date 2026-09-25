@@ -5,14 +5,17 @@ import { createPortal } from "react-dom";
 import { IMPERSONATION_INDICATOR_Z_INDEX } from "@/components/ui/overlay-manager";
 
 /**
- * Body-level, viewport-fixed frame for read-only impersonation.
+ * Body-level, viewport-fixed frame for impersonation.
  *
  * It deliberately lives outside the clipped/transformed app frame and all
  * component stacking contexts. It has no layout box, focus target, or pointer
  * hit area; nested scrolling, navigation, the sidebar, and dialogs remain
  * unchanged. The z-index is reserved above every manager-controlled overlay.
+ *
+ * Normal mode: amber frame, read-only.
+ * Master mode: red frame, full access — visually obvious without interfering with layout.
  */
-export function ImpersonationViewportIndicator({ active }: { active: boolean }) {
+export function ImpersonationViewportIndicator({ active, mode = "read_only" }: { active: boolean; mode?: "read_only" | "master" }) {
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
@@ -29,6 +32,7 @@ export function ImpersonationViewportIndicator({ active }: { active: boolean }) 
       style={{ zIndex: IMPERSONATION_INDICATOR_Z_INDEX }}
       aria-hidden="true"
       data-impersonation-viewport-indicator="true"
+      data-impersonation-mode={mode}
       data-testid="impersonation-viewport-indicator"
     />,
     document.body,

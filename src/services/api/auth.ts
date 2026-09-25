@@ -144,7 +144,16 @@ export const apiAuthService: AuthService = {
     await call<{ ok: boolean }>("/auth/sessions", { method: "POST", body: JSON.stringify({ others: true }) });
   },
   async getLoginHistory() {
-    throw new Error("Login history is not yet available here. Authorized reviewers can use the audit log.");
+    // User's own login history — requires view:login_history (Owner by default), enforced server-side.
+    const data = await call<{ records: Array<{ id: string; at: string; device?: string; location?: string; success: boolean; action: string; summary: string; detail?: string | null; method?: string | null; sessionId?: string | null; ip?: string | null }> }>("/auth/login-history");
+    // Map to legacy shape expected by settings page (device/location derived from summary if not present)
+    return data.records.map((r) => ({
+      id: r.id,
+      device: (r as any).device ?? r.method ?? r.action,
+      location: (r as any).location ?? r.summary,
+      success: r.success,
+      at: r.at,
+    })) as any;
   },
   async extendSession() {
     const data = await call<{ ok: boolean; user: ApiUser; tokenExpiresAt: string; sessionExpiresAt: string; tokenVersion: number }>("/auth/session/renew", { method: "POST" });
@@ -163,9 +172,9 @@ export const apiAuthService: AuthService = {
 /*  Read-only impersonation (production)                               */
 /* ------------------------------------------------------------------ */
 
-/** Starts server-side read-only impersonation; the server enforces rank + audit. */
-export async function apiStartImpersonation(staffId: string): Promise<ApiUser> {
-  const data = await call<{ ok: boolean; impersonating: ApiUser }>("/auth/impersonation", { method: "POST", body: JSON.stringify({ staffId }) });
+/** Starts server-side impersonation; the server enforces rank + permission + audit. */
+export async function apiStartImpersonation(staffId: string, mode: "read_only" | "master" = "read_only"): Promise<ApiUser> {
+  const data = await call<{ ok: boolean; impersonating: ApiUser; mode: string; impersonationId: string }>("/auth/impersonation", { method: "POST", body: JSON.stringify({ staffId, mode }) });
   return data.impersonating;
 }
 

@@ -1,4 +1,4 @@
-import { hueOf } from "@/lib/color";
+import { hueOf, shiftHue } from "@/lib/color";
 
 export type AccentGroup = "signature" | "solid" | "pastel" | "pride";
 
@@ -75,9 +75,10 @@ export const ACCENT_GROUPS: Array<{ id: AccentGroup; label: string; description:
 ];
 
 export function customAccent(hex: string): AccentDef {
-  // Custom accents get a derived companion hue (in theme-provider), so they
-  // behave like the signature identity: a real two-stop gradient.
-  return { id: "custom", label: "Custom", group: "signature", from: hex, to: hex };
+  // Custom accents are true two-stop gradients: derive a companion hue so
+  // they behave like the signature identity and animate as a gradient.
+  // Every consumer (picker preview, vars, etc.) sees the real gradient, not a single hex.
+  return { id: "custom", label: "Custom", group: "signature", from: hex, to: shiftHue(hex, 28) };
 }
 
 export function findAccent(id: string): AccentDef | undefined {

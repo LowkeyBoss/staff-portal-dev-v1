@@ -250,13 +250,30 @@ html[data-effects="disabled"] .toast-progress { display: none; }
    everywhere the brand gradient renders (buttons, active nav, highlights).
    Solid accents keep the exact static gradient they always had. The global
    reduced-motion rules (data-effects / data-reduce-motion /
-   prefers-reduced-motion) collapse the loop to a single cycle automatically. */
+   prefers-reduced-motion) collapse the loop to a single cycle automatically.
+   Rank gradients (team, training, profile) also drift subtly when animations
+   are enabled, preserving configured colors and direction. */
 @keyframes brand-shift {
   0%, 100% { background-position: 0% 50%; }
   50% { background-position: 100% 50%; }
 }
 html[data-accent-gradient="true"] .bg-brand,
 html[data-accent-gradient="true"] .text-gradient {
+  animation: brand-shift 14s ease-in-out infinite;
+}
+/* Rank gradients: smooth continuous blending, subtle movement, no flashing.
+   Animations enabled → animated, reduced motion → static/minimally (via global
+   reduced rules), disabled → static. */
+.rank-gradient {
+  background-image: linear-gradient(135deg, var(--rank), var(--rank-2), var(--rank));
+  background-size: 200% 200%;
+  background-position: 0% 50%;
+}
+html[data-effects="enabled"] .rank-gradient {
+  animation: brand-shift 14s ease-in-out infinite;
+}
+html[data-accent-gradient="true"][data-effects="enabled"] .bg-brand,
+html[data-accent-gradient="true"][data-effects="enabled"] .text-gradient {
   animation: brand-shift 14s ease-in-out infinite;
 }
 @utility pride-bar {
@@ -321,7 +338,7 @@ html[data-accent-gradient="true"] .text-gradient {
   box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--rank) 38%, transparent);
 }
 .dark .rank-chip { --rank-ink: color-mix(in oklab, var(--rank) 80%, #ffffff); }
-.rank-gradient { background-image: linear-gradient(135deg, var(--rank), var(--rank-2)); }
+/* rank-gradient defined above with animated support */
 .rank-soft { background: color-mix(in oklab, var(--rank) 12%, transparent); }
 .rank-outline { box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--rank) 45%, transparent); }
 .rank-glow { box-shadow: 0 0 0 1px color-mix(in oklab, var(--rank) 40%, transparent), 0 12px 34px -14px color-mix(in oklab, var(--rank) 70%, transparent); }
@@ -365,6 +382,10 @@ html[data-accent-gradient="true"] .text-gradient {
   border: clamp(2px, 0.25vw, 4px) solid rgb(245 158 11 / 90%);
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / 18%), inset 0 0 38px -18px rgb(245 158 11 / 78%);
   pointer-events: none;
+}
+.impersonation-viewport-indicator[data-impersonation-mode="master"]::before {
+  border-color: rgb(239 68 68 / 90%);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 18%), inset 0 0 42px -16px rgb(239 68 68 / 85%);
 }
 @media (max-width: 640px) {
   .impersonation-viewport-indicator::before { border-width: 2px; }
@@ -453,6 +474,27 @@ html[data-reduce-motion="true"] *::after {
 button, [role="button"], nav a, summary label { user-select: none; -webkit-user-select: none; }
 main p, main h1, main h2, main h3, main h4, main h5, main h6, main li, main td, main th, main dd, main dt, main blockquote, main code, main pre, main span { user-select: text; -webkit-user-select: text; }
 ::selection { background: color-mix(in oklab, var(--accent) 30%, transparent); color: var(--text); }
+
+/* Sidebar scroll rendering stability — prevents category labels from appearing
+   to drag, bounce or jitter independently while the sidebar scrolls. The root
+   cause is backdrop-filter on a fixed container + an overflow-y-auto child:
+   without an isolated compositing layer the text subpixel anti-aliasing can
+   shift during scroll. Promoting both the container and the labels to their
+   own layers and containing scroll chaining eliminates the jitter without
+   removing any intended hover/active animations. */
+aside[class*="backdrop-blur"] nav {
+  transform: translateZ(0);
+  backface-visibility: hidden;
+  will-change: scroll-position;
+  contain: content;
+  overscroll-behavior: contain;
+}
+aside nav p {
+  transform: translateZ(0);
+  backface-visibility: hidden;
+  -webkit-font-smoothing: antialiased;
+  will-change: auto;
+}
 
 /* Permission revalidation masks all surfaces, including body-portaled dialogs. */
 html[data-permission-check="true"] body,

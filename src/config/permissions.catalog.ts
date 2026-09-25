@@ -136,6 +136,7 @@ export const PERMISSION_CATALOG: PermissionGroup[] = [
       { id: "manage:announcements", label: "Manage announcements", description: "Publish announcements to the staff team.", kind: "do" },
       { id: "manage:warnings", label: "Issue warnings", description: "Record formal staff warnings against a member.", kind: "do" },
       { id: "view:impersonation", label: "Impersonate staff", description: "View the portal as another staff member (read-only).", kind: "do" },
+      { id: "view:master_impersonation", label: "Master Impersonator", description: "Extremely sensitive: when impersonating, bypass read-only and view all sensitive data as that account. Full account access for troubleshooting. Owner by default, fully audited.", kind: "do" },
       { id: "manage:admins", label: "Manage administrators", description: "Change the role of administrators.", kind: "do" },
       { id: "manage:permissions", label: "Global permissions", description: "Override view/do permissions by rank or by person.", kind: "do" },
       { id: "manage:portal", label: "Portal administration", description: "Tools, token rotation and portal-wide settings.", kind: "do" },

@@ -476,7 +476,7 @@ test("every mutating auth route enforces impersonation/password guards in source
     "../src/app/api/auth/password/route.ts": ["authorize", "mutation: true", "allowPasswordChange: true"],
   };
   const guard = readFileSync(new URL("../src/server/authorization.ts", import.meta.url), "utf8");
-  assert.ok(guard.includes("readImpersonationTarget") && guard.includes("requirePasswordChanged"));
+  assert.ok((guard.includes("readImpersonationTarget") || guard.includes("readImpersonationContext")) && guard.includes("requirePasswordChanged"));
   for (const [file, markers] of Object.entries(routes)) {
     const source = readFileSync(new URL(file, import.meta.url), "utf8");
     for (const marker of markers) {

@@ -1,19 +1,31 @@
 import { DEFAULT_APPEARANCE, type AppearanceSettings } from "./types";
 
 /**
- * Normalize account and browser appearance settings. `linkPreview` is a retired
- * legacy field: native anchor behavior and browser status UI are never toggled
- * by the dashboard, so it must not survive into active preference state.
+ * Normalize account and browser appearance settings. `linkPreview` and
+ * `linkPreviewBehavior` are retired legacy fields — the dashboard no longer
+ * renders its own bottom-left link destination preview, and browser-native
+ * status-bar previews cannot be controlled by a webpage.
  */
-export function normalizeAppearance(raw: (Partial<AppearanceSettings> & { linkPreview?: unknown }) | null | undefined): AppearanceSettings {
+export function normalizeAppearance(
+  raw: (Partial<AppearanceSettings> & { linkPreview?: unknown; linkPreviewBehavior?: unknown }) | null | undefined,
+): AppearanceSettings {
   const saved = raw
-    ? Object.fromEntries(Object.entries(raw).filter(([key]) => key !== "linkPreview")) as Partial<AppearanceSettings>
+    ? (Object.fromEntries(
+        Object.entries(raw).filter(([key]) => key !== "linkPreview" && key !== "linkPreviewBehavior"),
+      ) as Partial<AppearanceSettings>)
     : {};
   const base: AppearanceSettings = { ...DEFAULT_APPEARANCE, ...saved };
   if (base.sidebarOrientation !== "right") base.sidebarOrientation = "left";
+  // Backward compat for new background fit/position fields
+  if (base.backgroundFit !== "contain") base.backgroundFit = "cover";
+  if (typeof base.backgroundPosition !== "string" || !base.backgroundPosition.trim() || base.backgroundPosition.length > 64) {
+    base.backgroundPosition = "50% 50%";
+  } else {
+    // Basic sanitization: allow only safe characters for object-position (percent, px, keywords)
+    const pos = base.backgroundPosition.trim();
+    if (!/^[a-z0-9%\s.,-]+$/i.test(pos)) base.backgroundPosition = "50% 50%";
+  }
   base.animatedBackground = { ...DEFAULT_APPEARANCE.animatedBackground, ...(base.animatedBackground ?? {}) };
   base.backToTop = { ...DEFAULT_APPEARANCE.backToTop, ...(base.backToTop ?? {}) };
-  // Fail closed: an unknown value can never enable the preview UI.
-  if (base.linkPreviewBehavior !== "hover") base.linkPreviewBehavior = "disabled";
   return base;
 }

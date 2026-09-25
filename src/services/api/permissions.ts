@@ -8,6 +8,8 @@ import type { PermissionsService } from "../types";
 export interface PermissionSnapshot {
   user: ApiUser;
   impersonating: ApiUser | null;
+  impersonationMode: "read_only" | "master" | null;
+  impersonationId: string | null;
   invalidImpersonation: boolean;
   permissions: Permission[];
   revision: string;

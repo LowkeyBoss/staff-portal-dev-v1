@@ -166,30 +166,31 @@ export function BannerImage({
  * preserving the source aspect ratio; video keeps its intrinsic ratio through
  * `object-cover` rather than being squashed to the viewport shape.
  */
-export function BackgroundMedia({ src, video, className, style, autoPlay = true, onError }: { src: string; video: boolean; className?: string; style?: CSSProperties; autoPlay?: boolean; onError?(): void }) {
+export function BackgroundMedia({ src, video, className, style, autoPlay = true, fit = "cover", position = "50% 50%", onError }: { src: string; video: boolean; className?: string; style?: CSSProperties; autoPlay?: boolean; fit?: "cover" | "contain"; position?: string; onError?(): void }) {
+  const fitClass = fit === "contain" ? "object-contain" : "object-cover";
   if (video) {
     return (
       <video
-        className={cn("absolute inset-0 h-full w-full object-cover object-center", className)}
+        className={cn("absolute inset-0 h-full w-full", fitClass, className)}
         src={src}
         autoPlay={autoPlay}
         muted
         loop
         playsInline
         preload="auto"
-        style={style}
+        style={{ objectPosition: position, ...style }}
         onError={onError}
       />
     );
   }
   return (
     <img
-      className={cn("absolute inset-0 h-full w-full object-cover object-center", className)}
+      className={cn("absolute inset-0 h-full w-full", fitClass, className)}
       src={src}
       alt=""
       aria-hidden
       decoding="async"
-      style={style}
+      style={{ objectPosition: position, ...style }}
       onError={onError}
     />
   );
