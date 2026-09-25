@@ -65,19 +65,35 @@ export function readCookie(header: string | null, name: string): string | null {
   return part ? decodeURIComponent(part.slice(prefix.length)) : null;
 }
 
-/* ---- Read-only impersonation marker (signed, HttpOnly) ------------- */
+/* ---- Impersonation marker (signed, HttpOnly) ---------------------- */
+/* Supports both normal read-only and master (full-access) modes.      */
 
-interface ImpersonationPayload {
+export type ImpersonationMode = "read_only" | "master";
+
+export interface ImpersonationPayload {
   /** Impersonated staff id. */
   sub: string;
   /** The administrator actually signed in. */
   actor: string;
   iat: number;
+  /** Mode: read_only (default) or master (full access). */
+  mode: ImpersonationMode;
+  /** Unique id for this impersonation session (for audit correlation). */
+  iid: string;
 }
 
-export function impersonationCookie(targetId: string, actorId: string): string {
+export interface ImpersonationContext {
+  targetId: string;
+  actorId: string;
+  mode: ImpersonationMode;
+  iat: number;
+  impersonationId: string;
+}
+
+export function impersonationCookie(targetId: string, actorId: string, mode: ImpersonationMode = "read_only", impersonationId?: string): string {
   const name = APP_CONFIG.auth.impersonationCookieName;
-  const value = signPayload({ sub: targetId, actor: actorId, iat: Math.floor(Date.now() / 1000) });
+  const iid = impersonationId ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  const value = signPayload({ sub: targetId, actor: actorId, iat: Math.floor(Date.now() / 1000), mode, iid });
   const secure = APP_CONFIG.environment === "production" ? "; Secure" : "";
   // Browser-session cookie: impersonation never survives a browser restart.
   return `${name}=${value}; Path=/; HttpOnly; SameSite=Lax${secure}`;
@@ -87,13 +103,45 @@ export function clearImpersonationCookie(): string {
   return `${APP_CONFIG.auth.impersonationCookieName}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax`;
 }
 
-/** Returns the impersonated staff id if a valid signed marker is present. */
+/** Returns the impersonated staff id if a valid signed marker is present (legacy helper). */
 export function readImpersonationTarget(cookieHeader: string | null, actorId: string): string | null {
+  const ctx = readImpersonationContext(cookieHeader, actorId);
+  return ctx?.targetId ?? null;
+}
+
+/** Returns full impersonation context (target, actor, mode, session id). */
+export function readImpersonationContext(cookieHeader: string | null, actorId: string): ImpersonationContext | null {
   const raw = readCookie(cookieHeader, APP_CONFIG.auth.impersonationCookieName);
   if (!raw) return null;
   const payload = verifyPayload<ImpersonationPayload>(raw);
   if (!payload || typeof payload.sub !== "string" || payload.actor !== actorId) return null;
-  return payload.sub;
+  // Backward compatibility: old cookies without mode/iid default to read_only.
+  const mode = payload.mode === "master" ? "master" : "read_only";
+  const iid = typeof payload.iid === "string" && payload.iid ? payload.iid : `legacy-${payload.iat}`;
+  return {
+    targetId: payload.sub,
+    actorId: payload.actor,
+    mode,
+    iat: payload.iat,
+    impersonationId: iid,
+  };
+}
+
+/** Reads impersonation context without requiring actorId match (for audit/end). */
+export function readImpersonationContextUnbound(cookieHeader: string | null): ImpersonationContext | null {
+  const raw = readCookie(cookieHeader, APP_CONFIG.auth.impersonationCookieName);
+  if (!raw) return null;
+  const payload = verifyPayload<ImpersonationPayload>(raw);
+  if (!payload || typeof payload.sub !== "string" || typeof payload.actor !== "string") return null;
+  const mode = payload.mode === "master" ? "master" : "read_only";
+  const iid = typeof payload.iid === "string" && payload.iid ? payload.iid : `legacy-${payload.iat}`;
+  return {
+    targetId: payload.sub,
+    actorId: payload.actor,
+    mode,
+    iat: payload.iat,
+    impersonationId: iid,
+  };
 }
 
 /* ------------------------------------------------------------------ */

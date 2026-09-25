@@ -34,7 +34,9 @@ export const PATCH = protectedEndpoint(async (request) => {
   const auth = await authorize(request, undefined, { mutation: true });
   requirePermission(auth, "view:directory");
   const account = await loadAccount(pathId(request));
-  const self = account.id === auth.actor.id;
+  // During master impersonation, "self" is the impersonated subject, so editing own profile as that user is allowed.
+  const effectiveSelfId = auth.impersonating ? auth.subject.id : auth.actor.id;
+  const self = account.id === effectiveSelfId;
   if (!self) {
     requirePermission(auth, "manage:staff");
     const { assertCeiling } = await import("@/server/staff-service");

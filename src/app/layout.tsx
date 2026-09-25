@@ -22,10 +22,20 @@ const sora = localFont({
   display: "swap",
 });
 
+const PRIDE_HAVEN_ICON = "https://res.cloudinary.com/dnhwhex3n/image/upload/v1790298242/bcf111fadf0920b14530e01d94c9af81-removebg-preview_cypsb5.png";
+
 export const metadata: Metadata = {
   title: { default: APP_CONFIG.appName, template: `%s · ${APP_CONFIG.shortName}` },
   description: APP_CONFIG.tagline,
   applicationName: APP_CONFIG.appName,
+  icons: {
+    icon: [
+      { url: PRIDE_HAVEN_ICON, type: "image/png" },
+      { url: PRIDE_HAVEN_ICON, sizes: "any" },
+    ],
+    apple: [{ url: PRIDE_HAVEN_ICON, type: "image/png" }],
+    shortcut: [PRIDE_HAVEN_ICON],
+  },
 };
 
 export const viewport: Viewport = {

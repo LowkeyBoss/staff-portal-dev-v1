@@ -163,9 +163,9 @@ export const apiAuthService: AuthService = {
 /*  Read-only impersonation (production)                               */
 /* ------------------------------------------------------------------ */
 
-/** Starts server-side read-only impersonation; the server enforces rank + audit. */
-export async function apiStartImpersonation(staffId: string): Promise<ApiUser> {
-  const data = await call<{ ok: boolean; impersonating: ApiUser }>("/auth/impersonation", { method: "POST", body: JSON.stringify({ staffId }) });
+/** Starts server-side impersonation; the server enforces rank + permission + audit. */
+export async function apiStartImpersonation(staffId: string, mode: "read_only" | "master" = "read_only"): Promise<ApiUser> {
+  const data = await call<{ ok: boolean; impersonating: ApiUser; mode: string; impersonationId: string }>("/auth/impersonation", { method: "POST", body: JSON.stringify({ staffId, mode }) });
   return data.impersonating;
 }
 

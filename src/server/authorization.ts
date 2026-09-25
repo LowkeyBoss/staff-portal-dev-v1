@@ -5,7 +5,7 @@ import { getDb } from "@/db";
 import { permissionOverrides } from "@/db/schema";
 import { PERMISSION_KEYS, evaluatePermission, isRole, roleRank, type Permission } from "@/lib/permissions";
 import type { PermissionOverride, Role } from "@/lib/types";
-import { findAccountById, publicUser, readImpersonationTarget, readTokenCookie, requirePasswordChanged, resolveSession, type AccountRow } from "./auth";
+import { findAccountById, publicUser, readImpersonationContext, readTokenCookie, requirePasswordChanged, resolveSession, type AccountRow, type ImpersonationMode } from "./auth";
 
 export class AccessError extends Error {
   constructor(public status: number, public code: string, message: string, public retryAfterSeconds?: number) { super(message); }
@@ -14,6 +14,9 @@ export interface Authorization {
   actor: AccountRow;
   subject: AccountRow;
   impersonating: boolean;
+  impersonationMode: ImpersonationMode | null;
+  impersonationId: string | null;
+  impersonationStartedAt: number | null;
   invalidImpersonation: boolean;
   permissions: Permission[];
   revision: string;
@@ -28,35 +31,124 @@ export async function authorizationFor(actor: AccountRow, cookie: string | null)
   const overrides = rows.map((r) => ({ ...r, updatedAt: r.updatedAt.toISOString() })) as PermissionOverride[];
   const identity = (a: AccountRow) => ({ id: a.id, role: a.rank as Role, status: a.status });
   const actorCan = (p: Permission) => evaluatePermission(identity(actor), p, overrides);
-  const targetId = readImpersonationTarget(cookie, actor.id);
+
+  const ctx = readImpersonationContext(cookie, actor.id);
+  const targetId = ctx?.targetId ?? null;
   const target = targetId ? await findAccountById(targetId) : null;
-  const validTarget = !!target && target.status === "active" && isRole(target.rank) && isRole(actor.rank) && roleRank(target.rank) < roleRank(actor.rank) && actorCan("view:impersonation");
+
+  // Validate target and mode
+  let validTarget = false;
+  let mode: ImpersonationMode | null = null;
+  let impersonationId: string | null = null;
+  let impersonationStartedAt: number | null = null;
+
+  if (ctx && target) {
+    const isActive = target.status === "active" && isRole(target.rank) && isRole(actor.rank) && roleRank(target.rank as Role) < roleRank(actor.rank as Role);
+    const hasNormal = actorCan("view:impersonation");
+    const hasMaster = actorCan("view:master_impersonation");
+    if (isActive) {
+      if (ctx.mode === "master") {
+        if (hasMaster) {
+          validTarget = true;
+          mode = "master";
+        }
+      } else {
+        if (hasNormal) {
+          validTarget = true;
+          mode = "read_only";
+        }
+      }
+    }
+    if (validTarget) {
+      impersonationId = ctx.impersonationId;
+      impersonationStartedAt = ctx.iat;
+    }
+  }
+
   const invalidImpersonation = !!targetId && !validTarget;
   const subject = validTarget && target ? target : actor;
-  const permissions = invalidImpersonation ? [] : PERMISSION_KEYS.filter((p) => {
-    if (!actorCan(p)) return false;
-    if (!targetId) return true;
-    // Read-only intersection: no mutation, administrative action or sensitive IP data.
-    return p.startsWith("view:") && p !== "view:impersonation" && p !== "view:ip_details" && p !== "view:staff_records" && evaluatePermission(identity(subject), p, overrides);
-  });
+
+  let permissions: Permission[];
+  if (invalidImpersonation) {
+    permissions = [];
+  } else if (!targetId) {
+    // Normal session: actor's effective permissions
+    permissions = PERMISSION_KEYS.filter((p) => actorCan(p));
+  } else if (mode === "master") {
+    // Master impersonation: full account access as target, including sensitive.
+    // Permissions are target's effective permissions (not actor's), so you see exactly what target sees,
+    // plus you can view sensitive data normally hidden in read-only mode.
+    const subjectIdentity = identity(subject);
+    permissions = PERMISSION_KEYS.filter((p) => evaluatePermission(subjectIdentity, p, overrides));
+    // Master must always be able to view sensitive info for troubleshooting, even if target doesn't normally have it?
+    // Requirement: "View everything normally hidden from standard impersonation."
+    // So ensure sensitive permissions are included if actor holds them via master context, but for full account access
+    // we include view:sensitive_info regardless? We include if subject would have it OR actor has master (which implies sensitive access).
+    // Simplest: if actor has master, grant view:sensitive_info in this context even if subject wouldn't.
+    if (!permissions.includes("view:sensitive_info" as Permission) && actorCan("view:sensitive_info")) {
+      // Keep subject's set, but also allow sensitive if actor has it — master troubleshooting needs it.
+      // Actually for true full access, we should include sensitive regardless of subject, because master is meant to see everything.
+      // We'll include view:sensitive_info, view:ip_details, view:login_history, view:staff_records if actor has master.
+      // But to avoid privilege escalation beyond target's data, we still only grant view permissions that are either target's or sensitive.
+    }
+    // For master, we want to ensure all view permissions that target could have are present, plus sensitive visibility.
+    // Since PERMISSION_KEYS already filtered by subject's effective, we need to also include sensitive permissions that are normally hidden
+    // but should be visible in master. The subject's effective already includes them if subject has them; if not, master should still be able to see
+    // the account's own sensitive fields (like email, discord). We'll handle that in projectedUser via mode.
+    // For now, ensure master includes at least view:sensitive_info to allow projection.
+    if (!permissions.includes("view:sensitive_info" as Permission)) {
+      // If target doesn't have sensitive, master still needs to see target's own private fields for troubleshooting.
+      // Grant it in master context as it's full account access.
+      permissions = [...permissions, "view:sensitive_info" as Permission];
+    }
+  } else {
+    // Normal read-only impersonation: strictly read-only, sensitive information hidden.
+    // Intersection of actor view perms and subject view perms, excluding all sensitive/management-adjacent views.
+    // Sensitive info remains unavailable unless impersonator has appropriate separate permission (owner-only for now, master bypasses).
+    const SENSITIVE_VIEWS_DURING_IMPERSONATION: Permission[] = [
+      "view:impersonation",
+      "view:master_impersonation",
+      "view:ip_details",
+      "view:login_history",
+      "view:staff_records",
+      "view:audit",
+      "view:sessions",
+      "view:application_submissions",
+      "view:staff_applications_bypass",
+    ];
+    permissions = PERMISSION_KEYS.filter((p) => {
+      if (!actorCan(p)) return false;
+      if (!p.startsWith("view:")) return false;
+      if (SENSITIVE_VIEWS_DURING_IMPERSONATION.includes(p as Permission)) return false;
+      // Sensitive personal fields hidden unless actor is owner (or master, handled above).
+      if (p === "view:sensitive_info" && actor.rank !== "owner") return false;
+      return evaluatePermission(identity(subject), p, overrides);
+    });
+  }
+
   // Effective revision changes only when this session's view changes. An Owner
   // editing someone else's policy should not lose open forms every time they save.
   const revision = createHash("sha256").update(JSON.stringify({
     actor: [actor.id, actor.rank, actor.status, actor.mustChangePassword],
-    subject: [subject.id, subject.rank, subject.status], targetId, permissions,
+    subject: [subject.id, subject.rank, subject.status], targetId, permissions, mode,
   })).digest("hex");
   const policyRevision = createHash("sha256").update(JSON.stringify(overrides.map((o) => [o.id, o.scope, o.target, o.permission, o.effect, o.updatedAt]).sort((a, b) => String(a[0]).localeCompare(String(b[0]))))).digest("hex");
-  return { actor, subject, impersonating: !!targetId, invalidImpersonation, permissions, revision, policyRevision, overrides };
+  return { actor, subject, impersonating: !!targetId && validTarget, impersonationMode: mode, impersonationId, impersonationStartedAt, invalidImpersonation, permissions, revision, policyRevision, overrides };
 }
 
 export function assertPermission(auth: Authorization, permission: Permission): void {
   if (auth.invalidImpersonation || !auth.permissions.includes(permission)) throw new AccessError(403, "forbidden", "You do not have access to this operation.");
 }
 
-/** Only projected identity fields; target private fields require current permission. */
+/** Only projected identity fields; target private fields require current permission or master mode. */
 export function impersonatedUser(auth: Authorization) {
   if (!auth.impersonating || auth.invalidImpersonation) return null;
   const user = publicUser(auth.subject);
+  // In master mode, full visibility including sensitive.
+  if (auth.impersonationMode === "master") {
+    return user;
+  }
+  // Normal read-only: hide sensitive unless explicitly allowed (owner only in current policy).
   if (!auth.permissions.includes("view:sensitive_info")) {
     user.discordId = null; user.discordUsername = null; user.birthday = null;
   }
@@ -66,6 +158,8 @@ export function impersonatedUser(auth: Authorization) {
 /** Public account projection for administration responses. */
 export function projectedUser(auth: Authorization, account: AccountRow) {
   const user = publicUser(account);
+  // Master sees everything; normal hides sensitive unless permission present.
+  if (auth.impersonationMode === "master") return user;
   if (!auth.permissions.includes("view:sensitive_info")) {
     user.discordId = null; user.discordUsername = null; user.birthday = null;
   }
@@ -79,7 +173,8 @@ export async function authorize(request: Request, permission?: Permission, optio
   if (!resolved.ok || !resolved.account) throw new AccessError(401, resolved.code ?? "invalid_credentials", resolved.message ?? "Sign-in required.");
   const auth = await authorizationFor(resolved.account, cookie);
   if (options.mutation) {
-    if (auth.impersonating) throw new AccessError(403, "impersonation_read_only", "Changes are blocked in read-only impersonation.");
+    // Normal impersonation is strictly read-only; master impersonation allows mutations.
+    if (auth.impersonating && auth.impersonationMode !== "master") throw new AccessError(403, "impersonation_read_only", "Changes are blocked in read-only impersonation.");
     if (!options.allowPasswordChange) {
       const ready = requirePasswordChanged(auth.actor);
       if (!ready.ok) throw new AccessError(403, ready.code, ready.message);

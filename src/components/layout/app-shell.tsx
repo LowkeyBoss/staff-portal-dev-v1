@@ -55,25 +55,44 @@ function UrlBar({ pathname }: { pathname: string }) {
 }
 
 function ImpersonationBanner() {
-  const { impersonating, stopImpersonation, realUser } = useAuth();
+  const { impersonating, impersonationMode, impersonationId, stopImpersonation, realUser } = useAuth();
   const router = useRouter();
   if (!impersonating || !realUser) return null;
+  const isMaster = impersonationMode === "master";
   return (
-    <div className="sticky top-3 z-20 mb-4 flex flex-col gap-2 rounded-2xl border border-amber-500/40 bg-amber-500/12 p-3 backdrop-blur sm:flex-row sm:items-center">
-      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-amber-500/20 text-amber-600 dark:text-amber-300"><Eye className="h-4.5 w-4.5" /></span>
+    <div className={cn(
+      "sticky top-3 z-20 mb-4 flex flex-col gap-3 rounded-2xl border p-3 backdrop-blur sm:flex-row sm:items-center",
+      isMaster ? "border-red-500/40 bg-red-500/12" : "border-amber-500/40 bg-amber-500/12"
+    )}>
+      <span className={cn(
+        "grid h-9 w-9 shrink-0 place-items-center rounded-xl",
+        isMaster ? "bg-red-500/20 text-red-600 dark:text-red-300" : "bg-amber-500/20 text-amber-600 dark:text-amber-300"
+      )}><Eye className="h-4.5 w-4.5" /></span>
       <div className="min-w-0 flex-1">
         <p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-fg">
-          Impersonating {impersonating.displayName}
-          <span className="rounded-md bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-200">Read-only</span>
+          <span>{isMaster ? "Master impersonating" : "Impersonating"} {impersonating.displayName}</span>
+          <span className={cn(
+            "rounded-md px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider",
+            isMaster ? "bg-red-500/20 text-red-700 dark:text-red-200" : "bg-amber-500/20 text-amber-700 dark:text-amber-200"
+          )}>{isMaster ? "Full Access" : "Read-only"}</span>
+          {impersonationId && <span className="rounded bg-surface-2 px-1 py-0.5 font-mono text-[10px] text-subtle">{impersonationId.slice(0, 12)}</span>}
         </p>
-        <p className="text-xs text-muted">
-          You are viewing the portal as {impersonating.displayName}. Changes are blocked
-          {realUser.role === "owner" ? "" : " and sensitive fields are hidden"}; every impersonation session is written to the audit log.
+        <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted">
+          <span>Viewing as <strong className="font-medium text-fg">{impersonating.displayName}</strong> ({impersonating.role.replace("_", " ")})</span>
+          <span className="text-subtle">·</span>
+          <span>Viewer: <strong className="font-medium text-fg">{realUser.displayName}</strong> ({realUser.role.replace("_", " ")})</span>
+          <span className="text-subtle">·</span>
+          <span>{isMaster ? "Full modification allowed — all actions audited" : "Actions disabled — strictly read-only"}</span>
+        </p>
+        <p className="mt-1 text-[11px] leading-4 text-subtle">
+          {isMaster
+            ? `Master mode: you have full account access as ${impersonating.displayName}, including sensitive data and modification rights. Every action is recorded with actor ${realUser.displayName} impersonating ${impersonating.displayName}.`
+            : `You are viewing the portal as ${impersonating.displayName} using their theme, appearance, and preferences. Changes are blocked${realUser.role === "owner" ? "" : " and sensitive fields are hidden"}; every impersonation session is written to the audit log.`}
         </p>
       </div>
       <div className="flex shrink-0 items-center gap-2">
         <Avatar name={impersonating.displayName} src={impersonating.avatar} size="sm" rank={impersonating.role} />
-        <Button size="sm" variant="secondary" onClick={() => void stopImpersonation().then(() => router.push("/dashboard"))}>Back to my account</Button>
+        <Button size="sm" variant={isMaster ? "danger" : "secondary"} onClick={() => void stopImpersonation().then(() => router.push("/dashboard"))}>{isMaster ? "Exit master session" : "Back to my account"}</Button>
       </div>
     </div>
   );
@@ -123,7 +142,7 @@ function RouteTransition({ pathname, children }: { pathname: string; children: R
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
-  const { status, logout, realUser, impersonating } = useAuth();
+  const { status, logout, realUser, impersonating, impersonationMode } = useAuth();
   const { appearance } = useTheme();
   const router = useRouter();
   const pathname = usePathname();
@@ -245,10 +264,10 @@ export function AppShell({ children }: { children: ReactNode }) {
       <LinkPreviewLayer />
       {realUser && (
         <p className="sr-only" aria-live="polite">
-          Signed in as {realUser.displayName}. {impersonating ? `Impersonating ${impersonating.displayName} in read-only mode.` : ""}
+          Signed in as {realUser.displayName}. {impersonating ? `${impersonationMode === "master" ? "Master impersonating" : "Impersonating"} ${impersonating.displayName} in ${impersonationMode === "master" ? "full-access" : "read-only"} mode.` : ""}
         </p>
       )}
-      <ImpersonationViewportIndicator active={!!impersonating} />
+      <ImpersonationViewportIndicator active={!!impersonating} mode={impersonationMode ?? "read_only"} />
     </div>
   );
 }

@@ -7,6 +7,7 @@ import {
   resolveOrRenewSession,
   type PublicUser,
   type RenewedSession,
+  type ImpersonationMode,
 } from "./auth";
 import { safeReturnPath } from "./oauth-state";
 
@@ -23,6 +24,8 @@ import { safeReturnPath } from "./oauth-state";
 export interface AuthBootstrapData {
   user: PublicUser;
   impersonating: PublicUser | null;
+  impersonationMode: ImpersonationMode | null;
+  impersonationId: string | null;
 }
 
 export type ProtectedBootstrap =
@@ -76,6 +79,8 @@ export async function bootstrapProtectedSession(cookieHeader: string | null, cur
         tokenExpiresAt,
       }),
       impersonating,
+      impersonationMode: authorization.impersonationMode ?? null,
+      impersonationId: authorization.impersonationId ?? null,
     },
   };
 }

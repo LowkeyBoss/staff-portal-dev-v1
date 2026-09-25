@@ -185,14 +185,21 @@ function rowToSettings(row: typeof userSettings.$inferSelect | undefined) {
   };
 }
 
-/** GET /api/settings — the caller's persisted settings (or defaults). */
+/** GET /api/settings — the caller's persisted settings (or defaults).
+ * During impersonation, returns the SUBJECT's settings so the dashboard renders as that person
+ * (theme, appearance, accent, sidebar, language, etc.), per production requirements.
+ */
 export const GET = protectedEndpoint(async (request) => {
   const auth = await authorize(request);
-  const [row] = await getDb().select().from(userSettings).where(eq(userSettings.userId, auth.actor.id)).limit(1);
+  const userId = auth.impersonating ? auth.subject.id : auth.actor.id;
+  const [row] = await getDb().select().from(userSettings).where(eq(userSettings.userId, userId)).limit(1);
   return NextResponse.json(rowToSettings(row));
 });
 
-/** PUT /api/settings — persist the caller's preferences. */
+/** PUT /api/settings — persist the caller's preferences.
+ * During master impersonation, this updates the SUBJECT's preferences (full account access for troubleshooting).
+ * During normal read-only impersonation, mutations are blocked by authorize() above.
+ */
 export const PUT = protectedEndpoint(async (request) => {
   const auth = await authorize(request, undefined, { mutation: true });
   requirePermission(auth, "view:directory");
@@ -227,15 +234,27 @@ export const PUT = protectedEndpoint(async (request) => {
     patch.notifications = clean;
   }
   const db = getDb();
-  const [existing] = await db.select().from(userSettings).where(eq(userSettings.userId, auth.actor.id)).limit(1);
+  const effectiveUserId = auth.impersonating && auth.impersonationMode === "master" ? auth.subject.id : auth.actor.id;
+  const [existing] = await db.select().from(userSettings).where(eq(userSettings.userId, effectiveUserId)).limit(1);
   let row: typeof userSettings.$inferSelect;
   if (existing) {
-    [row] = await db.update(userSettings).set(patch).where(eq(userSettings.userId, auth.actor.id)).returning();
+    [row] = await db.update(userSettings).set(patch).where(eq(userSettings.userId, effectiveUserId)).returning();
   } else {
-    [row] = await db.insert(userSettings).values({ userId: auth.actor.id, ...patch }).returning();
+    [row] = await db.insert(userSettings).values({ userId: effectiveUserId, ...patch }).returning();
   }
   if (language && existing && existing.language !== language) {
-    await writeAudit({ actorId: auth.actor.id, actorName: auth.actor.displayName, impersonating: auth.impersonating ? auth.subject.id : null, action: "settings.updated", severity: "info", summary: `Changed interface language`, detail: null, targetType: "self", targetId: null, targetName: null });
+    await writeAudit({
+      actorId: auth.actor.id,
+      actorName: auth.actor.displayName,
+      impersonating: auth.impersonating ? auth.subject.id : null,
+      action: "settings.updated",
+      severity: auth.impersonationMode === "master" ? "warning" : "info",
+      summary: auth.impersonating && auth.impersonationMode === "master" ? `Changed interface language for ${auth.subject.displayName} via master impersonation` : `Changed interface language`,
+      detail: auth.impersonating ? JSON.stringify({ mode: auth.impersonationMode, impersonationId: auth.impersonationId, targetId: auth.subject.id }) : null,
+      targetType: auth.impersonating ? "staff" : "self",
+      targetId: auth.impersonating ? auth.subject.id : null,
+      targetName: auth.impersonating ? auth.subject.displayName : null
+    });
   }
   return NextResponse.json(rowToSettings(row));
 });
