@@ -50,6 +50,11 @@ function services() {
       "@/config/app.config": {
         APP_CONFIG: {
           api: { baseUrl: API_BASE, timeoutMs: 60_000 },
+          auth: {
+            csrfCookieName: "ph_csrf",
+            csrfHeaderName: "X-CSRF-Token",
+            sessionCookieName: "ph_session",
+          },
           storage: { session: "session", impersonation: "impersonation", demoRole: "demo-role" },
         },
         IS_PRODUCTION: true,

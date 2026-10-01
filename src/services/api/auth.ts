@@ -227,9 +227,15 @@ export const apiAuthService: AuthService = {
   async login(identifier, password, remember) {
     let response: unknown;
     try {
+      // Verified live contract (2026-10-01): POST /auth/login requires
+      // `{ "username": string, "password": string, "remember"?: boolean }`.
+      // Any other field name (for example the previous `identifier`) is rejected
+      // with 400 {"error":"`username` is required.","code":"bad_request"}.
+      // Invalid credentials return 401 {"error":"Invalid username or password.","code":"unauthorized"}
+      // and set no cookie.
       response = await apiCall<unknown>("/auth/login", {
         method: "POST",
-        body: JSON.stringify({ identifier: identifier.trim(), password, remember }),
+        body: JSON.stringify({ username: identifier.trim(), password, remember }),
       });
     } catch (error) {
       return asAuthError(error, true);

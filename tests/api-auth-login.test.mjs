@@ -50,6 +50,11 @@ function services() {
       "@/config/app.config": {
         APP_CONFIG: {
           api: { baseUrl: API_BASE, timeoutMs: 60_000 },
+          auth: {
+            csrfCookieName: "ph_csrf",
+            csrfHeaderName: "X-CSRF-Token",
+            sessionCookieName: "ph_session",
+          },
           storage: { session: "session", impersonation: "impersonation", demoRole: "demo-role" },
         },
         IS_PRODUCTION: true,
@@ -78,7 +83,7 @@ test("an empty login response is accepted only when the follow-up session identi
     assert.deepEqual(await auth.login(" bea ", "not-logged", false), PROFILE);
     assert.equal(calls[0].init.method, "POST");
     assert.equal(calls[0].init.credentials, "include");
-    assert.deepEqual(JSON.parse(calls[0].init.body), { identifier: "bea", password: "not-logged", remember: false });
+    assert.deepEqual(JSON.parse(calls[0].init.body), { username: "bea", password: "not-logged", remember: false });
     assert.deepEqual(calls.map((call) => call.url), [`${API_BASE}/auth/login`, `${API_BASE}/auth/session`]);
   } finally {
     globalThis.fetch = originalFetch;
