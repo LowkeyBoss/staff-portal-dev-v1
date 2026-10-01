@@ -649,7 +649,8 @@ async function probeFrontendBundle() {
   try {
     const page = await fetch(`${FRONTEND_URL}/`, { headers: { Accept: "text/html" } });
     const html = await page.text();
-    const chunks = [...html.matchAll(/src="(\/_next\/static\/[^"]+\.js)"/g)].map((match) => match[1]).slice(0, 12);
+    const discovered = new Set([...html.matchAll(/(\/_next\/static\/[^"'\s<>]+\.js)/g)].map((match) => match[1]));
+    const chunks = [...discovered].slice(0, 120);
     let apiBaseFound = false;
     let demoMarkerFound = false;
     let demoPasswordFound = false;
@@ -660,7 +661,21 @@ async function probeFrontendBundle() {
       if (body.includes("Demo environment") || body.includes("demoUser")) demoMarkerFound = true;
       if (body.includes("pridehaven") && body.includes("demoPassword")) demoPasswordFound = true;
     }
-    record("frontendBundle", { url: `${FRONTEND_URL}/`, chunksChecked: chunks.length, apiBaseFound, demoMarkerFound, demoPasswordFound });
+    record("frontendBundle", {
+      url: `${FRONTEND_URL}/`,
+      chunksDiscovered: discovered.size,
+      chunksChecked: chunks.length,
+      apiBaseFound,
+      demoMarkerFound,
+      demoPasswordFound,
+      htmlMarkers: {
+        demoEnvironmentLabel: html.includes("Demo environment"),
+        demoSignInHint: html.includes("Sign in as"),
+        staffPortalTitle: html.includes("Pride Haven"),
+        suspenseFallbackOnly: html.includes("fallback"),
+        htmlBytes: html.length,
+      },
+    });
     if (chunks.length && !apiBaseFound) finding("blocker", "The deployed frontend bundle does not reference the configured API origin: NEXT_PUBLIC_API_URL is missing from the production build");
     if (demoPasswordFound) finding("blocker", "The deployed frontend bundle still contains demo sign-in credentials");
     if (demoMarkerFound) finding("warning", "The deployed frontend bundle still contains demo-mode markers (NEXT_PUBLIC_APP_ENV is not production)");
