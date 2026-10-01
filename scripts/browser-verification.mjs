@@ -43,7 +43,10 @@ const report = {
   authenticatedAccountSupplied: Boolean(IDENTIFIER && PASSWORD),
   steps: {},
   apiTraffic: [],
+  apiFailures: [],
+  apiRequestHeaders: [],
   consoleErrors: [],
+  consoleMessages: [],
   findings: [],
 };
 
@@ -75,34 +78,138 @@ const context = await browser.newContext({ viewport: { width: 1440, height: 900 
 const page = await context.newPage();
 
 page.on("console", (message) => {
-  if (message.type() === "error") report.consoleErrors.push(message.text().slice(0, 300));
+  const text = message.text().slice(0, 400);
+  if (message.type() === "error") report.consoleErrors.push(text);
+  if (/cors|cross-origin|content security policy|refused to connect|failed to fetch|net::/i.test(text)) {
+    report.consoleMessages.push({ type: message.type(), text });
+  }
 });
 page.on("pageerror", (error) => report.consoleErrors.push(`pageerror: ${String(error.message).slice(0, 300)}`));
+page.on("requestfailed", (request) => {
+  const url = request.url();
+  if (!url.startsWith(API)) return;
+  report.apiFailures.push({
+    method: request.method(),
+    path: url.slice(API.length),
+    resourceType: request.resourceType(),
+    failure: request.failure()?.errorText ?? null,
+  });
+});
+page.on("request", (request) => {
+  const url = request.url();
+  if (!url.startsWith(API)) return;
+  const headers = request.headers();
+  report.apiRequestHeaders.push({
+    method: request.method(),
+    path: url.slice(API.length),
+    headers: Object.fromEntries(Object.entries(headers).filter(([name]) => /^(origin|referer|sec-fetch-|content-type|x-|accept)/i.test(name))),
+  });
+});
 page.on("response", async (response) => {
   const url = response.url();
   if (!url.startsWith(API)) return;
+  const headers = response.headers();
   const entry = {
     method: response.request().method(),
     path: url.slice(API.length),
     status: response.status(),
     type: response.request().resourceType(),
+    cors: {
+      allowOrigin: headers["access-control-allow-origin"] ?? null,
+      allowCredentials: headers["access-control-allow-credentials"] ?? null,
+      vary: headers["vary"] ?? null,
+    },
   };
   report.apiTraffic.push(entry);
 });
 
 mkdirSync(SCREENSHOT_DIR, { recursive: true });
 
-/** Performs a credentialed request from inside the page (the browser owns cookies + CORS). */
+/**
+ * Performs a credentialed request from inside the page (the browser owns cookies
+ * + CORS). A browser-blocked request rejects the promise instead of returning a
+ * response, so the thrown error is captured verbatim: it carries the reason the
+ * fetch was stopped (CORS, mixed content, CSP, network).
+ */
 async function inPageRequest(path, init = undefined) {
   return page.evaluate(async ({ api, path, init }) => {
-    const response = await fetch(`${api}/api${path}`, {
-      credentials: "include",
-      headers: { Accept: "application/json", ...(init?.body ? { "Content-Type": "application/json" } : {}) },
-      ...init,
-    });
-    const text = await response.text();
-    return { status: response.status, body: text.slice(0, 400) };
+    const started = Date.now();
+    try {
+      const response = await fetch(`${api}/api${path}`, {
+        credentials: "include",
+        headers: { Accept: "application/json", ...(init?.body ? { "Content-Type": "application/json" } : {}) },
+        ...init,
+      });
+      const text = await response.text();
+      return {
+        status: response.status,
+        type: response.type,
+        redirected: response.redirected,
+        finalUrl: response.url,
+        cors: {
+          allowOrigin: response.headers.get("access-control-allow-origin"),
+          allowCredentials: response.headers.get("access-control-allow-credentials"),
+        },
+        body: text.slice(0, 400),
+        ms: Date.now() - started,
+      };
+    } catch (error) {
+      return {
+        status: null,
+        thrown: { name: error?.name ?? "Error", message: String(error?.message ?? error).slice(0, 400) },
+        ms: Date.now() - started,
+      };
+    }
   }, { api: API, path, init });
+}
+
+/** Reads, in the page, what the browser actually loaded and executed. */
+async function inPageBundleInspection() {
+  return page.evaluate(async (api) => {
+    const scripts = performance.getEntriesByType("resource")
+      .map((entry) => entry.name)
+      .filter((name) => name.includes("/_next/static/") && name.endsWith(".js"));
+    const checked = [];
+    let apiOriginFound = false;
+    let notConfiguredFound = false;
+    let networkErrorStringFound = false;
+    for (const src of scripts.slice(0, 60)) {
+      try {
+        const text = await (await fetch(src, { cache: "no-store" })).text();
+        if (text.includes(api)) apiOriginFound = true;
+        if (text.includes("The production API URL is not configured")) notConfiguredFound = true;
+        if (text.includes("Could not reach the Pride Haven service")) networkErrorStringFound = true;
+        checked.push(src.split("/").pop());
+      } catch {
+        /* a chunk that cannot be re-read does not invalidate the inspection */
+      }
+    }
+    return {
+      origin: window.location.origin,
+      href: window.location.href,
+      userAgent: navigator.userAgent,
+      documentCookieNames: document.cookie.split(";").map((part) => part.split("=")[0].trim()).filter(Boolean),
+      scriptCount: scripts.length,
+      chunksChecked: checked.length,
+      apiOriginFound,
+      notConfiguredFound,
+      networkErrorStringFound,
+    };
+  }, API);
+}
+
+/** Fetches the deployed page's HTML from inside the browser and scans its chunks. */
+async function inPageHtmlInspection() {
+  return page.evaluate(async () => {
+    const html = await (await fetch(window.location.origin + "/", { cache: "no-store" })).text();
+    const chunks = [...new Set([...html.matchAll(/(\/_next\/static\/[^"'\s<>]+\.js)/g)].map((m) => m[1]))];
+    return {
+      htmlBytes: html.length,
+      chunkCount: chunks.length,
+      cspMeta: /http-equiv=["']Content-Security-Policy["']/i.test(html),
+      nextDataMentionsApiHost: html.includes("pride-portal-backend-v1-eta.vercel.app"),
+    };
+  });
 }
 
 const apiCookies = async () => (await context.cookies(API)).map((cookie) => ({
@@ -135,11 +242,41 @@ async function run() {
     screenshot: await screenshot("01-login"),
     apiTraffic: report.apiTraffic.slice(),
   });
+
+  // -------------------------------------------------- live network diagnosis
+  step("browserEnvironment", await inPageBundleInspection());
+  step("browserHtml", await inPageHtmlInspection());
+  step("directInPageSessionFetch", await inPageRequest("/auth/session"));
+  step("directInPageLoginPost", await inPageRequest("/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ username: "diagnostic-invalid-account", password: "diagnostic-invalid-password" }),
+    headers: { "X-Requested-With": "XMLHttpRequest" },
+  }));
+
+  const env = report.steps.browserEnvironment;
+  if (!env.apiOriginFound) {
+    finding("blocker", "The executed browser bundle does not contain the configured API origin: the deployment was not built with NEXT_PUBLIC_API_URL");
+  }
+  if (env.apiOriginFound && report.apiFailures.length) {
+    finding("blocker", "The deployed bundle targets the API origin but the browser blocked the requests", { failures: report.apiFailures.slice(0, 6) });
+  }
+  const sessionCall = report.steps.directInPageSessionFetch;
+  if (sessionCall.thrown) {
+    finding("blocker", "A credentialed cross-origin GET /api/auth/session from the deployed frontend origin is blocked in Chromium", {
+      thrown: sessionCall.thrown,
+      apiTraffic: report.apiTraffic.slice(0, 8),
+    });
+  } else if (sessionCall.status !== 200) {
+    finding("blocker", `A credentialed cross-origin GET /api/auth/session returned ${sessionCall.status} from the browser`, { body: sessionCall.body });
+  }
   if (!report.apiTraffic.some((entry) => entry.path.startsWith("/api/auth/session"))) {
     finding("blocker", "The deployed frontend never called GET /api/auth/session on startup: it is not wired to the backend (NEXT_PUBLIC_API_URL missing or a non-production build)");
   }
   if (/not configured/i.test(report.steps.loginPage.visibleText)) {
     finding("blocker", "The deployed frontend reports that the production API URL is not configured");
+  }
+  if (/could not reach/i.test(report.steps.loginPage.visibleText)) {
+    finding("blocker", "The deployed frontend renders the transport failure message on load: the startup session request did not complete");
   }
 
   // ------------------------------------------------- unauthenticated contract

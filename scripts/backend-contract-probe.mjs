@@ -453,6 +453,149 @@ async function probePreflight() {
   report.phases.preflight = results;
 }
 
+/**
+ * Reproduces, as closely as an HTTP client can, the exact requests the deployed
+ * frontend issues from the browser. A server-side fetch never enforces CORS, so
+ * the only way to tell a working request from one the browser will block is to
+ * send the same `Origin`, `Referer`, `Sec-Fetch-*` headers and to record the
+ * CORS response headers the browser's access-control check reads:
+ * `Access-Control-Allow-Origin`, `Access-Control-Allow-Credentials` and `Vary`.
+ */
+async function probeBrowserCorsSimulation() {
+  const browserHeaders = {
+    "Accept-Language": "en-US,en;q=0.9",
+    "Sec-Fetch-Site": "cross-site",
+    "Sec-Fetch-Mode": "cors",
+    "Sec-Fetch-Dest": "empty",
+    Referer: `${FRONTEND_URL}/`,
+  };
+
+  // The startup call every Portal page makes: GET /api/auth/session.
+  record("browserCorsSimulation", {
+    label: "startup GET /api/auth/session (no cookie)",
+    ...(await rawProbe("GET", "/api/auth/session", { origin: ORIGIN, extraHeaders: browserHeaders })),
+  });
+
+  // The same call once the browser holds the (HttpOnly, cross-site) session cookie.
+  record("browserCorsSimulation", {
+    label: "credentialed GET /api/auth/session (probe cookie)",
+    ...(await rawProbe("GET", "/api/auth/session", {
+      origin: ORIGIN,
+      extraHeaders: { ...browserHeaders, Cookie: "ph_session=probe-invalid-cookie" },
+    })),
+  });
+
+  // The exact preflight Chrome sends for POST /api/auth/login from the client
+  // (`Content-Type: application/json` + `X-Requested-With: XMLHttpRequest`).
+  const loginPreflight = await rawProbe("OPTIONS", "/api/auth/login", {
+    origin: ORIGIN,
+    extraHeaders: {
+      ...browserHeaders,
+      "Access-Control-Request-Method": "POST",
+      "Access-Control-Request-Headers": "content-type,x-requested-with",
+    },
+  });
+  record("browserCorsSimulation", { label: "preflight POST /api/auth/login", ...loginPreflight });
+
+  // The real sign-in POST the client sends (invalid credentials on purpose: the
+  // point is whether the response is CORS-readable at all, not whether it 401s).
+  const loginPost = await rawProbe("POST", "/api/auth/login", {
+    origin: ORIGIN,
+    extraHeaders: { ...browserHeaders, "X-Requested-With": "XMLHttpRequest" },
+    body: { username: "probe-cors-simulation", password: "probe-cors-simulation" },
+  });
+  record("browserCorsSimulation", { label: "POST /api/auth/login (invalid credentials)", ...loginPost });
+
+  const readAllowOrigin = (entry) => entry.headers?.["access-control-allow-origin"] ?? null;
+  const readAllowCredentials = (entry) => entry.headers?.["access-control-allow-credentials"] ?? null;
+  const checks = {
+    sessionGetEchoesOrigin: readAllowOrigin(report.phases.browserCorsSimulation[0]) === ORIGIN,
+    sessionGetAllowsCredentials: readAllowCredentials(report.phases.browserCorsSimulation[0]) === "true",
+    credentialedSessionGetEchoesOrigin: readAllowOrigin(report.phases.browserCorsSimulation[1]) === ORIGIN,
+    loginPreflightEchoesOrigin: readAllowOrigin(loginPreflight) === ORIGIN,
+    loginPreflightAllowsCredentials: readAllowCredentials(loginPreflight) === "true",
+    loginPreflightAllowsRequestedHeaders: (loginPreflight.headers?.["access-control-allow-headers"] ?? "")
+      .toLowerCase()
+      .includes("x-requested-with"),
+    loginPostEchoesOrigin: readAllowOrigin(loginPost) === ORIGIN,
+    loginPostAllowsCredentials: readAllowCredentials(loginPost) === "true",
+  };
+  report.corsChecks = checks;
+
+  for (const [check, passed] of Object.entries(checks)) {
+    if (!passed) {
+      finding("blocker", `Browser CORS simulation failed: ${check}`, {
+        origin: ORIGIN,
+        expected: ORIGIN,
+        observed: report.phases.browserCorsSimulation.map((entry) => ({
+          label: entry.label,
+          status: entry.status,
+          allowOrigin: readAllowOrigin(entry),
+          allowCredentials: readAllowCredentials(entry),
+          vary: entry.headers?.vary ?? null,
+        })),
+      });
+    }
+  }
+}
+
+/**
+ * Records what the deployed frontend itself is served with: redirect chain and
+ * response headers. A CSP that omits the API origin from `connect-src`, or a
+ * deployment-protection redirect, both break every request before CORS is even
+ * evaluated, so they are measured explicitly.
+ */
+async function probeFrontendServing() {
+  const headerNames = [
+    "content-type",
+    "location",
+    "content-security-policy",
+    "content-security-policy-report-only",
+    "cross-origin-opener-policy",
+    "cross-origin-embedder-policy",
+    "cross-origin-resource-policy",
+    "x-frame-options",
+    "strict-transport-security",
+    "vary",
+    "cache-control",
+    "set-cookie",
+  ];
+  for (const path of ["/", "/login", "/dashboard"]) {
+    const started = Date.now();
+    try {
+      const response = await fetch(`${FRONTEND_URL}${path}`, {
+        headers: { Accept: "text/html,application/xhtml+xml", "User-Agent": "Mozilla/5.0 (contract probe)" },
+        redirect: "manual",
+      });
+      const headers = {};
+      for (const name of headerNames) {
+        const value = response.headers.get(name);
+        if (value !== null) headers[name] = name === "set-cookie" ? "<see setCookies>" : value.slice(0, 300);
+      }
+      const setCookies = typeof response.headers.getSetCookie === "function" ? response.headers.getSetCookie() : [];
+      record("frontendServing", {
+        path,
+        status: response.status,
+        ms: Date.now() - started,
+        effectiveUrl: response.url,
+        redirectsTo: response.headers.get("location"),
+        headers,
+        setCookies: setCookies.map((raw) => parseSetCookie(raw).name),
+        cspAllowsApiOrigin: (headers["content-security-policy"] ?? "").includes(API) || !headers["content-security-policy"],
+      });
+      if (response.status >= 300 && response.status < 400) {
+        finding("blocker", `The deployed frontend ${FRONTEND_URL}${path} redirects (${response.status} to ${response.headers.get("location")}): the page's effective origin is not the origin the backend allowlists`);
+      }
+      if (headers["content-security-policy"] && !headers["content-security-policy"].includes(API)) {
+        finding("blocker", "The deployed frontend's Content-Security-Policy does not allow connections to the configured API origin", { csp: headers["content-security-policy"] });
+      }
+    } catch (error) {
+      record("frontendServing", { path, status: null, networkError: String(error?.message ?? error) });
+      finding("warning", `Deployed frontend ${FRONTEND_URL}${path} could not be reached from the probe environment`, { error: String(error?.message ?? error) });
+    }
+  }
+}
+
 async function probeRouteInventory() {
   const results = await mapLimit(PROTECTED_INVENTORY, CONCURRENCY, async ([method, path]) => rawProbe(method, path, { origin: ORIGIN }));
   report.phases.routeInventory = results;
@@ -651,23 +794,30 @@ async function probeFrontendBundle() {
     const html = await page.text();
     const discovered = new Set([...html.matchAll(/(\/_next\/static\/[^"'\s<>]+\.js)/g)].map((match) => match[1]));
     const chunks = [...discovered].slice(0, 120);
-    let apiBaseFound = false;
-    let demoMarkerFound = false;
-    let demoPasswordFound = false;
+    const apiOriginsInBundle = new Set();
+    const urlsInBundle = new Set();
+    const markerChunks = { apiBaseFound: [], notConfiguredString: [], networkErrorString: [], demoPassword: [], demoMode: [] };
     for (const chunk of chunks) {
       const response = await fetch(`${FRONTEND_URL}${chunk}`, { headers: { Accept: "application/javascript" } });
       const body = await response.text();
-      if (body.includes("pride-portal-backend-v1-eta.vercel.app")) apiBaseFound = true;
-      if (body.includes("Demo environment") || body.includes("demoUser")) demoMarkerFound = true;
-      if (body.includes("pridehaven") && body.includes("demoPassword")) demoPasswordFound = true;
+      for (const match of body.matchAll(/https:\/\/[a-z0-9][a-z0-9.-]*\.vercel\.app(?:\/api)?/g)) {
+        urlsInBundle.add(match[0]);
+        if (match[0].includes("pride-portal-backend-v1-eta")) apiOriginsInBundle.add(match[0]);
+      }
+      if (body.includes("pride-portal-backend-v1-eta.vercel.app")) markerChunks.apiBaseFound.push(chunk);
+      if (body.includes("The production API URL is not configured")) markerChunks.notConfiguredString.push(chunk);
+      if (body.includes("Could not reach the Pride Haven service")) markerChunks.networkErrorString.push(chunk);
+      if (body.includes("pridehaven") && body.includes("demoPassword")) markerChunks.demoPassword.push(chunk);
+      if (body.includes("Demo environment") || body.includes("demoUser")) markerChunks.demoMode.push(chunk);
     }
     record("frontendBundle", {
       url: `${FRONTEND_URL}/`,
       chunksDiscovered: discovered.size,
       chunksChecked: chunks.length,
-      apiBaseFound,
-      demoMarkerFound,
-      demoPasswordFound,
+      apiBaseFound: apiOriginsInBundle.size > 0,
+      apiBaseStringsInBundle: [...apiOriginsInBundle].slice(0, 10),
+      allVercelUrlsInBundle: [...urlsInBundle].slice(0, 20),
+      markerChunks,
       htmlMarkers: {
         demoEnvironmentLabel: html.includes("Demo environment"),
         demoSignInHint: html.includes("Sign in as"),
@@ -676,9 +826,9 @@ async function probeFrontendBundle() {
         htmlBytes: html.length,
       },
     });
-    if (chunks.length && !apiBaseFound) finding("blocker", "The deployed frontend bundle does not reference the configured API origin: NEXT_PUBLIC_API_URL is missing from the production build");
-    if (demoPasswordFound) finding("blocker", "The deployed frontend bundle still contains demo sign-in credentials");
-    if (demoMarkerFound) finding("warning", "The deployed frontend bundle still contains demo-mode markers (NEXT_PUBLIC_APP_ENV is not production)");
+    if (chunks.length && apiOriginsInBundle.size === 0) finding("blocker", "The deployed frontend bundle does not reference the configured API origin: NEXT_PUBLIC_API_URL is missing from the production build");
+    if (markerChunks.demoPassword.length) finding("blocker", "The deployed frontend bundle still contains demo sign-in credentials");
+    if (markerChunks.demoMode.length) finding("warning", "The deployed frontend bundle still contains demo-mode markers (NEXT_PUBLIC_APP_ENV is not production)");
   } catch (error) {
     finding("warning", "The deployed frontend bundle could not be inspected", { error: String(error?.message ?? error) });
   }
@@ -711,8 +861,10 @@ async function probeFrontendDeployment() {
 }
 
 async function main() {
+  await phase("frontendServing", probeFrontendServing);
   await phase("frontendDeployment", probeFrontendDeployment);
   await phase("frontendBundle", probeFrontendBundle);
+  await phase("browserCorsSimulation", probeBrowserCorsSimulation);
   await phase("public", probePublic);
   await phase("loginValidation", probeLogins);
   await phase("preflight", probePreflight);
