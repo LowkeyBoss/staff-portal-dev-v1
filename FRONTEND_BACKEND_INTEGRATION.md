@@ -1,118 +1,168 @@
 # Frontend ↔ Pride Haven API integration
 
-## Status — not production-ready
+## Status
 
-This repository now has a production-mode frontend transport targeting the separately deployed Pride Haven API. **The external API's authenticated contracts have not been verified.** Only unauthenticated GET probes were possible; no credentialed browser session, successful sign-in, authenticated read, mutation, or browser CORS/cookie test has been completed. Do not treat a successful frontend build as proof of integration or deploy this as a usable staff portal until the checklist below is satisfied.
+**Partially verified. Not production-ready.**
 
-There is legacy Next API/server code under `src/app/api` and `src/server`. Production middleware intentionally returns `503 external_api_only` for same-origin `/api/*` requests so the portal cannot silently fall back to its local auth/database implementation. Those local handlers are useful only as repository context; they are **not evidence that the separately deployed API has identical routes, payloads, response DTOs, or authorization behavior**. A probe of the external API has already shown at least one contract difference: its unauthenticated `/api/public/applications` response is `{"items":[]}`, not the local handler's `ApplicationPublicState` response. Older phase notes such as `DEPLOYMENT.md`, `PRODUCTION_READINESS_REPORT.md`, and files under `docs/` describe earlier same-origin/PostgreSQL implementations; do not use them as evidence of the external backend contract. This file is the current integration/status source of truth.
+This pass replaced the previous "unverified candidate" assumptions with measurements against the
+live backend (`https://pride-portal-backend-v1-eta.vercel.app`) and the live frontend
+(`https://staff-portal-dev-v1.vercel.app`). The real login contract, session contract, logout
+invalidation, cookie attributes, credentialed CORS and the full route/method inventory are now
+established and the frontend has been corrected to match them.
 
-## Frontend configuration
+Two release blockers remain, and neither can be closed from this repository alone:
 
-Set these values at build time in the frontend deployment:
+| # | Blocker | Evidence | Owner |
+| - | - | - | - |
+| 1 | **The deployed frontend build is not wired to the backend.** `staff-portal-dev-v1.vercel.app` was built without `NEXT_PUBLIC_API_URL` (and without `NEXT_PUBLIC_APP_ENV=production`). A real Chromium run shows the login page printing "The production API URL is not configured", the client never calling `/api/auth/session`, and demo credentials present in the shipped bundle. Sign-in is impossible on that deployment. | `scripts/browser-verification.mjs` report; `scripts/backend-contract-probe.mjs` `frontendBundle` phase | Vercel project environment (Production + Preview scope) |
+| 2 | **No provisioned test account was available**, so the authenticated half of the contract (session identity DTO, authorization decisions for a real staff account, mutation request/response contracts, server-side revocation on logout, dashboard initialisation) is implemented to the documented backend behaviour but has **not been executed against the live backend**. The harness for it is written and runs without code changes as soon as credentials exist. | `PROBE_IDENTIFIER`/`PROBE_PASSWORD` were never supplied | Backend operator (or repository secrets) |
 
-| Variable | Purpose |
+Nothing below claims success for anything that was not executed. Where a value could not be
+measured it is marked **unverified** rather than inferred.
+
+## How the verification is produced
+
+Two harnesses live in this repository. Neither is part of the application bundle, and neither
+requires the credentials to be stored in it.
+
+```bash
+# 1. Contract + CORS + route inventory + deployed-bundle inspection
+node scripts/backend-contract-probe.mjs            # no credentials needed
+PROBE_IDENTIFIER=... PROBE_PASSWORD=... node scripts/backend-contract-probe.mjs   # + authenticated phases
+
+# 2. Real-browser verification (Chromium via Playwright, installed ad hoc)
+npm i --no-save playwright && npx playwright install --with-deps chromium
+PW_IDENTIFIER=... PW_PASSWORD=... node scripts/browser-verification.mjs
+```
+
+GitHub Actions runs both (`.github/workflows/backend-contract-probe.yml`,
+`.github/workflows/browser-verification.yml`) and publishes JSON + Markdown reports to the
+`probe-report` branch. Supplying `PROBE_IDENTIFIER` / `PROBE_PASSWORD` as repository secrets turns
+the authenticated phases on automatically; no code change is required and no credential ever reaches
+this document, the logs, or the report bodies.
+
+The agent sandbox used for the implementation cannot complete TLS to `*.vercel.app` (restricted
+egress allowlist), which is why the verification runs on GitHub-hosted runners. Reports are read
+back from the `probe-report` branch.
+
+## Verified live contract (2026-10-01)
+
+### Authentication
+
+| Request | Verified behaviour |
 | --- | --- |
-| `NEXT_PUBLIC_APP_ENV` | `demo`/`beta` for local fixtures; set `production` for explicit production mode. `NODE_ENV=production` always forces production mode. |
-| `NEXT_PUBLIC_API_URL` | Configurable external API origin or API base. The frontend appends `/api` unless the path already ends in `/api`. Production requires HTTPS; an empty/invalid value fails closed. |
-| `NEXT_PUBLIC_API_TIMEOUT_MS` | Bounded browser request timeout; defaults to 15 seconds. |
-| `NEXT_PUBLIC_DISCORD_OAUTH_ENABLED` | UI opt-in only. Keep `false` until backend OAuth configuration and the complete redirect/cookie flow are verified. |
-| `NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME` | Public cloud-name hint for upload UI only. Upload signatures and Cloudinary secrets must stay on the backend. |
+| `POST /api/auth/login` `{ "username": string, "password": string, "remember"?: boolean }` | The only accepted field name is `username`. `{}` → `400 {"error":"`username` is required.","code":"bad_request"}`; `{username}` alone → `400 … "`password` is required."`; `{identifier,password,remember}` (the previous frontend payload) → `400 "`username` is required."`; well-formed but wrong credentials → `401 {"error":"Invalid username or password.","code":"unauthorized"}` and **no cookie is set**. |
+| `GET /api/auth/session` | Always `200`: `{"authenticated":false,"user":null}` without a session. The authenticated branch (`authenticated:true` + a user object) is **unverified** (needs account #2). |
+| `POST /api/auth/logout` | `200 {"ok":true}` and clears both cookies. **Server-side revocation is not yet proven** — proving it requires an authenticated login first (the harness replays the pre-logout cookie and fails the run if it still authenticates). |
+| `POST /api/auth/password`, `POST /api/auth/session/renew`, `POST|DELETE /api/auth/impersonation`, `GET|POST|PATCH|DELETE /api/auth/sessions`, `GET /api/auth/login-history` | All exist and are protected (401 unauthenticated). Success DTOs **unverified**. |
+| `GET /api/auth/discord` | `501 {"error":"Discord OAuth is not configured.","code":"not_implemented"}` — OAuth is a backend configuration gap, not a frontend one. |
 
-`NEXT_PUBLIC_*` values are public and bundled into browser code. Never put passwords, session tokens, API keys/secrets, database URLs, or OAuth client secrets in them. `.env.example` is the frontend template; backend-only secrets and cookie/CORS configuration belong in the backend deployment.
+### Cookies, CORS and CSRF (measured on the live origin pair)
 
-## Browser transport and session expectations
+- `Set-Cookie` on login/logout: `ph_session` — `HttpOnly; Secure; SameSite=None; Path=/`;
+  `ph_csrf` — `Secure; SameSite=None; Path=/` and intentionally **not** HttpOnly.
+- Logout sends both cookies back with `Max-Age=0` (verified without a session).
+- `Access-Control-Allow-Origin` echoes the exact frontend origin, `Access-Control-Allow-Credentials: true`,
+  `Vary: Origin` (+ `Vary: Cookie` on `/api/auth/session`), `Access-Control-Allow-Methods: GET,POST,PATCH,PUT,DELETE,OPTIONS`,
+  `Access-Control-Allow-Headers: Content-Type, X-CSRF-Token, X-Requested-With, Authorization`, `Max-Age: 600`.
+  No wildcard origin. A foreign origin (`https://probe.invalid`) is refused with `403 {"error":"Origin is not allowed.","code":"forbidden"}` —
+  a same-origin/CSRF policy on top of CORS.
+- Because the allowlisted headers include `X-CSRF-Token`, the backend expects the **double-submit**
+  value of the `ph_csrf` cookie on cookie-authenticated writes. The client now sends
+  `X-Requested-With: XMLHttpRequest` and `X-CSRF-Token` on every `POST/PUT/PATCH/DELETE`
+  (`src/services/api/client.ts`). Whether the backend *rejects* a mutation that omits the header is
+  **unverified** — it needs an authenticated account; the browser harness records both outcomes.
+- Origin allowlisting is backend-configured. Rotating the frontend origin (custom domain) must be
+  done in the backend's origin configuration; the frontend carries no origin allowlist of its own.
 
-`src/services/api/client.ts` is the shared browser transport. It uses the configured API base, `credentials: "include"`, `cache: "no-store"`, JSON request/response handling, a timeout, normalized API errors, and a `ph:session-expired` event on protected-request 401s. The frontend does not read or persist a bearer token; it expects the backend to own the credential, preferably in a `Secure; HttpOnly` cookie. Session metadata is kept in memory only and is used for display/countdown when the backend returns a valid expiry.
+### Route inventory (unauthenticated 401 = exists and is protected)
 
-For a cross-origin frontend/API deployment, configure the backend to:
+93 `method + path` pairs answered `401 unauthorized`, 2 answered `200` (public), 1 `400`
+(login validation), 10 `405` (path exists, different method), 34 `404` (no such route).
+Highlights that changed frontend behaviour or expectations:
 
-- Allow the exact frontend origin(s), including any preview origin that is intentionally supported. Do not use `Access-Control-Allow-Origin: *` with credentials.
-- Return `Access-Control-Allow-Credentials: true`, `Vary: Origin`, and successful `OPTIONS` preflights for the required methods and headers (`Accept`, `Content-Type`, and `If-Match`; add any backend-required CSRF header to both client and allowlist).
-- Set an appropriate `Secure; HttpOnly` session cookie. `SameSite=None; Secure` is required for truly cross-site cookie requests; same-site subdomains may use a stricter policy. Browser third-party-cookie restrictions can still block cross-site sessions, so a same-site deployment is preferable.
-- Enforce CSRF/origin protection for cookie-authenticated mutations. CORS is not a CSRF defense.
-- Return stable JSON error bodies with HTTP status and machine-readable `code`; do not return internal stack traces or database details.
-
-These requirements have **not** been tested against the live backend. A browser-based preflight and `Set-Cookie`/subsequent-request check is a release blocker.
-
-## External API observations
-
-These are observations from unauthenticated GET probes only. They do not establish authenticated payloads, write methods, cookie behavior, authorization policy for a real user, or successful persistence.
-
-| External request | Observed response |
+| Observation | Consequence |
 | --- | --- |
-| `GET /api/health` | Reports service `pride-portal-backend`, database connected, and media configured. This establishes availability only. |
-| `GET /api/auth/session` | `{"authenticated":false,"user":null}` when no session is present. No authenticated-session response was observed. |
-| `GET /api/public/applications` | `{"items":[]}`. This does not match the frontend's current `ApplicationPublicState` DTO and must not be treated as a closed form or an empty published-form result. |
-| `GET /api/staff` | `401 {"error":"Authentication required.","code":"unauthorized"}`. |
-| Protected GET paths returning the same unauthenticated 401 | `/api/announcements`, `/api/notifications`, `/api/calendar-events`, `/api/evaluations`, `/api/evaluations/templates`, `/api/training`, `/api/training/catalog`, `/api/documents`, `/api/requests`, `/api/suggestions`, `/api/applications`, `/api/applications/submissions`, `/api/records`, `/api/staff/history`, `/api/staff/me`, `/api/backgrounds`, `/api/settings`, `/api/audit`, `/api/teams`, `/api/permissions`, `/api/permissions/effective`, `/api/permissions/targets`, `/api/search`, `/api/changelogs`, `/api/dashboard/summary`, `/api/analytics`, `/api/staff/directory`, `/api/evaluations?staffId=demo`, and `/api/training/assignments`. |
-| `GET /api/auth/discord` | `{"error":"Discord OAuth is not configured.","code":"not_implemented"}`. Keep the Discord button disabled. |
-| GET paths returning 404 | `/api/openapi.json`, `/openapi.json`, `/api/dashboard`, `/api/calendar`, `/api/activity`, `/api/resources`, `/api/profile`, `/api/auth/me`, `/api/auth/refresh`, `/api/sessions`, `/api/activity-feed`, `/api/notifications/unread-count`, `/api/birthdays/upcoming`, `/api/analytics/overview`, `/api/roles`, and `/api/moderation`. |
-| `GET /api/auth/login`, `/api/auth/logout`, `/api/auth/password` | The page probe returned blank content; it did not expose status/method behavior. Do not infer a successful POST contract from this. |
+| `PATCH|DELETE /api/backgrounds/:id` → `404`; `PATCH|DELETE /api/backgrounds` → `405` | Background update/delete have **no backend route**. The adapters now fail closed with `501 not_implemented` instead of issuing a request that can only 404. Needs a backend route if the feature is required. |
+| `POST /api/backgrounds/upload` → `404`; `POST /api/media/sign` → `401` (exists) | Media signing lives at `/media/sign`. The uploader was repointed there; its success DTO is **unverified**. |
+| `GET|PATCH|DELETE /api/documents/:id` → `404`; documents are addressed through `/api/documents` with query/body selectors | The document adapters already use the collection form; individual-path helpers are not used in production. |
+| `GET /api/auth/me`, `/api/resources`, `/api/handbook`, `/api/mentorship`, `/api/moderation`, `/api/birthdays`, `/api/activity`, `/api/questions`, `/api/forms`, `/api/notifications/preferences`, `/api/reports` → `404` | The frontend must not depend on these; the ones without a verified alternative remain explicitly unavailable. |
+| `POST /api/staff/administration` → `401` but `GET` → `405` | Administration is a PATCH/POST surface; reads must use `/staff` and `/staff/:id`. |
+| `GET /api/staff/PH-0001` and `/api/staff/:id` → `401` | A real per-staff profile route exists, which the session bootstrap can use to load rank/role. |
+| `/api/setup`, `/api/bootstrap`, `/api/init`, `/api/seed`, `/api/auth/register`, `/api/register`, `/api/auth/reset`, `/api/auth/forgot-password` → `404` | The deployment exposes **no unauthenticated administrative or account-provisioning surface**. There is therefore no supported way to unblock blocker #2 without either existing credentials or operator access to the backend's own seeding path. |
+| `GET /api/public/applications` → `200 {"items":[]}`; `/api/public/applications?slug=…` → `404 {"error":"Application not found.","code":"not_found"}` | The public applications response still does not match the frontend's `ApplicationPublicState` DTO, and there is no published-aggregate route. The adapter continues to reject it as `invalid_response` and shows no application state. |
 
-The CLI environment could not complete TLS requests to the backend, and the page probe cannot submit authenticated POST requests. No credentials were supplied or tested.
+## Adapter audit
 
-## Current adapter coverage and limits
+Every production adapter that is selected when `IS_PRODUCTION` is true. "Verified" = executed
+against the live backend in this pass.
 
-The production service registry selects external API adapters only when `IS_PRODUCTION` is true. Mock services remain for the explicit non-production demo. Several workflows intentionally throw `not_implemented` instead of returning sample rows or claiming persistence. The following adapters are **candidate integrations**, not verified external contracts:
+| Feature | Frontend adapter | Backend endpoint(s) | Production status |
+| --- | --- | --- | --- |
+| Authentication | `services/api/auth.ts` | `POST /auth/login` | **Verified contract** (method, payload, 400/401 errors, no cookie on failure). Happy path unverified (needs account). |
+| Session bootstrap | `services/api/auth.ts`, `providers/auth-provider.tsx` | `GET /auth/session`, `GET /staff/:id` | Unauthenticated form verified; authenticated form unverified. Fails closed on malformed/absent identity — no fixture substitution. |
+| Logout | `services/api/auth.ts` | `POST /auth/logout` | Call + cookie clearing verified; **server-side revocation unverified** (replay check wired into the harness). |
+| Session renewal / expiry | `services/api/auth.ts`, `providers/auth-provider.tsx` | `POST /auth/session/renew` | Route exists; DTO unverified. No client-invented expiry is used: the countdown only runs when the backend publishes one. |
+| Session administration | `services/api/sessions.ts` | `/auth/sessions`, `/admin/sessions` | Routes exist (401/405 as expected); DTOs unverified. |
+| Login history | `services/api/sessions.ts` | `/auth/login-history`, `/admin/login-history` | Routes exist; DTOs unverified. |
+| Staff directory / profiles | `services/api/staff.ts` | `GET /staff`, `GET /staff/:id` | Routes exist; DTO unverified (`invalid_response` fails closed). |
+| Staff administration | `services/api/staff.ts` | `PATCH|POST /staff/administration`, `POST /staff` | Routes exist; DTOs unverified. |
+| Permissions / overrides | `services/api/permissions.ts` | `/permissions`, `/permissions/effective`, `/permissions/targets` (+`If-Match`) | Routes exist; DTOs unverified. Authorization is server-side only. |
+| Evaluations | `services/api/staff.ts` | `/evaluations`, `/evaluations/templates` | `/evaluations` GET+POST exist; `PATCH /evaluations` is `405`. Template POST is `405`. |
+| Training | `services/api/training.ts` | `/training`, `/training/catalog`, `/training/assignments` | All exist (GET/POST/PATCH/DELETE per inventory); DTOs unverified. |
+| Records / warnings | `services/api/staff.ts`, `staff-governance.ts` | `/records`, `/staff-records`, `/staff/history` | Exist except `DELETE /records` (`405`); DTOs unverified. |
+| Documents / handbook / resources | `services/api/documents.ts` | `/documents` (+`bookmarks`, `revisions`, `order`, `collaborators`) | Collection routes exist; per-document paths do not. `/documents/collaborators` GET is `405`. |
+| Applications | `services/api/applications.ts` | `/applications`, `/applications/submissions`, `/applications/privacy`, `/public/applications` | Protected routes exist; the public route's DTO still mismatches the frontend contract. |
+| Calendar | `services/api/calendar.ts` | `/calendar-events` | All methods exist; DTO unverified. |
+| Notifications | `services/api/notifications.ts` | `GET|PATCH /notifications` | Exists; `POST /notifications` is `405`. Mutations require an explicit `{ok:true}` acknowledgement. |
+| Settings | `services/api/settings.ts` | `GET|PUT /settings` | Exists; `PATCH /settings` is `405`. |
+| Audit | `services/api/audit.ts` | `GET /audit` | Exists; `POST /audit` is `405` (audit is server-written — correct). |
+| Backgrounds | `services/api/backgrounds.ts` | `GET|POST /backgrounds` | List/create exist. **Update/delete have no route → `501 not_implemented` (fail closed).** |
+| Media upload | `services/api/backgrounds.ts` | `POST /media/sign` | Route exists; signing DTO unverified. `/backgrounds/upload` (previous path) is `404`. |
+| Changelog | `services/api/staff.ts` | `/changelogs` | All methods exist; DTO unverified. |
+| Profile connections | `services/api/settings.ts` | none | Explicitly `501` — no backend contract exists. |
+| Dashboard summary, announcements, requests, suggestions, teams, analytics, moderation, search, generic uploads | `services/unavailable.ts` | `/announcements`, `/requests`, `/suggestions`, `/teams`, `/analytics`, `/search` exist (401); `/moderation` is `404` | Left **unavailable on purpose**: a route existing is not a verified DTO, and the UI must not show an empty collection as fact. |
+| Discord OAuth | `services/api/auth.ts` | `GET /auth/discord` | Backend `501 not_implemented`; the UI stays disabled. |
 
-| Workflow | Current frontend path(s) | What is verified externally |
-| --- | --- | --- |
-| Session bootstrap | `GET /auth/session` | Only the unauthenticated body above. The authenticated identity, expiry, cookie renewal, and disabled/terminated-account contracts are unknown. |
-| Password sign-in / sign-out / password change | `POST /auth/login`, `POST /auth/logout`, `POST /auth/password` | No successful method/payload/response was verified. The frontend currently submits `{identifier, password, remember}` and expects the next session check to identify the signed-in user. |
-| Session renewal / impersonation / session administration | `/auth/session/renew`, `/auth/impersonation`, `/auth/sessions`, `/admin/sessions` | Not authenticated or verified. The renewal path exists only in the local repository's legacy handlers; external compatibility is unknown. |
-| Effective permissions | `GET /permissions/effective`, plus `/permissions` and `/permissions/targets` | The GET paths are protected (unauthenticated 401); the successful DTO/revision and mutation contracts are unknown. |
-| Staff, evaluations, records, history, training, documents, calendar, notifications, settings, audit, applications, backgrounds, changelog | Paths matching the protected GET observations above | Path protection is observed for those GETs only. Authenticated DTOs and all write methods/payloads are unverified. |
-| Profile connections | No verified API adapter | Explicitly unavailable; the frontend must not interpret a failed request as “no connections.” |
-| Dashboard summary, announcements, requests, suggestions, teams, analytics, moderation, global search, generic uploads | No production adapter in the registry | These UI workflows fail explicitly rather than use mock/sample results. Some similarly named GET paths returned 401, but no response DTO has been verified. |
-| Discord OAuth | `/auth/discord` | Backend reported `not_implemented`; frontend opt-in is disabled by default. |
+## What changed in this pass
 
-### Candidate route inventory (frontend only — not backend evidence)
-
-The following paths and methods are extracted from the current production adapters. They are an audit of what the frontend would attempt, **not confirmation that the backend implements any route or accepts any payload**. Apart from the unauthenticated GET results above, external methods and successful contracts remain unverified.
-
-| Adapter / workflow | Candidate read requests | Candidate mutation requests |
-| --- | --- | --- |
-| Auth and staff identity | `GET /auth/session`, `GET /staff/:id`, `GET /auth/sessions`, `GET /auth/login-history` | `POST /auth/login`, `POST /auth/logout`, `POST /auth/password`, `POST /auth/session/renew`, `POST|DELETE /auth/impersonation`, `POST|PATCH /auth/sessions`, `PATCH /staff/:id` |
-| Administrative sessions and login history | `GET /admin/sessions`, `GET /admin/login-history` (query pagination/filter parameters) | `POST /admin/sessions` |
-| Staff, evaluations, member records, changelog | `GET /staff`, `GET /staff/:id`, `GET /staff/history`, `GET /evaluations`, `GET /records`, `GET /changelogs` | `POST /staff`, `PATCH /staff/administration`, `POST /evaluations`, `POST|PATCH /records`, `POST|PATCH|DELETE /changelogs` |
-| Staff-record/history managers | `GET /staff-records`, `GET /staff/history` | `POST|PATCH|DELETE /staff-records`, `POST|PATCH|DELETE /staff/history` |
-| Training | `GET /training`, `GET /training/catalog`, `GET /training/assignments` | `POST /training`, `POST|PATCH|DELETE /training/catalog`, `POST /training/assignments` |
-| Handbook, resources, bookmarks, document management | `GET /documents`, `GET /documents/bookmarks`, `GET /documents/revisions` | `POST|PATCH /documents`, `PATCH /documents/order`, `POST /documents/revisions`, `POST|PATCH|DELETE /documents/collaborators`, `POST /documents/bookmarks` |
-| Applications | `GET /applications`, `GET /applications/submissions`, `GET /applications/privacy`, `GET /public/applications`, `GET /staff/:id/applications` | `POST|PATCH /applications`, `PATCH /applications/submissions`, `POST /public/applications`, `PUT /applications/privacy` |
-| Calendar and notifications | `GET /calendar-events`, `GET /notifications` | `POST|PATCH|DELETE /calendar-events`, `PATCH /notifications` |
-| Permissions and audit | `GET /permissions`, `GET /permissions/effective`, `GET /permissions/targets`, `GET /audit` | `PUT|DELETE /permissions` |
-| Settings and backgrounds | `GET /settings`, `GET /backgrounds` | `PUT /settings`, `POST /backgrounds`, `PATCH|DELETE /backgrounds/:id`, `POST /backgrounds/upload` |
-| Explicitly unavailable production workflows | No candidate adapter selected for dashboard summary, announcements, requests, suggestions, teams, analytics, moderation, search, generic uploads, and profile connections. | Writes remain unavailable rather than using demo/local services. |
-
-Before declaring any selected candidate adapter production-supported, compare its **method, path, query parameters, request body, success response, error response, cookie behavior, and permission checks** with the external backend. Until then these adapters remain unverified, and the portal must not be represented as production-ready. The frontend's TypeScript interfaces and local API handlers are not substitutes for that verification.
-
-## Error, empty, and mutation rules
-
-- A protected 401 raises a session-expiry event; 403 is surfaced as a permission error; transport, timeout, invalid-response, and missing-configuration errors remain distinct.
-- The production registry does not select demo auth, role switching, or sample service implementations. Client-side permission checks only hide UI; backend authorization must remain authoritative for every read and write.
-- A failed/unknown read must not be converted into a successful empty collection or zero-filled analytics. A write must not be reported as successful unless the backend response confirms the operation and any returned entity can be reloaded/validated.
-- A 2xx status alone does not prove that the expected data shape or persistence behavior is correct. The external authenticated response must be checked before the UI treats it as real data.
-- Candidate adapters now reject malformed collection/entity envelopes instead of returning `undefined`; no-entity mutations require the frontend's explicit `{ "ok": true }` acknowledgement check. These are fail-closed frontend expectations only and must be reconciled with the authoritative backend contract; they are not evidence of that contract.
-- Notification reads retain previously loaded data on failure and display a retryable error rather than showing “all caught up.” Read markers update only after the write resolves and a follow-up list refresh; refresh failures keep stale data and display an error. Notification preference changes now load from the settings service, wait for write confirmation, and surface failures rather than persisting only to browser local storage.
-- Still-image uploads no longer fall back to storing a data URL in settings when media storage is unavailable. Uploads fail explicitly; direct URL entry remains available. This removes an unverified persistence fallback.
-
-## Release checklist
-
-1. Obtain an authoritative external API contract (OpenAPI or equivalent) for every route in the service registry, including all verbs, DTOs, error codes, and authorization requirements.
-2. Run authenticated browser tests using provisioned accounts across representative roles, including valid/invalid credentials, disabled/terminated accounts, expired/revoked sessions, permission-denied requests, and impersonation if supported.
-3. Verify login sets the intended HttpOnly cookie, subsequent credentialed requests send it, logout revokes it, session renewal uses a documented route, and account/session expiries are backend-provided.
-4. Verify credentialed CORS preflight and cookie behavior from the actual deployed frontend origin and a supported preview origin. Confirm CSRF protection for mutations.
-5. Reconcile the `/public/applications` `{"items":[]}` response with the frontend `ApplicationPublicState` interface before showing an application state or accepting a submission.
-6. Implement and test missing production service adapters, or visibly mark those routes unavailable. Do not map an endpoint based only on a similarly named route or unauthenticated 401.
-7. Run typecheck, lint, unit/integration tests, production build, and deployed browser smoke tests. Record exact results here. A build alone does not clear the authenticated-contract blockers.
+- `POST /auth/login` now sends `{ username, password, remember }` (verified contract) instead of the
+  previously assumed `identifier` payload, which the backend rejects with `400`.
+- The transport sends `X-Requested-With: XMLHttpRequest` and the `ph_csrf` double-submit value in
+  `X-CSRF-Token` on every state-changing request (`src/services/api/client.ts`,
+  `src/config/app.config.ts` gains `sessionCookieName`, `csrfCookieName`, `csrfHeaderName`).
+- Background update/delete fail closed with `501`; media signing targets `/media/sign`.
+- New tests (`tests/backend-contract-alignment.test.mjs`) lock the payload shape, the CSRF behaviour,
+  the "login is confirmed by the session endpoint, never by the login body" rule, the logout replay
+  check and the fail-closed background mutations.
+- Two verification harnesses plus their CI workflows, publishing reports to `probe-report`.
+- No demo credential, seeded identity, or browser-storage session was (re)introduced. Local API
+  handlers remain blocked in production by middleware (`503 external_api_only`).
 
 ## Verification log (2026-10-01)
 
-- `npm run typecheck`: passed after adapter envelope validation and no-body login-response handling.
-- `npm run lint`: passed.
-- `npm test`: passed (264 tests, 262 passed, 0 failures, 2 skipped). The skipped PostgreSQL-backed tests require a configured database.
-- `NEXT_PUBLIC_APP_ENV=production NEXT_PUBLIC_API_URL=https://pride-portal-backend-v1-eta.vercel.app npm run build`: rerun after this pass and passed. Next.js still warns that the repository's `middleware.ts` convention is deprecated in favor of `proxy.ts`.
-- Adapter/UI hardening this pass: malformed candidate list/entity envelopes now fail as `invalid_response`; settings GETs reject incomplete values; writes without returned entities require explicit `{ "ok": true }`; notification load/write failures no longer become empty/unread-success states; notification preferences load/save through the service instead of local storage; the unverified still-image data-URL persistence fallback was removed; and 2xx login with an empty response body is accepted only if the follow-up session endpoint authenticates the user.
-- The earlier local runtime smoke (from before this hardening pass) recorded `/` and `/dashboard` as 200 and same-origin `/api/auth/session` as 503 `external_api_only`. It was not repeated in this pass.
-- Hardening commit `fa97131` and follow-up verification-note commit `96b9a71` were pushed to existing PR #15. The initial post-hardening check returned “no checks reported”; a later check for head `96b9a71` showed Vercel Preview Comments passing, Vercel pending, and PR mergeability `UNKNOWN`. These are preview/deployment checks, not authenticated backend end-to-end evidence.
-- **Not tested / still release-blocking:** no authenticated live backend session, credentialed browser request, successful live login or mutation, backend CORS preflight, cookie set/send/clear flow, or role-based live authorization test has been completed. The portal cannot be called production-ready until the external API contract and those checks are supplied and verified.
+| Check | Result |
+| --- | --- |
+| `npm run typecheck` | passed |
+| `npm run lint` | passed |
+| `npm test` | 271 tests, 269 passed, 2 skipped (PostgreSQL-backed, need `DATABASE_URL`), 0 failed |
+| `NEXT_PUBLIC_APP_ENV=production NEXT_PUBLIC_API_URL=… npx next build` | passed; the built client bundle embeds the API origin and contains no demo credential markers |
+| `scripts/backend-contract-probe.mjs` (CI) | 140 route/method probes, 18 CORS preflights (allowlisted origin accepted, foreign origin refused), cookie attributes recorded, deployed-bundle inspection |
+| `scripts/browser-verification.mjs` (CI, Chromium) | Confirmed blocker #1: the deployed login page renders "The production API URL is not configured"; no `/api/auth/session` request is made by the bundle; the bundle still contains demo credentials. No console errors. |
+| Authenticated contract, authorization, mutations, logout revocation, dashboard initialisation | **Not executed** — no provisioned test account (blocker #2) |
+
+## Remaining work to reach production
+
+1. **Wire the deployment** (blocker #1): set `NEXT_PUBLIC_APP_ENV=production` and
+   `NEXT_PUBLIC_API_URL=https://pride-portal-backend-v1-eta.vercel.app` in the Vercel project for the
+   Production and Preview scopes and redeploy. Verify with the browser workflow: the login page must
+   stop showing the configuration error and must issue `GET /api/auth/session`.
+2. **Provision a test account** (blocker #2) and add `PROBE_IDENTIFIER`/`PROBE_PASSWORD` as
+   repository secrets. Both workflows then verify, without further code changes:
+   authenticated `/auth/session` shape, real cookie round-trip, CSRF enforcement severity,
+   authorization outcomes per account, mutation DTOs, logout revocation and dashboard initialisation.
+3. **Backend routes** for background update/delete (or a product decision to drop the feature), and
+   reconcile `/api/public/applications` with the portal's `ApplicationPublicState`.
+4. **Discord OAuth credentials** on the backend, then flip `NEXT_PUBLIC_DISCORD_OAUTH_ENABLED` UI flag after the full redirect/cookie flow is verified.
+5. Re-run every row of the verification log on the final commit, including the authenticated
+   browser phases, before this can be called production-ready.
