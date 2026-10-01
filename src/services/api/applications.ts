@@ -1,39 +1,30 @@
-import { APP_CONFIG } from "@/config/app.config";
 import type {
   ApplicationFormInput, ApplicationManagerSnapshot, ApplicationPrivacySetting, ApplicationProfileHistoryItem,
   ApplicationPublicState, ApplicationSubmission, ApplicationSubmitInput, ApplicationSubmissionStatus,
 } from "@/lib/applications";
 import type { ApplicationsService } from "../types";
-import { ApiError } from "./permissions";
+import { ApiError, apiRequest } from "./client";
 
-/**
- * Browser-facing applications API request. A rejected transport or HTTP error
- * remains an error for the caller to display and retry; it is never converted
- * to an empty application history. There is intentionally no client timeout:
- * profile-history stalls must be traced to their request/backend cause rather
- * than hidden by a synthetic deadline.
- */
-export async function requestApplicationsApi<T>(path: string, init?: RequestInit): Promise<T> {
-  try {
-    const response = await fetch(`${APP_CONFIG.api.baseUrl}${path}`, {
-      ...init,
-      credentials: "same-origin",
-      cache: "no-store",
-      headers: { "Content-Type": "application/json", ...init?.headers },
-    });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      const payload = data as { code?: string; error?: string };
-      throw new ApiError(response.status, payload.error ?? "Request failed.", payload.code);
-    }
-    return data as T;
-  } catch (error) {
-    if (error instanceof ApiError || init?.signal?.aborted) throw error;
-    throw new ApiError(0, "Unable to reach the application service. Check your connection and try again.", "network_error");
-  }
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-const manager = (init?: RequestInit) => requestApplicationsApi<ApplicationManagerSnapshot>("/applications", init);
+/** Applications requests share the central credentialed API transport. */
+export function requestApplicationsApi<T>(path: string, init?: RequestInit): Promise<T> {
+  return apiRequest<T>(path, init);
+}
+
+const manager = async (init?: RequestInit): Promise<ApplicationManagerSnapshot> => {
+  const data = await requestApplicationsApi<unknown>("/applications", init);
+  const method = init?.method?.toUpperCase();
+  if (!isRecord(data) || !isRecord(data.settings) || !Array.isArray(data.forms) || !Array.isArray(data.statusHistory)
+    || data.forms.some((form) => !isRecord(form) || typeof form.id !== "string" || !form.id)
+    || data.statusHistory.some((event) => !isRecord(event) || typeof event.id !== "string" || !event.id)
+    || (method && method !== "GET" && data.ok !== true)) {
+    throw new ApiError(502, "The applications service returned an unsupported or unconfirmed manager response.", "invalid_response");
+  }
+  return data as unknown as ApplicationManagerSnapshot;
+};
 
 export const apiApplicationsService: ApplicationsService = {
   get: () => manager(),
@@ -42,11 +33,50 @@ export const apiApplicationsService: ApplicationsService = {
   saveForm: (id: string, input: ApplicationFormInput) => manager({ method: "PATCH", body: JSON.stringify({ action: "save-form", id, ...input }) }),
   duplicateForm: (id: string, versionLabel: string) => manager({ method: "POST", body: JSON.stringify({ action: "duplicate-form", id, versionLabel }) }),
   transitionForm: (id: string, action: "publish" | "archive" | "restore" | "activate") => manager({ method: "PATCH", body: JSON.stringify({ action, id }) }),
-  listSubmissions: (query = "") => requestApplicationsApi<{ submissions: ApplicationSubmission[] }>(`/applications/submissions${query.trim() ? `?q=${encodeURIComponent(query.trim())}` : ""}`).then((data) => data.submissions),
-  updateSubmission: (input: { id: string; status?: ApplicationSubmissionStatus; applicantStaffId?: string | null }) => requestApplicationsApi<{ submissions: ApplicationSubmission[] }>("/applications/submissions", { method: "PATCH", body: JSON.stringify(input) }).then((data) => data.submissions),
-  getPublic: () => requestApplicationsApi<ApplicationPublicState>("/public/applications"),
-  submitPublic: (input: ApplicationSubmitInput) => requestApplicationsApi<{ ok: true; message: string }>("/public/applications", { method: "POST", body: JSON.stringify(input) }).then(({ message }) => ({ message })),
-  getProfileHistory: (staffId: string) => requestApplicationsApi<{ applications: ApplicationProfileHistoryItem[] }>(`/staff/${encodeURIComponent(staffId)}/applications`).then((data) => data.applications),
-  getPrivacy: () => requestApplicationsApi<ApplicationPrivacySetting>("/applications/privacy"),
-  setPrivacy: (showHistory: boolean) => requestApplicationsApi<ApplicationPrivacySetting>("/applications/privacy", { method: "PUT", body: JSON.stringify({ showHistory }) }),
+  async listSubmissions(query = "") {
+    const data = await requestApplicationsApi<unknown>(`/applications/submissions${query.trim() ? `?q=${encodeURIComponent(query.trim())}` : ""}`);
+    if (!isRecord(data) || !Array.isArray(data.submissions)
+      || data.submissions.some((submission) => !isRecord(submission) || typeof submission.id !== "string" || !submission.id)) {
+      throw new ApiError(502, "The applications service returned an unsupported submissions response.", "invalid_response");
+    }
+    return data.submissions as ApplicationSubmission[];
+  },
+  async updateSubmission(input: { id: string; status?: ApplicationSubmissionStatus; applicantStaffId?: string | null }) {
+    const data = await requestApplicationsApi<unknown>("/applications/submissions", { method: "PATCH", body: JSON.stringify(input) });
+    if (!isRecord(data) || data.ok !== true || !Array.isArray(data.submissions)
+      || data.submissions.some((submission) => !isRecord(submission) || typeof submission.id !== "string" || !submission.id)) {
+      throw new ApiError(502, "The backend did not confirm the application-submission change.", "invalid_response");
+    }
+    return data.submissions as ApplicationSubmission[];
+  },
+  async getPublic() {
+    const data = await requestApplicationsApi<unknown>("/public/applications");
+    if (!isRecord(data) || typeof data.open !== "boolean" || typeof data.closedMessage !== "string"
+      || !(data.opensAt === null || typeof data.opensAt === "string") || !(data.form === null || isRecord(data.form))) {
+      throw new ApiError(502, "The external public-applications response does not match the portal contract; application status is not shown.", "invalid_response");
+    }
+    return data as unknown as ApplicationPublicState;
+  },
+  async submitPublic(input: ApplicationSubmitInput) {
+    const data = await requestApplicationsApi<unknown>("/public/applications", { method: "POST", body: JSON.stringify(input) });
+    if (!isRecord(data) || data.ok !== true || typeof data.message !== "string") {
+      throw new ApiError(502, "The backend did not confirm the application submission.", "invalid_response");
+    }
+    return { message: data.message };
+  },
+  async getProfileHistory(staffId: string) {
+    const data = await requestApplicationsApi<unknown>(`/staff/${encodeURIComponent(staffId)}/applications`);
+    if (!isRecord(data) || !Array.isArray(data.applications)) throw new ApiError(502, "The applications history response has an unsupported shape.", "invalid_response");
+    return data.applications as ApplicationProfileHistoryItem[];
+  },
+  async getPrivacy() {
+    const data = await requestApplicationsApi<unknown>("/applications/privacy");
+    if (!isRecord(data) || typeof data.showHistory !== "boolean" || typeof data.editable !== "boolean") throw new ApiError(502, "The applications-privacy response has an unsupported shape.", "invalid_response");
+    return data as unknown as ApplicationPrivacySetting;
+  },
+  async setPrivacy(showHistory: boolean) {
+    const data = await requestApplicationsApi<unknown>("/applications/privacy", { method: "PUT", body: JSON.stringify({ showHistory }) });
+    if (!isRecord(data) || data.ok !== true || typeof data.showHistory !== "boolean" || typeof data.editable !== "boolean") throw new ApiError(502, "The backend did not confirm the applications-privacy change.", "invalid_response");
+    return data as unknown as ApplicationPrivacySetting;
+  },
 };

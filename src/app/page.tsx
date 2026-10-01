@@ -1,39 +1,10 @@
-import { cookies, headers } from "next/headers";
-import { redirect } from "next/navigation";
-import { APP_CONFIG, IS_PRODUCTION } from "@/config/app.config";
-import { bootstrapIfAuthenticated, renewedCookieMaxAgeSeconds } from "@/server/bootstrap";
 import { AuthProvider } from "@/providers/auth-provider";
 import { LoginClient } from "./login-client";
 
-/**
- * Public sign-in route (the portal home).
- *
- * Phase 2: in production the server checks the session cookie itself. Already-signed-in
- * visitors are redirected before the login screen renders; everyone else gets the login
- * form WITHOUT any client-side protected-session initialization (no session fetch, no
- * "validating" state). Demo/beta keeps the existing client-side mock behavior.
- */
-export default async function LoginPage() {
-  if (IS_PRODUCTION) {
-    const headerList = await headers();
-    const authed = await bootstrapIfAuthenticated(headerList.get("cookie"));
-    if (authed) {
-      if (authed.renewed) {
-        const store = await cookies();
-        store.set(APP_CONFIG.auth.cookieName, authed.renewed.token, {
-          path: "/",
-          httpOnly: true,
-          sameSite: "lax",
-          secure: true,
-          maxAge: renewedCookieMaxAgeSeconds(authed.renewed),
-        });
-      }
-      redirect("/dashboard");
-    }
-  }
-
+/** Public sign-in route. Existing backend sessions are checked in the browser. */
+export default function LoginPage() {
   return (
-    <AuthProvider autoValidate={!IS_PRODUCTION}>
+    <AuthProvider autoValidate>
       <LoginClient />
     </AuthProvider>
   );

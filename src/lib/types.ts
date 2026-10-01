@@ -600,11 +600,13 @@ export interface StaffWarning {
 /* ------------------------------------------------------------------ */
 export interface Session {
   userId: string;
-  token: string;
-  issuedAt: string;
+  /** Browser production sessions are HttpOnly-cookie-backed; no token is exposed here. */
+  token: string | null;
+  issuedAt: string | null;
   expiresAt: string;
   tokenVersion: number;
-  remember: boolean;
+  /** Null when the backend does not expose this preference to the client. */
+  remember: boolean | null;
 }
 
 export type SearchResultType = "staff" | "handbook" | "resource" | "announcement" | "training" | "evaluation";

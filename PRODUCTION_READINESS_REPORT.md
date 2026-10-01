@@ -1,9 +1,11 @@
-# Production Readiness Report — Staff Portal (Full Production Pass: Sidebar, Favicon, Permissions, Impersonation)
+# Historical Production Readiness Report — Staff Portal (Snapshot: 2026-09-25)
+
+> **Superseded status notice (2026-10-01):** This report documents an earlier local-PostgreSQL production pass and does not describe the current external-backend migration. The portal now targets the separate Pride Haven API; authenticated API contracts, credentialed browser/CORS behavior, and live authorization have not been verified. This project is **not production-ready**. Use [FRONTEND_BACKEND_INTEGRATION.md](./FRONTEND_BACKEND_INTEGRATION.md) for the current source of truth; the findings below are historical only.
 
 **Repository:** `LowkeyBoss/staff-portal-dev-v1` · **Branch:** `arena/01a0d681-staff-portal-dev-v1` · **Baseline:** `0d51115` (main) · **Date:** 2026-09-25  
 **Scope:** Production-readiness pass covering 11 deliverables: sidebar scroll stability, favicon via Next.js metadata, Global Permissions Manager authoritative audit, normal impersonation strict read-only (server-enforced), impersonation UI (non-interfering, obvious), Master Impersonator permission (Owner default, extremely sensitive), master security & auditability, permission separation, production blockers audit, comprehensive testing, final PR.
 
-> **Honesty statement.** This report describes what is actually in the repository today on this branch. The portal has two runtime shapes selected by `NEXT_PUBLIC_APP_ENV`: **production** (Drizzle + PostgreSQL APIs with server-side authorization) and **demo** (in-memory/localStorage mock services). This pass hardened production paths, did not replace missing infra with mocks, and documents remaining blockers explicitly. No integration is claimed that does not exist.
+> **Historical honesty statement.** At the time of the 2026-09-25 snapshot, this repository had production (Drizzle + PostgreSQL API handlers) and demo (in-memory/localStorage mock) runtime paths. Those statements do not describe the current production integration; see the superseded-status notice above and the current integration guide.
 
 ---
 

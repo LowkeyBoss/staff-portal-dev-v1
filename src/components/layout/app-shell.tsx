@@ -3,7 +3,7 @@
 import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronRight, Eye, Lock } from "lucide-react";
-import { APP_CONFIG, IS_PRODUCTION } from "@/config/app.config";
+import { APP_CONFIG } from "@/config/app.config";
 import { findNavItem } from "@/config/navigation";
 import { scrollPage } from "@/lib/scroll";
 import { cn } from "@/lib/utils";
@@ -56,7 +56,22 @@ function UrlBar({ pathname }: { pathname: string }) {
 function ImpersonationBanner() {
   const { impersonating, impersonationMode, impersonationId, stopImpersonation, realUser } = useAuth();
   const router = useRouter();
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
   if (!impersonating || !realUser) return null;
+
+  const endImpersonation = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await stopImpersonation();
+      router.push("/dashboard");
+    } catch (error) {
+      toast.error("Unable to end impersonation", error instanceof Error ? error.message : "The backend could not verify the access change.");
+    } finally {
+      setBusy(false);
+    }
+  };
   const isMaster = impersonationMode === "master";
   return (
     <div className={cn(
@@ -91,7 +106,7 @@ function ImpersonationBanner() {
       </div>
       <div className="flex shrink-0 items-center gap-2">
         <Avatar name={impersonating.displayName} src={impersonating.avatar} size="sm" rank={impersonating.role} />
-        <Button size="sm" variant={isMaster ? "danger" : "secondary"} onClick={() => void stopImpersonation().then(() => router.push("/dashboard"))}>{isMaster ? "Exit master session" : "Back to my account"}</Button>
+        <Button size="sm" variant={isMaster ? "danger" : "secondary"} loading={busy} onClick={() => void endImpersonation()}>{isMaster ? "Exit master session" : "Back to my account"}</Button>
       </div>
     </div>
   );
@@ -141,7 +156,7 @@ function RouteTransition({ pathname, children }: { pathname: string; children: R
 }
 
 export function AppShell({ children }: { children: ReactNode }) {
-  const { status, logout, realUser, impersonating, impersonationMode } = useAuth();
+  const { status, sessionError, refresh, logout, realUser, impersonating, impersonationMode } = useAuth();
   const { appearance } = useTheme();
   const router = useRouter();
   const pathname = usePathname();
@@ -157,6 +172,23 @@ export function AppShell({ children }: { children: ReactNode }) {
     return () => query.removeEventListener("change", onChange);
   }, []);
 
+  useEffect(() => {
+    const onSettingsLoadError = (event: Event) => {
+      const message = (event as CustomEvent<{ message?: string }>).detail?.message;
+      toast.warning("Saved settings could not be loaded", message ?? "The backend settings service could not be reached.");
+    };
+    const onSettingsSaveError = (event: Event) => {
+      const message = (event as CustomEvent<{ message?: string }>).detail?.message;
+      toast.error("Settings were not saved", message ?? "The backend settings service could not confirm the change.");
+    };
+    window.addEventListener("ph:settings-load-error", onSettingsLoadError);
+    window.addEventListener("ph:settings-save-error", onSettingsSaveError);
+    return () => {
+      window.removeEventListener("ph:settings-load-error", onSettingsLoadError);
+      window.removeEventListener("ph:settings-save-error", onSettingsSaveError);
+    };
+  }, [toast]);
+
   const [searchOpen, setSearchOpen] = useState(false);
 
   useEffect(() => {
@@ -166,8 +198,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (status === "unauthenticated") router.replace("/");
-  }, [status, router, pathname]);
+    if (status === "unauthenticated" && !sessionError) router.replace("/");
+  }, [status, sessionError, router, pathname]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -196,14 +228,31 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [collapsed]);
 
   const handleLogout = useCallback(async () => {
-    await logout();
-    toast.info("Signed out", "See you next shift.");
-    router.replace("/");
+    try {
+      await logout();
+      toast.info("Signed out", "See you next shift.");
+      router.replace("/");
+    } catch (error) {
+      toast.error("Unable to sign out", error instanceof Error ? error.message : "The backend could not end this session.");
+    }
   }, [logout, router, toast]);
 
-  const persistentProductionRoute = /^\/dashboard\/(?:settings|changelog|audit|directory(?:\/|$)|profile(?:\/|$)|tools(?:$|\/(?:applications|articles|calendar|handbook|resources|staff-records|staff-history|permissions)(?:\/|$)))/.test(pathname);
-
   if (status !== "authenticated") {
+    if (status === "unauthenticated" && sessionError) {
+      return (
+        <div className="grid min-h-screen place-items-center bg-bg px-4">
+          <section role="alert" className="w-full max-w-lg rounded-2xl border border-border bg-surface p-6 text-center shadow-pop">
+            <Logo size={48} className="mx-auto" />
+            <h1 className="mt-4 text-xl font-semibold text-fg">Session could not be verified</h1>
+            <p className="mt-2 text-sm leading-6 text-muted">{sessionError}</p>
+            <div className="mt-5 flex flex-wrap justify-center gap-2">
+              <Button variant="secondary" onClick={() => void refresh()}>Retry</Button>
+              <ShellLink className="inline-flex h-10 items-center rounded-xl px-4 text-sm font-semibold text-accent hover:bg-accent/10" href="/">Go to sign in</ShellLink>
+            </div>
+          </section>
+        </div>
+      );
+    }
     return (
       <div className="grid min-h-screen place-items-center bg-bg">
         <div className="flex animate-fade-in flex-col items-center gap-4">
@@ -243,14 +292,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="mx-auto w-full max-w-[1600px]">
             {appearance.urlBar && <UrlBar pathname={pathname} />}
             <ImpersonationBanner />
-            <RouteTransition pathname={pathname}>{IS_PRODUCTION && !persistentProductionRoute ? (
-              <section className="rounded-2xl border border-border bg-surface p-6">
-                <h1 className="text-xl font-semibold">Phase 4 integration in progress</h1>
-                <p className="mt-3 text-muted">This workflow is awaiting its persistent backend. Production does not use browser-local sample staff records.</p>
-                <p className="mt-3 text-muted">Authentication, account security, authorized audit access and the Owner’s Global Permissions Manager are available. Account preferences are not yet synchronized across devices.</p>
-                <ShellLink className="mt-4 inline-block underline" href="/dashboard/settings">Account settings</ShellLink>
-              </section>
-            ) : children}</RouteTransition>
+            <RouteTransition pathname={pathname}>{children}</RouteTransition>
           </div>
         </main>
         <MobileNav />

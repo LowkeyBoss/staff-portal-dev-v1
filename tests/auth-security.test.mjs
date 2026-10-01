@@ -90,41 +90,53 @@ const prodEnv = { NEXT_PUBLIC_APP_ENV: "production", AUTH_SECRET: TEST_SECRET };
 /*  Configuration: cookie-name consistency + robust policy parsing   */
 /* ================================================================== */
 
-test("cookie name defaults to ph_token and middleware + server auth share it", () => {
+test("cookie name defaults to ph_token for local handlers; dashboard auth is validated by the external API", () => {
   const { run } = makeLoader({ ...prodEnv });
   const config = run("../src/config/app.config.ts");
   assert.equal(config.APP_CONFIG.auth.cookieName, "ph_token");
 
   const middleware = run("../src/middleware.ts");
-  const request = makeRequest("/dashboard", "");
-  const res = middleware.middleware(request);
-  assert.equal(res.kind, "redirect", "no cookie in production must redirect");
-  // Phase 4F: the portal home IS the login page, and normal sign-in carries no
-  // user-controllable `next` parameter (no open-redirect surface).
-  assert.ok(String(res.url).endsWith("/") || String(res.url).endsWith("/login") === false && new URL(String(res.url)).pathname === "/", "middleware redirects to the home login page");
-  assert.ok(!String(res.url).includes("next="), "no next parameter in the normal login redirect");
+  const res = middleware.middleware(makeRequest("/dashboard", ""));
+  assert.equal(res.kind, "next", "portal middleware cannot inspect a session cookie owned by the separate API origin");
+
+  const shell = readFileSync(new URL("../src/components/layout/app-shell.tsx", import.meta.url), "utf8");
+  const provider = readFileSync(new URL("../src/providers/auth-provider.tsx", import.meta.url), "utf8");
+  assert.match(shell, /status !== "authenticated"/);
+  assert.match(shell, /Session could not be verified/);
+  assert.match(provider, /authService\.getCurrentUser\(\)/);
 });
 
-test("PH_TOKEN_COOKIE override is honored consistently (Phase 1 mismatch resolved)", () => {
+test("PH_TOKEN_COOKIE override is retained for local handlers and is not a production dashboard gate", () => {
   const { run } = makeLoader({ ...prodEnv, PH_TOKEN_COOKIE: "ph_custom" });
   const config = run("../src/config/app.config.ts");
   assert.equal(config.APP_CONFIG.auth.cookieName, "ph_custom");
 
   const middleware = run("../src/middleware.ts");
-  // The OLD cookie name must no longer open the door…
   const stale = middleware.middleware(makeRequest("/dashboard", "", { ph_token: "abc" }));
-  assert.equal(stale.kind, "redirect");
-  // …and the configured name must.
-  const ok = middleware.middleware(makeRequest("/dashboard", "?tab=1", { ph_custom: "abc" }));
-  assert.equal(ok.kind, "next");
-  const headers = ok.init.request.headers;
-  assert.equal(headers.get("x-ph-path"), "/dashboard?tab=1", "deep link (incl. query) is forwarded");
+  assert.equal(stale.kind, "next");
+  const configured = middleware.middleware(makeRequest("/dashboard", "?tab=1", { ph_custom: "abc" }));
+  assert.equal(configured.kind, "next");
+  assert.equal(configured.init, undefined, "external session cookies are sent directly to the configured API, not forwarded through middleware");
+  const source = readFileSync(new URL("../src/middleware.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(source, /request\.cookies|cookies\.get/);
 });
 
 test("an empty PH_TOKEN_COOKIE falls back to the default instead of an unnamed cookie", () => {
   const { run } = makeLoader({ ...prodEnv, PH_TOKEN_COOKIE: "   " });
   const config = run("../src/config/app.config.ts");
   assert.equal(config.APP_CONFIG.auth.cookieName, "ph_token");
+});
+
+test("production configuration disables demo credentials and the seeded demo identity", () => {
+  const { run } = makeLoader({ ...prodEnv });
+  const config = run("../src/config/app.config.ts");
+  assert.equal(config.APP_CONFIG.features.demoLogin, false);
+  assert.equal(config.APP_CONFIG.features.demoRoleSwitcher, false);
+  assert.equal(config.APP_CONFIG.auth.demoPassword, "");
+  assert.equal(config.APP_CONFIG.demoUser.id, "");
+  assert.equal(config.APP_CONFIG.demoUser.username, "");
+  assert.equal(config.APP_CONFIG.demoUser.displayName, "");
+  assert.equal(config.APP_CONFIG.demoUser.role, "moderator");
 });
 
 test("middleware is a no-op outside production (mock layer controls access)", () => {

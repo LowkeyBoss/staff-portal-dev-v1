@@ -306,9 +306,12 @@ test("production readiness: no demo data in production paths, proper persistence
   assert.match(servicesIndex, /unavailableService/);
 
   const appShell = await read("src/components/layout/app-shell.tsx");
-  // Production routes that are not persistent show integration message, not demo data
-  assert.match(appShell, /Phase 4 integration in progress/);
-  assert.match(appShell, /Production does not use browser-local sample staff records/);
+  // The dashboard stays behind external session validation; it never renders children before auth settles.
+  assert.match(appShell, /status !== "authenticated"/);
+  assert.match(appShell, /Session could not be verified/);
+  const unavailable = await read("src/services/unavailable.ts");
+  assert.match(unavailable, /ApiError\(501/);
+  assert.match(unavailable, /not_implemented/);
 
   // Check that settings are persisted to DB, not just localStorage
   const settingsRoute = await read("src/app/api/settings/route.ts");

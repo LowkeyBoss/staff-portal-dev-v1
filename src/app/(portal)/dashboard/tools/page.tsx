@@ -19,7 +19,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ConfirmDialog, Modal } from "@/components/ui/modal";
 import { SearchInput } from "@/components/ui/controls";
-import { EmptyState } from "@/components/ui/feedback";
+import { EmptyState, ErrorState } from "@/components/ui/feedback";
 import { RequirePermission } from "@/components/domain/require-permission";
 
 interface Tool {
@@ -80,7 +80,7 @@ function ToolsHub() {
   const [sweeping, setSweeping] = useState(false);
   const [sweepResult, setSweepResult] = useState<number | null>(null);
 
-  const { data } = useAsync(async () => {
+  const { data, error, reload } = useAsync(async () => {
     // The tools hub needs only public availability; managers' form/submission data stays on the guarded manager endpoint.
     const apps = await applicationsService.getPublic();
     if (IS_PRODUCTION) {
@@ -140,10 +140,11 @@ function ToolsHub() {
 
       <div className="stagger mb-6 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         <StatCard label="Tools available" value={available.length} icon={Wrench} tone="accent" hint={`of ${supported.length} total`} />
-        <StatCard label="Applications" value={data ? (data.apps.open ? "Open" : "Closed") : "—"} icon={ClipboardList} tone={data?.apps.open ? "success" : "warning"} hint={data?.apps.opensAt ? `Reopening ${formatDate(data.apps.opensAt, "medium")}` : data?.apps.form ? `Active: ${data.apps.form.versionLabel}` : "No published form is active"} />
+        <StatCard label="Applications" value={data ? (data.apps.open ? "Open" : "Closed") : "—"} icon={ClipboardList} tone={data?.apps.open ? "success" : "warning"} hint={error ? "Status unavailable" : data?.apps.opensAt ? `Reopening ${formatDate(data.apps.opensAt, "medium")}` : data?.apps.form ? `Active: ${data.apps.form.versionLabel}` : data ? "No published form is active" : undefined} />
         <StatCard label="Teams" value={data?.teams?.filter((t) => !t.archived).length ?? "—"} icon={Users} tone="info" hint={data?.teams ? `${data.teams.filter((t) => t.archived).length} archived` : undefined} />
         <StatCard label="Audit events" value={data?.stats?.total ?? "—"} icon={ScrollText} tone="pink" hint={data?.stats ? `${data.stats.critical} critical` : undefined} />
       </div>
+      {error && <ErrorState compact title="Application status is unavailable" description={error} onRetry={reload} className="mb-6" />}
 
       <SearchInput value={query} onChange={setQuery} placeholder="Search tools…" className="mb-6 max-w-sm" />
 

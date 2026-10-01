@@ -75,11 +75,12 @@ test("history presentation is labeled, responsive, exact-versioned, and visibly 
   assert.match(panel, /sm:p-5/);
 });
 
-test("privacy is owned by Account Settings and uses the shared persistent service", () => {
+test("privacy is owned by Privacy & Security settings and uses the shared persistent service", () => {
   const settings = readFileSync(new URL("../src/app/(portal)/dashboard/settings/page.tsx", import.meta.url), "utf8");
   const profile = readFileSync(new URL("../src/app/(portal)/dashboard/profile/page.tsx", import.meta.url), "utf8");
   assert.match(settings, /settings\.section\.account/);
-  assert.match(settings, /label: "Privacy"/);
+  assert.match(settings, /label: t\("settings\.section\.security"\)/);
+  assert.match(settings, /Privacy settings moved from Account → Privacy & Security/);
   assert.match(settings, /applicationsService\.getPrivacy\(\)/);
   assert.match(settings, /applicationsService\.setPrivacy\(showHistory\)/);
   assert.match(settings, /label="Show my birthday"/);

@@ -25,7 +25,7 @@ export function LoginClient() {
 }
 
 function LoginScreen() {
-  const { status, login } = useAuth();
+  const { status, sessionError, login, loginWithDiscord, refresh } = useAuth();
   const router = useRouter();
   const params = useSearchParams();
   const toast = useToast();
@@ -163,6 +163,12 @@ function LoginScreen() {
               </div>
 
               <form onSubmit={submit} noValidate className="mt-2 space-y-5 lg:mt-6">
+                {sessionError && !failure && (
+                  <div role="alert" className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-3 text-sm text-amber-700 dark:text-amber-300">
+                    <p>{sessionError}</p>
+                    <button type="button" className="mt-2 font-semibold underline" onClick={() => void refresh()}>Retry session check</button>
+                  </div>
+                )}
                 {failure && !blocked && (
                   <div role="alert" className={cn("flex items-start gap-2.5 rounded-xl border px-3.5 py-3 text-sm", failure.code === "invalid_credentials" || failure.code === "server_error" ? "border-danger/30 bg-danger/8 text-danger" : "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300")}>
                     <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" />
@@ -170,7 +176,7 @@ function LoginScreen() {
                   </div>
                 )}
                 <Field label="Username or email" htmlFor="identifier" error={errors.identifier} required>
-                  <Input id="identifier" name="identifier" autoComplete="username" value={identifier} onChange={(e) => setIdentifier(e.target.value)} invalid={!!errors.identifier} placeholder="carlos or carlos@pridehaven.gg" leftIcon={<UserRound className="h-4 w-4" />} />
+                  <Input id="identifier" name="identifier" autoComplete="username" value={identifier} onChange={(e) => setIdentifier(e.target.value)} invalid={!!errors.identifier} placeholder="Email or username" leftIcon={<UserRound className="h-4 w-4" />} />
                 </Field>
                 <Field label="Password" htmlFor="password" error={errors.password} required>
                   <Input
@@ -203,15 +209,15 @@ function LoginScreen() {
                 <span className="h-px flex-1 bg-border" />or<span className="h-px flex-1 bg-border" />
               </div>
 
-              {IS_PRODUCTION ? (
-                <Button variant="secondary" size="lg" fullWidth onClick={() => router.push(`/api/auth/discord?next=${encodeURIComponent(next)}`)} leftIcon={<DiscordMark />}>
+              {APP_CONFIG.features.discordLogin ? (
+                <Button variant="secondary" size="lg" fullWidth onClick={() => void loginWithDiscord(next).catch((error) => setFailure({ code: "server_error", message: error instanceof Error ? error.message : "Discord sign-in is unavailable." }))} leftIcon={<DiscordMark />}>
                   Continue with Discord
                 </Button>
               ) : (
-                <button type="button" disabled className="flex h-12 w-full cursor-not-allowed items-center justify-center gap-2 rounded-xl border border-border bg-surface-2/60 text-sm font-medium text-subtle" aria-disabled title="Discord sign-in becomes available once the backend is deployed in production mode">
+                <button type="button" disabled className="flex h-12 w-full cursor-not-allowed items-center justify-center gap-2 rounded-xl border border-border bg-surface-2/60 text-sm font-medium text-subtle" aria-disabled title={IS_PRODUCTION ? "Discord OAuth is not configured by the production API." : "Discord sign-in is unavailable in the local demo."}>
                   <DiscordMark />
                   Continue with Discord
-                  <span className="rounded-md bg-surface-3 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide">Unavailable in demo</span>
+                  <span className="rounded-md bg-surface-3 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide">{IS_PRODUCTION ? "Not configured" : "Unavailable in demo"}</span>
                 </button>
               )}
 
@@ -228,7 +234,7 @@ function LoginScreen() {
 
               {IS_PRODUCTION && (
                 <p className="mt-5 text-center text-[11px] leading-5 text-subtle">
-                  Access requires a valid token issued by the Pride Haven backend. Tokens expire after {APP_CONFIG.auth.accessTokenTtlMinutes} minutes and can be revoked by administrators at any time.
+                  Sign-in is verified by the Pride Haven API. This portal never stores session credentials in browser storage.
                 </p>
               )}
             </>

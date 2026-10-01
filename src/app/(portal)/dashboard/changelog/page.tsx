@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { Archive, BookOpen, CheckCircle2, Clock3, GitBranch, MinusCircle, Pencil, Plus, PlusCircle, ShieldCheck, Sparkles, Trash2, Wrench } from "lucide-react";
-import { DASHBOARD_VERSION } from "@/config/app.config";
+import { DASHBOARD_VERSION, IS_PRODUCTION } from "@/config/app.config";
 import { BUILT_IN_LOG } from "@/data/changelog-legacy";
 import { DEVELOPMENT_CATEGORIES, newestChangesFirst, type DevelopmentLogEntry, type DevelopmentLogInput } from "@/lib/development-log";
 import type { ChangelogCategory } from "@/lib/types";
@@ -56,10 +56,13 @@ function DevelopmentLog() {
 
   const reload = useCallback(() => {
     changelogService.list().then((rows) => { setEntries(rows); setError(null); })
-      .catch((cause) => { setError(cause instanceof Error ? cause.message : "The development log is unavailable."); setEntries((prev) => prev ?? []); });
+      .catch((cause) => { setError(cause instanceof Error ? cause.message : "The development log is unavailable."); });
   }, []);
   useEffect(() => { reload(); }, [reload]);
-  const timeline = useMemo(() => newestChangesFirst([...new Map([...BUILT_IN_LOG, ...(entries ?? [])].map((entry) => [entry.id, entry])).values()].filter((entry) => entry.status === "published")), [entries]);
+  const timeline = useMemo(() => {
+    const seed = IS_PRODUCTION ? [] : BUILT_IN_LOG;
+    return newestChangesFirst([...new Map([...seed, ...(entries ?? [])].map((entry) => [entry.id, entry])).values()].filter((entry) => entry.status === "published"));
+  }, [entries]);
   const unpublished = useMemo(() => newestChangesFirst((entries ?? []).filter((entry) => entry.status !== "published")), [entries]);
 
   const changeStatus = async (entry: DevelopmentLogEntry, status: DevelopmentLogEntry["status"]) => {
@@ -76,7 +79,7 @@ function DevelopmentLog() {
     <Card padding="sm" className="mb-6 border-accent/20 bg-accent/5"><div className="flex items-start gap-3"><BookOpen className="mt-0.5 h-5 w-5 shrink-0 text-accent" /><div><h2 className="text-sm font-semibold text-fg">A living timeline, not a release archive</h2><p className="mt-0.5 text-sm leading-6 text-muted">The earlier dashboard existed around February–June 2026, but its individual changes were not preserved. Built-in V2 context below has no confirmed date or time. New entries are timestamped by the server when recorded.</p></div></div></Card>
     {error && <ErrorState compact title="Couldn't load changes" description={error} onRetry={reload} className="mb-5" />}
     {actionError && !deleting && <p role="alert" className="mb-4 text-sm text-danger">{actionError}</p>}
-    {!entries ? <div className="space-y-3">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-32 w-full rounded-2xl" />)}</div> : (
+    {!entries ? error ? null : <div className="space-y-3">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-32 w-full rounded-2xl" />)}</div> : (
       <>
         <ol aria-label="Development timeline — newest first" className="relative space-y-4 before:absolute before:bottom-5 before:left-[15px] before:top-4 before:w-px before:bg-border-strong">
           {timeline.map((entry) => <li key={entry.id} className="relative pl-10">
