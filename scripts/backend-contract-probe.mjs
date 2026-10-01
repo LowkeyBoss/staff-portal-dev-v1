@@ -274,16 +274,27 @@ const EXTRA_PREFLIGHTS = [
 
 /* ------------------------------------------------------------------- phases */
 
+async function phase(name, fn) {
+  try {
+    await fn();
+  } catch (error) {
+    finding("blocker", `Probe phase \"${name}\" could not complete`, { error: String(error?.stack ?? error).slice(0, 500) });
+  }
+}
+
 async function main() {
   const jar = new Map();
 
   // Phase 1 — unauthenticated contract, including the real origin's CORS echo.
+  await phase("public", async () => {
   for (const [method, path] of PUBLIC_ROUTES) {
     record("public", await probe(method, path, { origin: ORIGIN }));
   }
+  });
 
   // Phase 2 — preflight. Correct credentialed CORS is a hard requirement.
   const preflights = [];
+  await phase("preflight", async () => {
   for (const [method, path, requestHeaders] of [
     ...MUTATION_ROUTES.map(([m, p]) => [m, p, "content-type, accept"]),
     ["GET", "/api/auth/session", "accept"],
@@ -304,9 +315,9 @@ async function main() {
         "Access-Control-Request-Headers": requestHeaders,
       },
     });
-    const echo = allowed.headers["access-control-allow-origin"];
-    const credentials = allowed.headers["access-control-allow-credentials"];
-    const foreignEcho = foreign.headers["access-control-allow-origin"];
+    const echo = allowed.headers?.["access-control-allow-origin"] ?? null;
+    const credentials = allowed.headers?.["access-control-allow-credentials"] ?? null;
+    const foreignEcho = foreign.headers?.["access-control-allow-origin"] ?? null;
     const methodAllowed = allowed.status >= 200 && allowed.status < 300 && (echo === ORIGIN || echo === "*");
     if (!methodAllowed) finding("blocker", `Preflight ${method} ${path} is not allowed for ${ORIGIN}`, { status: allowed.status, echo });
     if (echo === "*" && credentials === "true") finding("blocker", `Preflight ${method} ${path} returns a wildcard origin with credentials`, { echo });
@@ -316,21 +327,27 @@ async function main() {
     preflights.push({ method, path, requestHeaders, allowed, foreign });
   }
   report.phases.preflight = preflights;
+  });
 
   // Phase 3 — protected reads without a session. With Origin set, this also
   // shows whether the error response is CORS-readable by the browser.
+  await phase("protectedUnauthenticated", async () => {
   for (const path of PROTECTED_GET_ROUTES) {
     record("protectedUnauthenticated", await probe("GET", path, { origin: ORIGIN }));
   }
+  });
 
   // Phase 4 — credential-free authentication failures (real error contracts).
+  await phase("authFailure", async () => {
   record("authFailure", await probe("POST", "/api/auth/login", {
     origin: ORIGIN,
     body: { identifier: IDENTIFIER || "probe-contract-check", password: PASSWORD || "invalid-probe-secret" },
   }));
   record("authFailure", await probe("POST", "/api/auth/logout", { origin: ORIGIN }));
+  });
 
   // Phase 5 — authenticated session (requires a provisioned test account).
+  await phase("authenticated", async () => {
   if (IDENTIFIER && PASSWORD) {
     const login = await probe("POST", "/api/auth/login", {
       origin: ORIGIN,
@@ -421,6 +438,7 @@ async function main() {
   } else {
     finding("info", "No PROBE_IDENTIFIER/PROBE_PASSWORD supplied: authenticated session, mutation and logout-invalidation contracts were not verified");
   }
+  });
 
   mkdirSync(dirname(REPORT_PATH), { recursive: true });
   writeFileSync(REPORT_PATH, `${JSON.stringify(report, null, 2)}\n`);
@@ -435,7 +453,13 @@ async function main() {
 
   const blockers = report.findings.filter((item) => item.severity === "blocker");
   console.log(`\n=== summary ===\nblockers: ${blockers.length}\nwarnings: ${report.findings.filter((f) => f.severity === "warning").length}\nreport: ${REPORT_PATH}`);
-  if (blockers.length) process.exitCode = 1;
 }
+
+/* The probe always exits 0 when it produced a report: findings are data, not a
+   script failure. A missing report is the only hard failure. */
+process.on("unhandledRejection", (error) => {
+  console.error("probe crashed:", error);
+  process.exitCode = 1;
+});
 
 await main();

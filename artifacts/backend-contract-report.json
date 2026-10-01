@@ -1,0 +1,861 @@
+{
+  "generatedAt": "2026-10-01T09:57:44.173Z",
+  "api": "https://pride-portal-backend-v1-eta.vercel.app",
+  "frontendOrigin": "https://staff-portal-dev-v1.vercel.app",
+  "foreignOrigin": "https://probe.invalid",
+  "authenticatedAccountSupplied": false,
+  "phases": {
+    "public": [
+      {
+        "method": "GET",
+        "path": "/api/health",
+        "status": null,
+        "networkError": "fetch failed",
+        "ms": 51
+      },
+      {
+        "method": "GET",
+        "path": "/api/auth/session",
+        "status": null,
+        "networkError": "fetch failed",
+        "ms": 5
+      },
+      {
+        "method": "GET",
+        "path": "/api/auth/discord",
+        "status": null,
+        "networkError": "fetch failed",
+        "ms": 4
+      },
+      {
+        "method": "GET",
+        "path": "/api/public/applications",
+        "status": null,
+        "networkError": "fetch failed",
+        "ms": 4
+      }
+    ],
+    "preflight": [
+      {
+        "method": "POST",
+        "path": "/api/auth/login",
+        "requestHeaders": "content-type, accept",
+        "allowed": {
+          "method": "OPTIONS",
+          "path": "/api/auth/login",
+          "status": null,
+          "networkError": "fetch failed",
+          "ms": 4
+        },
+        "foreign": {
+          "method": "OPTIONS",
+          "path": "/api/auth/login",
+          "status": null,
+          "networkError": "fetch failed",
+          "ms": 3
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/api/auth/logout",
+        "requestHeaders": "content-type, accept",
+        "allowed": {
+          "method": "OPTIONS",
+          "path": "/api/auth/logout",
+          "status": null,
+          "networkError": "fetch failed",
+          "ms": 4
+        },
+        "foreign": {
+          "method": "OPTIONS",
+          "path": "/api/auth/logout",
+          "status": null,
+          "networkError": "fetch failed",
+          "ms": 4
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/api/auth/password",
+        "requestHeaders": "content-type, accept",
+        "allowed": {
+          "method": "OPTIONS",
+          "path": "/api/auth/password",
+          "status": null,
+          "networkError": "fetch failed",
+          "ms": 5
+        },
+        "foreign": {
+          "method": "OPTIONS",
+          "path": "/api/auth/password",
+          "status": null,
+          "networkError": "fetch failed",
+          "ms": 5
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/api/auth/session/renew",
+        "requestHeaders": "content-type, accept",
+        "allowed": {
+          "method": "OPTIONS",
+          "path": "/api/auth/session/renew",
+          "status": null,
+          "networkError": "fetch failed",
+          "ms": 3
+        },
+        "foreign": {
+          "method": "OPTIONS",
+          "path": "/api/auth/session/renew",
+          "status": null,
+          "networkError": "fetch failed",
+          "ms": 4
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/api/auth/impersonation",
+        "requestHeaders": "content-type, accept",
+        "allowed": {
+          "method": "OPTIONS",
+          "path": "/api/auth/impersonation",
+          "status": null,
+          "networkError": "fetch failed",
+          "ms": 4
+        },
+        "foreign": {
+          "method": "OPTIONS",
+          "path": "/api/auth/impersonation",
+          "status": null,
+          "networkError": "fetch failed",
+          "ms": 4
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/api/auth/sessions",
+        "requestHeaders": "content-type, accept",
+        "allowed": {
+          "method": "OPTIONS",
+          "path": "/api/auth/sessions",
+          "status": null,
+          "networkError": "fetch failed",
+          "ms": 4
+        },
+        "foreign": {
+          "method": "OPTIONS",
+          "path": "/api/auth/sessions",
+          "status": null,
+          "networkError": "fetch failed",
+          "ms": 3
+        }
+      },
+      {
+        "method": "PATCH",
+        "path": "/api/staff/PH-0001",
+        "requestHeaders": "content-type, accept",
+        "allowed": {
+          "method": "OPTIONS",
+          "path": "/api/staff/PH-0001",
+          "status": null,
+          "networkError": "fetch failed",
+          "ms": 3
+        },
+        "foreign": {
+          "method": "OPTIONS",
+          "path": "/api/staff/PH-0001",
+          "status": null,
+          "networkError": "fetch failed",
+          "ms": 3
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/api/evaluations",
+        "requestHeaders": "content-type, accept",
+        "allowed": {
+          "method": "OPTIONS",
+          "path": "/api/evaluations",
+          "status": null,
+          "networkError": "fetch failed",
+          "ms": 4
+        },
+        "foreign": {
+          "method": "OPTIONS",
+          "path": "/api/evaluations",
+          "status": null,
+          "networkError": "fetch failed",
+          "ms": 5
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/api/training/assignments",
+        "requestHeaders": "content-type, accept",
+        "allowed": {
+          "method": "OPTIONS",
+          "path": "/api/training/assignments",
+          "status": null,
+          "networkError": "fetch failed",
+          "ms": 4
+        },
+        "foreign": {
+          "method": "OPTIONS",
+          "path": "/api/training/assignments",
+          "status": null,
+          "networkError": "fetch failed",
+          "ms": 3
+        }
+      },
+      {
+        "method": "PUT",
+        "path": "/api/permissions",
+        "requestHeaders": "content-type, accept",
+        "allowed": {
+          "method": "OPTIONS",
+          "path": "/api/permissions",
+          "status": null,
+          "networkError": "fetch failed",
+          "ms": 3
+        },
+        "foreign": {
+          "method": "OPTIONS",
+          "path": "/api/permissions",
+          "status": null,
+          "networkError": "fetch failed",
+          "ms": 5
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/api/auth/session",
+        "requestHeaders": "accept",
+        "allowed": {
+          "method": "OPTIONS",
+          "path": "/api/auth/session",
+          "status": null,
+          "networkError": "fetch failed",
+          "ms": 3
+        },
+        "foreign": {
+          "method": "OPTIONS",
+          "path": "/api/auth/session",
+          "status": null,
+          "networkError": "fetch failed",
+          "ms": 4
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/api/staff",
+        "requestHeaders": "accept",
+        "allowed": {
+          "method": "OPTIONS",
+          "path": "/api/staff",
+          "status": null,
+          "networkError": "fetch failed",
+          "ms": 4
+        },
+        "foreign": {
+          "method": "OPTIONS",
+          "path": "/api/staff",
+          "status": null,
+          "networkError": "fetch failed",
+          "ms": 4
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/api/documents",
+        "requestHeaders": "content-type, accept",
+        "allowed": {
+          "method": "OPTIONS",
+          "path": "/api/documents",
+          "status": null,
+          "networkError": "fetch failed",
+          "ms": 5
+        },
+        "foreign": {
+          "method": "OPTIONS",
+          "path": "/api/documents",
+          "status": null,
+          "networkError": "fetch failed",
+          "ms": 3
+        }
+      },
+      {
+        "method": "PATCH",
+        "path": "/api/calendar-events",
+        "requestHeaders": "content-type, accept, if-match",
+        "allowed": {
+          "method": "OPTIONS",
+          "path": "/api/calendar-events",
+          "status": null,
+          "networkError": "fetch failed",
+          "ms": 3
+        },
+        "foreign": {
+          "method": "OPTIONS",
+          "path": "/api/calendar-events",
+          "status": null,
+          "networkError": "fetch failed",
+          "ms": 4
+        }
+      },
+      {
+        "method": "DELETE",
+        "path": "/api/backgrounds/PH-BG-1",
+        "requestHeaders": "content-type, accept",
+        "allowed": {
+          "method": "OPTIONS",
+          "path": "/api/backgrounds/PH-BG-1",
+          "status": null,
+          "networkError": "fetch failed",
+          "ms": 3
+        },
+        "foreign": {
+          "method": "OPTIONS",
+          "path": "/api/backgrounds/PH-BG-1",
+          "status": null,
+          "networkError": "fetch failed",
+          "ms": 3
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/api/backgrounds/upload",
+        "requestHeaders": "content-type",
+        "allowed": {
+          "method": "OPTIONS",
+          "path": "/api/backgrounds/upload",
+          "status": null,
+          "networkError": "fetch failed",
+          "ms": 4
+        },
+        "foreign": {
+          "method": "OPTIONS",
+          "path": "/api/backgrounds/upload",
+          "status": null,
+          "networkError": "fetch failed",
+          "ms": 3
+        }
+      }
+    ],
+    "protectedUnauthenticated": [
+      {
+        "method": "GET",
+        "path": "/api/auth/sessions",
+        "status": null,
+        "networkError": "fetch failed",
+        "ms": 3
+      },
+      {
+        "method": "GET",
+        "path": "/api/auth/login-history",
+        "status": null,
+        "networkError": "fetch failed",
+        "ms": 3
+      },
+      {
+        "method": "GET",
+        "path": "/api/admin/sessions",
+        "status": null,
+        "networkError": "fetch failed",
+        "ms": 4
+      },
+      {
+        "method": "GET",
+        "path": "/api/admin/login-history",
+        "status": null,
+        "networkError": "fetch failed",
+        "ms": 4
+      },
+      {
+        "method": "GET",
+        "path": "/api/staff",
+        "status": null,
+        "networkError": "fetch failed",
+        "ms": 4
+      },
+      {
+        "method": "GET",
+        "path": "/api/staff/history",
+        "status": null,
+        "networkError": "fetch failed",
+        "ms": 3
+      },
+      {
+        "method": "GET",
+        "path": "/api/staff/administration",
+        "status": null,
+        "networkError": "fetch failed",
+        "ms": 4
+      },
+      {
+        "method": "GET",
+        "path": "/api/staff-records",
+        "status": null,
+        "networkError": "fetch failed",
+        "ms": 3
+      },
+      {
+        "method": "GET",
+        "path": "/api/records",
+        "status": null,
+        "networkError": "fetch failed",
+        "ms": 4
+      },
+      {
+        "method": "GET",
+        "path": "/api/evaluations",
+        "status": null,
+        "networkError": "fetch failed",
+        "ms": 3
+      },
+      {
+        "method": "GET",
+        "path": "/api/evaluations/templates",
+        "status": null,
+        "networkError": "fetch failed",
+        "ms": 4
+      },
+      {
+        "method": "GET",
+        "path": "/api/training",
+        "status": null,
+        "networkError": "fetch failed",
+        "ms": 4
+      },
+      {
+        "method": "GET",
+        "path": "/api/training/catalog",
+        "status": null,
+        "networkError": "fetch failed",
+        "ms": 3
+      },
+      {
+        "method": "GET",
+        "path": "/api/training/assignments",
+        "status": null,
+        "networkError": "fetch failed",
+        "ms": 3
+      },
+      {
+        "method": "GET",
+        "path": "/api/documents",
+        "status": null,
+        "networkError": "fetch failed",
+        "ms": 3
+      },
+      {
+        "method": "GET",
+        "path": "/api/documents/bookmarks",
+        "status": null,
+        "networkError": "fetch failed",
+        "ms": 3
+      },
+      {
+        "method": "GET",
+        "path": "/api/documents/revisions",
+        "status": null,
+        "networkError": "fetch failed",
+        "ms": 3
+      },
+      {
+        "method": "GET",
+        "path": "/api/applications",
+        "status": null,
+        "networkError": "fetch failed",
+        "ms": 4
+      },
+      {
+        "method": "GET",
+        "path": "/api/applications/submissions",
+        "status": null,
+        "networkError": "fetch failed",
+        "ms": 3
+      },
+      {
+        "method": "GET",
+        "path": "/api/applications/privacy",
+        "status": null,
+        "networkError": "fetch failed",
+        "ms": 4
+      },
+      {
+        "method": "GET",
+        "path": "/api/calendar-events",
+        "status": null,
+        "networkError": "fetch failed",
+        "ms": 3
+      },
+      {
+        "method": "GET",
+        "path": "/api/notifications",
+        "status": null,
+        "networkError": "fetch failed",
+        "ms": 3
+      },
+      {
+        "method": "GET",
+        "path": "/api/permissions",
+        "status": null,
+        "networkError": "fetch failed",
+        "ms": 3
+      },
+      {
+        "method": "GET",
+        "path": "/api/permissions/effective",
+        "status": null,
+        "networkError": "fetch failed",
+        "ms": 4
+      },
+      {
+        "method": "GET",
+        "path": "/api/permissions/targets",
+        "status": null,
+        "networkError": "fetch failed",
+        "ms": 3
+      },
+      {
+        "method": "GET",
+        "path": "/api/audit",
+        "status": null,
+        "networkError": "fetch failed",
+        "ms": 3
+      },
+      {
+        "method": "GET",
+        "path": "/api/settings",
+        "status": null,
+        "networkError": "fetch failed",
+        "ms": 3
+      },
+      {
+        "method": "GET",
+        "path": "/api/backgrounds",
+        "status": null,
+        "networkError": "fetch failed",
+        "ms": 4
+      },
+      {
+        "method": "GET",
+        "path": "/api/changelogs",
+        "status": null,
+        "networkError": "fetch failed",
+        "ms": 4
+      },
+      {
+        "method": "GET",
+        "path": "/api/teams",
+        "status": null,
+        "networkError": "fetch failed",
+        "ms": 4
+      },
+      {
+        "method": "GET",
+        "path": "/api/announcements",
+        "status": null,
+        "networkError": "fetch failed",
+        "ms": 5
+      },
+      {
+        "method": "GET",
+        "path": "/api/requests",
+        "status": null,
+        "networkError": "fetch failed",
+        "ms": 3
+      },
+      {
+        "method": "GET",
+        "path": "/api/suggestions",
+        "status": null,
+        "networkError": "fetch failed",
+        "ms": 4
+      },
+      {
+        "method": "GET",
+        "path": "/api/analytics",
+        "status": null,
+        "networkError": "fetch failed",
+        "ms": 3
+      },
+      {
+        "method": "GET",
+        "path": "/api/dashboard",
+        "status": null,
+        "networkError": "fetch failed",
+        "ms": 4
+      },
+      {
+        "method": "GET",
+        "path": "/api/search",
+        "status": null,
+        "networkError": "fetch failed",
+        "ms": 3
+      }
+    ],
+    "authFailure": [
+      {
+        "method": "POST",
+        "path": "/api/auth/login",
+        "status": null,
+        "networkError": "fetch failed",
+        "ms": 5
+      },
+      {
+        "method": "POST",
+        "path": "/api/auth/logout",
+        "status": null,
+        "networkError": "fetch failed",
+        "ms": 4
+      }
+    ]
+  },
+  "findings": [
+    {
+      "severity": "blocker",
+      "message": "Preflight POST /api/auth/login is not allowed for https://staff-portal-dev-v1.vercel.app",
+      "detail": {
+        "status": null,
+        "echo": null
+      }
+    },
+    {
+      "severity": "warning",
+      "message": "Preflight POST /api/auth/login does not send Access-Control-Allow-Credentials: true",
+      "detail": {
+        "credentials": null
+      }
+    },
+    {
+      "severity": "blocker",
+      "message": "Preflight POST /api/auth/logout is not allowed for https://staff-portal-dev-v1.vercel.app",
+      "detail": {
+        "status": null,
+        "echo": null
+      }
+    },
+    {
+      "severity": "warning",
+      "message": "Preflight POST /api/auth/logout does not send Access-Control-Allow-Credentials: true",
+      "detail": {
+        "credentials": null
+      }
+    },
+    {
+      "severity": "blocker",
+      "message": "Preflight POST /api/auth/password is not allowed for https://staff-portal-dev-v1.vercel.app",
+      "detail": {
+        "status": null,
+        "echo": null
+      }
+    },
+    {
+      "severity": "warning",
+      "message": "Preflight POST /api/auth/password does not send Access-Control-Allow-Credentials: true",
+      "detail": {
+        "credentials": null
+      }
+    },
+    {
+      "severity": "blocker",
+      "message": "Preflight POST /api/auth/session/renew is not allowed for https://staff-portal-dev-v1.vercel.app",
+      "detail": {
+        "status": null,
+        "echo": null
+      }
+    },
+    {
+      "severity": "warning",
+      "message": "Preflight POST /api/auth/session/renew does not send Access-Control-Allow-Credentials: true",
+      "detail": {
+        "credentials": null
+      }
+    },
+    {
+      "severity": "blocker",
+      "message": "Preflight POST /api/auth/impersonation is not allowed for https://staff-portal-dev-v1.vercel.app",
+      "detail": {
+        "status": null,
+        "echo": null
+      }
+    },
+    {
+      "severity": "warning",
+      "message": "Preflight POST /api/auth/impersonation does not send Access-Control-Allow-Credentials: true",
+      "detail": {
+        "credentials": null
+      }
+    },
+    {
+      "severity": "blocker",
+      "message": "Preflight POST /api/auth/sessions is not allowed for https://staff-portal-dev-v1.vercel.app",
+      "detail": {
+        "status": null,
+        "echo": null
+      }
+    },
+    {
+      "severity": "warning",
+      "message": "Preflight POST /api/auth/sessions does not send Access-Control-Allow-Credentials: true",
+      "detail": {
+        "credentials": null
+      }
+    },
+    {
+      "severity": "blocker",
+      "message": "Preflight PATCH /api/staff/PH-0001 is not allowed for https://staff-portal-dev-v1.vercel.app",
+      "detail": {
+        "status": null,
+        "echo": null
+      }
+    },
+    {
+      "severity": "warning",
+      "message": "Preflight PATCH /api/staff/PH-0001 does not send Access-Control-Allow-Credentials: true",
+      "detail": {
+        "credentials": null
+      }
+    },
+    {
+      "severity": "blocker",
+      "message": "Preflight POST /api/evaluations is not allowed for https://staff-portal-dev-v1.vercel.app",
+      "detail": {
+        "status": null,
+        "echo": null
+      }
+    },
+    {
+      "severity": "warning",
+      "message": "Preflight POST /api/evaluations does not send Access-Control-Allow-Credentials: true",
+      "detail": {
+        "credentials": null
+      }
+    },
+    {
+      "severity": "blocker",
+      "message": "Preflight POST /api/training/assignments is not allowed for https://staff-portal-dev-v1.vercel.app",
+      "detail": {
+        "status": null,
+        "echo": null
+      }
+    },
+    {
+      "severity": "warning",
+      "message": "Preflight POST /api/training/assignments does not send Access-Control-Allow-Credentials: true",
+      "detail": {
+        "credentials": null
+      }
+    },
+    {
+      "severity": "blocker",
+      "message": "Preflight PUT /api/permissions is not allowed for https://staff-portal-dev-v1.vercel.app",
+      "detail": {
+        "status": null,
+        "echo": null
+      }
+    },
+    {
+      "severity": "warning",
+      "message": "Preflight PUT /api/permissions does not send Access-Control-Allow-Credentials: true",
+      "detail": {
+        "credentials": null
+      }
+    },
+    {
+      "severity": "blocker",
+      "message": "Preflight GET /api/auth/session is not allowed for https://staff-portal-dev-v1.vercel.app",
+      "detail": {
+        "status": null,
+        "echo": null
+      }
+    },
+    {
+      "severity": "warning",
+      "message": "Preflight GET /api/auth/session does not send Access-Control-Allow-Credentials: true",
+      "detail": {
+        "credentials": null
+      }
+    },
+    {
+      "severity": "blocker",
+      "message": "Preflight GET /api/staff is not allowed for https://staff-portal-dev-v1.vercel.app",
+      "detail": {
+        "status": null,
+        "echo": null
+      }
+    },
+    {
+      "severity": "warning",
+      "message": "Preflight GET /api/staff does not send Access-Control-Allow-Credentials: true",
+      "detail": {
+        "credentials": null
+      }
+    },
+    {
+      "severity": "blocker",
+      "message": "Preflight POST /api/documents is not allowed for https://staff-portal-dev-v1.vercel.app",
+      "detail": {
+        "status": null,
+        "echo": null
+      }
+    },
+    {
+      "severity": "warning",
+      "message": "Preflight POST /api/documents does not send Access-Control-Allow-Credentials: true",
+      "detail": {
+        "credentials": null
+      }
+    },
+    {
+      "severity": "blocker",
+      "message": "Preflight PATCH /api/calendar-events is not allowed for https://staff-portal-dev-v1.vercel.app",
+      "detail": {
+        "status": null,
+        "echo": null
+      }
+    },
+    {
+      "severity": "warning",
+      "message": "Preflight PATCH /api/calendar-events does not send Access-Control-Allow-Credentials: true",
+      "detail": {
+        "credentials": null
+      }
+    },
+    {
+      "severity": "blocker",
+      "message": "Preflight DELETE /api/backgrounds/PH-BG-1 is not allowed for https://staff-portal-dev-v1.vercel.app",
+      "detail": {
+        "status": null,
+        "echo": null
+      }
+    },
+    {
+      "severity": "warning",
+      "message": "Preflight DELETE /api/backgrounds/PH-BG-1 does not send Access-Control-Allow-Credentials: true",
+      "detail": {
+        "credentials": null
+      }
+    },
+    {
+      "severity": "blocker",
+      "message": "Preflight POST /api/backgrounds/upload is not allowed for https://staff-portal-dev-v1.vercel.app",
+      "detail": {
+        "status": null,
+        "echo": null
+      }
+    },
+    {
+      "severity": "warning",
+      "message": "Preflight POST /api/backgrounds/upload does not send Access-Control-Allow-Credentials: true",
+      "detail": {
+        "credentials": null
+      }
+    },
+    {
+      "severity": "info",
+      "message": "No PROBE_IDENTIFIER/PROBE_PASSWORD supplied: authenticated session, mutation and logout-invalidation contracts were not verified"
+    }
+  ]
+}

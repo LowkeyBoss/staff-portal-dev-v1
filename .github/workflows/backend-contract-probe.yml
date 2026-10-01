@@ -1,5 +1,12 @@
 name: Backend contract probe
 
+# Verifies the live Pride Haven API contract from a network location that can
+# reach it (GitHub-hosted runners). Results are published to the `probe-report`
+# branch and as a check-run summary so they can be read without log access.
+#
+# Add PROBE_IDENTIFIER / PROBE_PASSWORD repository secrets to include the
+# authenticated session, mutation and logout-invalidation phases.
+
 on:
   workflow_dispatch:
   push:
@@ -8,7 +15,8 @@ on:
       - "scripts/backend-contract-probe.mjs"
 
 permissions:
-  contents: read
+  contents: write
+  checks: write
 
 jobs:
   probe:
@@ -18,7 +26,85 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Smoke check network reachability
-        run: node /tmp/none 2>/dev/null || node -e "fetch('https://pride-portal-backend-v1-eta.vercel.app/api/health').then(r=>r.text()).then(t=>console.log('SMOKE',r?.status,t)).catch(e=>console.log('SMOKE FAIL',e.message))"
+
       - name: Run backend contract probe
+        env:
+          PROBE_API_URL: ${{ vars.PROBE_API_URL || 'https://pride-portal-backend-v1-eta.vercel.app' }}
+          PROBE_FRONTEND_ORIGIN: ${{ vars.PROBE_FRONTEND_ORIGIN || 'https://staff-portal-dev-v1.vercel.app' }}
+          PROBE_IDENTIFIER: ${{ secrets.PROBE_IDENTIFIER }}
+          PROBE_PASSWORD: ${{ secrets.PROBE_PASSWORD }}
+          PROBE_REPORT: artifacts/backend-contract-report.json
         run: node scripts/backend-contract-probe.mjs
+
+      - name: Summarise findings
+        if: always()
+        run: |
+          node -e '
+            const fs = require("fs");
+            const report = JSON.parse(fs.readFileSync("artifacts/backend-contract-report.json", "utf8"));
+            const lines = [];
+            lines.push(`# Backend contract probe — ${report.generatedAt}`);
+            lines.push("");
+            lines.push(`API: ${report.api}`);
+            lines.push(`Frontend origin: ${report.frontendOrigin}`);
+            lines.push(`Authenticated account supplied: ${report.authenticatedAccountSupplied}`);
+            lines.push("");
+            lines.push("## Findings");
+            for (const f of report.findings) lines.push(`- **${f.severity}** ${f.message}${f.detail ? " — " + JSON.stringify(f.detail) : ""}`);
+            const table = [];
+            for (const [area, entries] of Object.entries(report.phases)) {
+              if (!Array.isArray(entries)) continue;
+              for (const entry of entries) {
+                if (area === "preflight") {
+                  table.push(`| ${area} | ${entry.method} ${entry.path} | ${entry.allowed?.status} | ${entry.allowed?.headers?.["access-control-allow-origin"] ?? "-"} | ${entry.foreign?.headers?.["access-control-allow-origin"] ?? "-"} |`);
+                } else {
+                  table.push(`| ${area} | ${entry.method ?? ""} ${entry.path ?? ""} | ${entry.status} | ${entry.code ?? "-"} |`);
+                }
+              }
+            }
+            lines.push("");
+            lines.push("## Route results");
+            lines.push("| Phase | Route | Status | Code / allowed origin | Foreign origin |");
+            lines.push("| --- | --- | --- | --- | --- |");
+            lines.push(...table);
+            fs.writeFileSync("artifacts/backend-contract-summary.md", lines.join("\n") + "\n");
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY ?? "/dev/null", lines.join("\n") + "\n");
+          '
+
+      - name: Publish report branch
+        if: always()
+        continue-on-error: true
+        run: |
+          git config user.name "backend-contract-probe"
+          git config user.email "actions@users.noreply.github.com"
+          git checkout -B probe-report
+          git add -f artifacts/backend-contract-report.json artifacts/backend-contract-summary.md
+          git commit -m "Backend contract probe report ${GITHUB_RUN_ID}" || true
+          git push -f origin HEAD:probe-report
+
+      - name: Publish report check run
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const summary = fs.readFileSync("artifacts/backend-contract-summary.md", "utf8").slice(0, 65000);
+            const payload = {
+              name: "backend-contract-probe",
+              head_sha: process.env.GITHUB_SHA,
+              status: "completed",
+              conclusion: "neutral",
+              output: { title: "Backend contract probe", summary },
+            };
+            fetch(`https://api.github.com/repos/${process.env.GITHUB_REPOSITORY}/check-runs`, {
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${process.env.GH_TOKEN}`,
+                Accept: "application/vnd.github+json",
+                "X-GitHub-Api-Version": "2022-11-28",
+              },
+              body: JSON.stringify(payload),
+            }).then(async (response) => console.log("check-run", response.status, await response.text()));
+          '
