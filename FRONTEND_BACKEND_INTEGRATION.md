@@ -91,7 +91,7 @@ Highlights that changed frontend behaviour or expectations:
 | `GET /api/auth/me`, `/api/resources`, `/api/handbook`, `/api/mentorship`, `/api/moderation`, `/api/birthdays`, `/api/activity`, `/api/questions`, `/api/forms`, `/api/notifications/preferences`, `/api/reports` → `404` | The frontend must not depend on these; the ones without a verified alternative remain explicitly unavailable. |
 | `POST /api/staff/administration` → `401` but `GET` → `405` | Administration is a PATCH/POST surface; reads must use `/staff` and `/staff/:id`. |
 | `GET /api/staff/PH-0001` and `/api/staff/:id` → `401` | A real per-staff profile route exists, which the session bootstrap can use to load rank/role. |
-| `/api/setup`, `/api/bootstrap`, `/api/init`, `/api/seed`, `/api/auth/register`, `/api/register`, `/api/auth/reset`, `/api/auth/forgot-password` → `404` | The deployment exposes **no unauthenticated administrative or account-provisioning surface**. There is therefore no supported way to unblock blocker #2 without either existing credentials or operator access to the backend's own seeding path. |
+| `/api/setup`, `/api/bootstrap`, `/api/init`, `/api/seed`, `/api/auth/register`, `/api/register`, `/api/auth/reset`, `/api/auth/forgot-password` → `404` | The deployment exposes **no unauthenticated administrative or account-provisioning surface**. There is therefore no supported way to unblock blocker #3 (the missing test account) without either existing credentials or operator access to the backend's own seeding path. |
 | `GET /api/public/applications` → `200 {"items":[]}`; `/api/public/applications?slug=…` → `404 {"error":"Application not found.","code":"not_found"}` | The public applications response still does not match the frontend's `ApplicationPublicState` DTO, and there is no published-aggregate route. The adapter continues to reject it as `invalid_response` and shows no application state. |
 
 ## Live connection diagnosis (2026-10-01, after the Vercel variables were configured)
@@ -208,7 +208,7 @@ against the live backend in this pass.
 | Contract probe, run 36854370018 (same build, branch-alias origin) | Every CORS check fails; preflights `403`; `POST /api/auth/login` → `403 {"error":"Origin is not allowed.","code":"forbidden"}` |
 | Browser run 36854370036 (branch alias) | `net::ERR_FAILED`, CORS policy console error naming both origins, login page renders the transport message — the reported failure reproduced |
 | Browser run 36854567688 (production alias, after restore) | `GET /api/auth/session` `200` with the origin echoed, `POST /api/auth/login` `401`, no failed requests, no CORS console output |
-| Authenticated contract, authorization, mutations, logout revocation, dashboard initialisation | **Not executed** — no provisioned test account (blocker #2) |
+| Authenticated contract, authorization, mutations, logout revocation, dashboard initialisation | **Not executed** — no provisioned test account (blocker #3) |
 
 ## Remaining work to reach production
 
@@ -217,7 +217,7 @@ against the live backend in this pass.
    frontend must be added to the backend's origin configuration first; until then the browser will
    block every call and the login page will show the transport error. Do not work around it in the
    frontend.
-2. **Provision a test account** (blocker #2) and add `PROBE_IDENTIFIER`/`PROBE_PASSWORD` as
+2. **Provision a test account** (blocker #3) and add `PROBE_IDENTIFIER`/`PROBE_PASSWORD` as
    repository secrets. Both workflows then verify, without further code changes:
    authenticated `/auth/session` shape, real cookie round-trip, CSRF enforcement severity,
    authorization outcomes per account, mutation DTOs, logout revocation and dashboard initialisation.
