@@ -639,6 +639,36 @@ async function probeAuthenticated() {
   }
 }
 
+/**
+ * Confirms which API base the *deployed* frontend bundle was built with. A
+ * production deployment whose bundle has no NEXT_PUBLIC_API_URL fails every
+ * request with `api_not_configured`; one built with a demo NEXT_PUBLIC_APP_ENV
+ * would silently run the mock service layer instead of the real API.
+ */
+async function probeFrontendBundle() {
+  try {
+    const page = await fetch(`${FRONTEND_URL}/`, { headers: { Accept: "text/html" } });
+    const html = await page.text();
+    const chunks = [...html.matchAll(/src="(\/_next\/static\/[^"]+\.js)"/g)].map((match) => match[1]).slice(0, 12);
+    let apiBaseFound = false;
+    let demoMarkerFound = false;
+    let demoPasswordFound = false;
+    for (const chunk of chunks) {
+      const response = await fetch(`${FRONTEND_URL}${chunk}`, { headers: { Accept: "application/javascript" } });
+      const body = await response.text();
+      if (body.includes("pride-portal-backend-v1-eta.vercel.app")) apiBaseFound = true;
+      if (body.includes("Demo environment") || body.includes("demoUser")) demoMarkerFound = true;
+      if (body.includes("pridehaven") && body.includes("demoPassword")) demoPasswordFound = true;
+    }
+    record("frontendBundle", { url: `${FRONTEND_URL}/`, chunksChecked: chunks.length, apiBaseFound, demoMarkerFound, demoPasswordFound });
+    if (chunks.length && !apiBaseFound) finding("blocker", "The deployed frontend bundle does not reference the configured API origin: NEXT_PUBLIC_API_URL is missing from the production build");
+    if (demoPasswordFound) finding("blocker", "The deployed frontend bundle still contains demo sign-in credentials");
+    if (demoMarkerFound) finding("warning", "The deployed frontend bundle still contains demo-mode markers (NEXT_PUBLIC_APP_ENV is not production)");
+  } catch (error) {
+    finding("warning", "The deployed frontend bundle could not be inspected", { error: String(error?.message ?? error) });
+  }
+}
+
 /** Confirms the deployed frontend is reachable and which environment label it renders. */
 async function probeFrontendDeployment() {
   for (const path of ["/", "/dashboard"]) {
@@ -667,6 +697,7 @@ async function probeFrontendDeployment() {
 
 async function main() {
   await phase("frontendDeployment", probeFrontendDeployment);
+  await phase("frontendBundle", probeFrontendBundle);
   await phase("public", probePublic);
   await phase("loginValidation", probeLogins);
   await phase("preflight", probePreflight);
