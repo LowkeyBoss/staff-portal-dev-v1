@@ -29,8 +29,7 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Run browser verification
         env:
-          # TEMPORARY diagnostic target (branch alias preview origin); restored in the next commit.
-          PW_FRONTEND_URL: 'https://staff-portal-dev-v1-git-main-carlos-projects31.vercel.app'
+          PW_FRONTEND_URL: ${{ vars.PROBE_FRONTEND_URL || 'https://staff-portal-dev-v1.vercel.app' }}
           PW_API_URL: ${{ vars.PROBE_API_URL || 'https://pride-portal-backend-v1-eta.vercel.app' }}
           PW_IDENTIFIER: ${{ secrets.PROBE_IDENTIFIER }}
           PW_PASSWORD: ${{ secrets.PROBE_PASSWORD }}

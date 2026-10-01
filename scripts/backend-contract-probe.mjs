@@ -796,7 +796,8 @@ async function probeFrontendBundle() {
     const chunks = [...discovered].slice(0, 120);
     const apiOriginsInBundle = new Set();
     const urlsInBundle = new Set();
-    const markerChunks = { apiBaseFound: [], notConfiguredString: [], networkErrorString: [], demoPassword: [], demoMode: [] };
+    const markerChunks = { apiBaseFound: [], notConfiguredString: [], networkErrorString: [], demoMode: [] };
+    const demoCredentialValues = new Set();
     for (const chunk of chunks) {
       const response = await fetch(`${FRONTEND_URL}${chunk}`, { headers: { Accept: "application/javascript" } });
       const body = await response.text();
@@ -807,8 +808,15 @@ async function probeFrontendBundle() {
       if (body.includes("pride-portal-backend-v1-eta.vercel.app")) markerChunks.apiBaseFound.push(chunk);
       if (body.includes("The production API URL is not configured")) markerChunks.notConfiguredString.push(chunk);
       if (body.includes("Could not reach the Pride Haven service")) markerChunks.networkErrorString.push(chunk);
-      if (body.includes("pridehaven") && body.includes("demoPassword")) markerChunks.demoPassword.push(chunk);
+      // `demoPassword` alone is not evidence: the credential is only shipped when
+      // the literal is assigned a non-empty value (production builds compile it to
+      // `""`). The identifier "pridehaven" also appears in unrelated literals such
+      // as the session issuer, so a plain substring test produces false blockers.
+      for (const match of body.matchAll(/demoPassword\s*:\s*"([^"]*)"/g)) {
+        if (match[1]) demoCredentialValues.add(`${chunk}:demoPassword="${match[1]}"`);
+      }
       if (body.includes("Demo environment") || body.includes("demoUser")) markerChunks.demoMode.push(chunk);
+      if (/signInAs\s*\(/.test(body) || /demoSignIn/.test(body)) markerChunks.demoMode.push(chunk);
     }
     record("frontendBundle", {
       url: `${FRONTEND_URL}/`,
@@ -818,6 +826,7 @@ async function probeFrontendBundle() {
       apiBaseStringsInBundle: [...apiOriginsInBundle].slice(0, 10),
       allVercelUrlsInBundle: [...urlsInBundle].slice(0, 20),
       markerChunks,
+      demoCredentialValues: [...demoCredentialValues].slice(0, 10),
       htmlMarkers: {
         demoEnvironmentLabel: html.includes("Demo environment"),
         demoSignInHint: html.includes("Sign in as"),
@@ -827,7 +836,7 @@ async function probeFrontendBundle() {
       },
     });
     if (chunks.length && apiOriginsInBundle.size === 0) finding("blocker", "The deployed frontend bundle does not reference the configured API origin: NEXT_PUBLIC_API_URL is missing from the production build");
-    if (markerChunks.demoPassword.length) finding("blocker", "The deployed frontend bundle still contains demo sign-in credentials");
+    if (demoCredentialValues.size) finding("blocker", "The deployed frontend bundle still contains demo sign-in credentials", { values: [...demoCredentialValues].slice(0, 5) });
     if (markerChunks.demoMode.length) finding("warning", "The deployed frontend bundle still contains demo-mode markers (NEXT_PUBLIC_APP_ENV is not production)");
   } catch (error) {
     finding("warning", "The deployed frontend bundle could not be inspected", { error: String(error?.message ?? error) });

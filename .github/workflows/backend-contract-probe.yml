@@ -30,9 +30,8 @@ jobs:
       - name: Run backend contract probe
         env:
           PROBE_API_URL: ${{ vars.PROBE_API_URL || 'https://pride-portal-backend-v1-eta.vercel.app' }}
-          # TEMPORARY diagnostic target (branch alias preview origin); restored in the next commit.
-          PROBE_FRONTEND_URL: 'https://staff-portal-dev-v1-git-main-carlos-projects31.vercel.app'
-          PROBE_FRONTEND_ORIGIN: 'https://staff-portal-dev-v1-git-main-carlos-projects31.vercel.app'
+          PROBE_FRONTEND_URL: ${{ vars.PROBE_FRONTEND_URL || 'https://staff-portal-dev-v1.vercel.app' }}
+          PROBE_FRONTEND_ORIGIN: ${{ vars.PROBE_FRONTEND_ORIGIN || vars.PROBE_FRONTEND_URL || 'https://staff-portal-dev-v1.vercel.app' }}
           PROBE_IDENTIFIER: ${{ secrets.PROBE_IDENTIFIER }}
           PROBE_PASSWORD: ${{ secrets.PROBE_PASSWORD }}
           PROBE_REPORT: artifacts/backend-contract-report.json
