@@ -10,12 +10,14 @@ live backend (`https://pride-portal-backend-v1-eta.vercel.app`) and the live fro
 invalidation, cookie attributes, credentialed CORS and the full route/method inventory are now
 established and the frontend has been corrected to match them.
 
-Two release blockers remain, and neither can be closed from this repository alone:
+Blocker #1 from the previous pass is **closed** for the production alias, and a different,
+precisely-located blocker replaces it:
 
 | # | Blocker | Evidence | Owner |
 | - | - | - | - |
-| 1 | **The deployed frontend build is not wired to the backend.** `staff-portal-dev-v1.vercel.app` was built without `NEXT_PUBLIC_API_URL` (and without `NEXT_PUBLIC_APP_ENV=production`). A real Chromium run shows the login page printing "The production API URL is not configured", the client never calling `/api/auth/session`, and demo credentials present in the shipped bundle. Sign-in is impossible on that deployment. | `scripts/browser-verification.mjs` report; `scripts/backend-contract-probe.mjs` `frontendBundle` phase | Vercel project environment (Production + Preview scope) |
-| 2 | **No provisioned test account was available**, so the authenticated half of the contract (session identity DTO, authorization decisions for a real staff account, mutation request/response contracts, server-side revocation on logout, dashboard initialisation) is implemented to the documented backend behaviour but has **not been executed against the live backend**. The harness for it is written and runs without code changes as soon as credentials exist. | `PROBE_IDENTIFIER`/`PROBE_PASSWORD` were never supplied | Backend operator (or repository secrets) |
+| 1 | ~~The deployed frontend build is not wired to the backend.~~ **Resolved** — after the Vercel environment variables were added, the latest `staff-portal-dev-v1.vercel.app` build embeds the exact API origin and a real Chromium run completes `GET /api/auth/session` with `200` and correct credentialed CORS. See "Live connection diagnosis" below. | `frontendBundle.apiBaseStringsInBundle`, browser run 36854567688 | closed |
+| 2 | **Only the production alias is allowlisted by the backend.** The same build served from any other Vercel host (`staff-portal-dev-v1-git-main-carlos-projects31.vercel.app`, deployment URLs, previews) is refused by the backend's origin policy: reads answer `200` with **no** `Access-Control-Allow-Origin`, preflights and mutations answer `403 {"error":"Origin is not allowed.","code":"forbidden"}`. The browser blocks every request and the login page renders "Could not reach the Pride Haven service. Check your connection and try again." | probe run 36854370018 (origin = branch alias) and 36854567536 (origin = production alias); Chromium console in browser run 36854370036 | Vercel host in use, or backend origin configuration |
+| 3 | **No provisioned test account was available**, so the authenticated half of the contract (session identity DTO, authorization decisions for a real staff account, mutation request/response contracts, server-side revocation on logout, dashboard initialisation) is implemented to the documented backend behaviour but has **not been executed against the live backend**. The harness for it is written and runs without code changes as soon as credentials exist. | `PROBE_IDENTIFIER`/`PROBE_PASSWORD` were never supplied | Backend operator (or repository secrets) |
 
 Nothing below claims success for anything that was not executed. Where a value could not be
 measured it is marked **unverified** rather than inferred.
@@ -92,6 +94,59 @@ Highlights that changed frontend behaviour or expectations:
 | `/api/setup`, `/api/bootstrap`, `/api/init`, `/api/seed`, `/api/auth/register`, `/api/register`, `/api/auth/reset`, `/api/auth/forgot-password` → `404` | The deployment exposes **no unauthenticated administrative or account-provisioning surface**. There is therefore no supported way to unblock blocker #2 without either existing credentials or operator access to the backend's own seeding path. |
 | `GET /api/public/applications` → `200 {"items":[]}`; `/api/public/applications?slug=…` → `404 {"error":"Application not found.","code":"not_found"}` | The public applications response still does not match the frontend's `ApplicationPublicState` DTO, and there is no published-aggregate route. The adapter continues to reject it as `invalid_response` and shows no application state. |
 
+## Live connection diagnosis (2026-10-01, after the Vercel variables were configured)
+
+Run against the live pair with the enhanced harnesses (`frontendServing`, `browserCorsSimulation`
+phases in the contract probe; `apiFailures`, `apiRequestHeaders`, CORS response headers and a
+direct in-page fetch in the browser harness).
+
+### The deployed bundle does contain the configured origin
+
+`staff-portal-dev-v1.vercel.app` (12 chunks) contains exactly one API origin string,
+`https://pride-portal-backend-v1-eta.vercel.app`, in `/_next/static/immutable/chunks/2vu9lgzyap6zt.js`.
+That chunk is the transport module (`api_not_configured` and `network_error` messages live in it too).
+No non-empty `demoPassword` literal is present: the production build compiles it to `""`, so the
+previous pass's "demo credentials in the bundle" blocker was a substring false positive
+(`demoPassword` key + the `pridehaven-staff-portal` issuer) and is corrected in the probe.
+
+### From the production alias everything passes
+
+| Measurement | Result |
+| --- | --- |
+| `GET /api/auth/session` (browser, credentialed) | `200 {"authenticated":false,"user":null}`, `Access-Control-Allow-Origin: https://staff-portal-dev-v1.vercel.app`, `Access-Control-Allow-Credentials: true` |
+| `POST /api/auth/login` (browser, invalid credentials) | `401 {"error":"Invalid username or password.","code":"unauthorized"}`, CORS-readable |
+| CORS simulation (8 checks: session GET, credentialed GET, login preflight, login POST) | all pass |
+| Console / network failures in Chromium 140 | none (`consoleMessages` empty, `apiFailures` empty) |
+| Frontend headers | no CSP, no redirect, no deployment-protection challenge |
+
+### From any other Vercel host the backend refuses the origin
+
+The identical build served from `staff-portal-dev-v1-git-main-carlos-projects31.vercel.app`
+(same chunk hash `2vu9lgzyap6zt.js`, so the same deployment) reproduces the reported failure exactly:
+
+- `GET /api/auth/session` → `200` **without** `Access-Control-Allow-Origin` (the request is answered but
+  the browser refuses to expose it — it is invisible to curl-style checks),
+- `OPTIONS /api/auth/login` → `403` with no CORS headers,
+- `POST /api/auth/login` → `403 {"error":"Origin is not allowed.","code":"forbidden"}`,
+- Chromium: `net::ERR_FAILED` and
+  `Access to fetch at 'https://pride-portal-backend-v1-eta.vercel.app/api/auth/session' from origin
+  'https://staff-portal-dev-v1-git-main-carlos-projects31.vercel.app' has been blocked by CORS policy:
+  No 'Access-Control-Allow-Origin' header is present on the requested resource.`
+- The rendered login page shows the transport message and a "Retry session check" control.
+
+So the failure is **origin allowlisting at the backend**, not the network, not TLS, not cookies, not the
+frontend build. Origin allowlisting is a backend security control and is intentionally not bypassed from
+the frontend.
+
+### Latent frontend defect found while measuring (does not cause the transport error)
+
+`readCsrfToken()` (`src/services/api/client.ts`) reads `document.cookie` for `ph_csrf`. That cookie is
+issued by `pride-portal-backend-v1-eta.vercel.app`; cookies are host-scoped (`vercel.app` is a public
+suffix), so this origin can never read it and `X-CSRF-Token` is never attached. Whether the backend
+*requires* the double-submit header on cookie-authenticated writes is still unverified (needs an
+account). If it does, the correct fix is backend-side (expose the token to the frontend origin, e.g. a
+readable `GET /auth/csrf` or a frontend-domain cookie), not a frontend workaround.
+
 ## Adapter audit
 
 Every production adapter that is selected when `IS_PRODUCTION` is true. "Verified" = executed
@@ -149,14 +204,19 @@ against the live backend in this pass.
 | `NEXT_PUBLIC_APP_ENV=production NEXT_PUBLIC_API_URL=… npx next build` | passed; the built client bundle embeds the API origin and contains no demo credential markers |
 | `scripts/backend-contract-probe.mjs` (CI) | 140 route/method probes, 18 CORS preflights (allowlisted origin accepted, foreign origin refused), cookie attributes recorded, deployed-bundle inspection |
 | `scripts/browser-verification.mjs` (CI, Chromium) | Confirmed blocker #1: the deployed login page renders "The production API URL is not configured"; no `/api/auth/session` request is made by the bundle; the bundle still contains demo credentials. No console errors. |
+| Contract probe, run 36853997806 (published after the Vercel variables) | Deployed bundle now embeds `https://pride-portal-backend-v1-eta.vercel.app`; all 8 browser-CORS checks pass; frontend sends no CSP and no redirect |
+| Contract probe, run 36854370018 (same build, branch-alias origin) | Every CORS check fails; preflights `403`; `POST /api/auth/login` → `403 {"error":"Origin is not allowed.","code":"forbidden"}` |
+| Browser run 36854370036 (branch alias) | `net::ERR_FAILED`, CORS policy console error naming both origins, login page renders the transport message — the reported failure reproduced |
+| Browser run 36854567688 (production alias, after restore) | `GET /api/auth/session` `200` with the origin echoed, `POST /api/auth/login` `401`, no failed requests, no CORS console output |
 | Authenticated contract, authorization, mutations, logout revocation, dashboard initialisation | **Not executed** — no provisioned test account (blocker #2) |
 
 ## Remaining work to reach production
 
-1. **Wire the deployment** (blocker #1): set `NEXT_PUBLIC_APP_ENV=production` and
-   `NEXT_PUBLIC_API_URL=https://pride-portal-backend-v1-eta.vercel.app` in the Vercel project for the
-   Production and Preview scopes and redeploy. Verify with the browser workflow: the login page must
-   stop showing the configuration error and must issue `GET /api/auth/session`.
+1. **Use the allowlisted origin, or extend the backend allowlist** (blocker #2). The production alias
+   `https://staff-portal-dev-v1.vercel.app` is wired and verified. Any other host that serves this
+   frontend must be added to the backend's origin configuration first; until then the browser will
+   block every call and the login page will show the transport error. Do not work around it in the
+   frontend.
 2. **Provision a test account** (blocker #2) and add `PROBE_IDENTIFIER`/`PROBE_PASSWORD` as
    repository secrets. Both workflows then verify, without further code changes:
    authenticated `/auth/session` shape, real cookie round-trip, CSRF enforcement severity,
