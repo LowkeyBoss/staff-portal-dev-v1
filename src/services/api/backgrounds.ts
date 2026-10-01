@@ -20,16 +20,26 @@ export const apiBackgroundsService: BackgroundsService = {
   async create(input) {
     return requireApiEntity<SavedBackground>(await governanceRequest<unknown>("/backgrounds", { method: "POST", body: JSON.stringify(input) }), "background", SERVICE);
   },
-  async update(id, patch) {
-    const payload = await governanceRequest<unknown>(`/backgrounds/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(patch) });
-    return {
-      background: requireApiEntity<SavedBackground>(payload, "background", SERVICE),
-      appearance: parseAppearance(payload),
-    };
+  /**
+   * Route inventory of the live backend (2026-10-01): `/backgrounds` answers
+   * GET/POST only, `PATCH|DELETE /backgrounds` is 405, and `/backgrounds/:id`
+   * (PATCH, DELETE, GET) plus `/backgrounds/upload` are 404. Updating or deleting
+   * a saved background therefore has no verified endpoint and must fail closed
+   * instead of issuing a request that can only 404.
+   */
+  async update(): Promise<never> {
+    throw new ApiError(
+      501,
+      "Editing a saved background is not available: the Pride Haven API exposes no per-background route (PATCH /backgrounds/:id returns 404, PATCH /backgrounds returns 405).",
+      "not_implemented",
+    );
   },
-  async remove(id) {
-    const payload = await governanceRequest<unknown>(`/backgrounds/${encodeURIComponent(id)}`, { method: "DELETE" });
-    return { appearance: parseAppearance(payload) };
+  async remove(): Promise<never> {
+    throw new ApiError(
+      501,
+      "Removing a saved background is not available: the Pride Haven API exposes no per-background route (DELETE /backgrounds/:id returns 404, DELETE /backgrounds returns 405).",
+      "not_implemented",
+    );
   },
 };
 
@@ -58,7 +68,11 @@ async function upload(file: File, kind: SavedBackgroundKind): Promise<string> {
   validateFile(file, kind);
   let signature: { url: string; fields: Record<string, string> };
   try {
-    signature = parseUploadSignature(await governanceRequest<unknown>("/backgrounds/upload", { method: "POST", body: JSON.stringify({ kind, size: file.size, mime: file.type }) }));
+    // `/backgrounds/upload` does not exist on the backend (404). The media
+    // signing route that does exist is `POST /media/sign` (verified protected,
+    // 401 without a session). Its success DTO is still unverified, so the
+    // response is validated strictly and any mismatch fails closed.
+    signature = parseUploadSignature(await governanceRequest<unknown>("/media/sign", { method: "POST", body: JSON.stringify({ kind, size: file.size, mime: file.type }) }));
   } catch (error) {
     if (error instanceof ApiError && error.code === "media_storage_unavailable") throw new MediaStorageUnavailableError();
     throw error; // 401 / 403 / validation errors must never become offline previews

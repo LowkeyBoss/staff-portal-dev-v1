@@ -231,7 +231,7 @@ test("production upload adapter fails closed when media storage is unavailable i
     const service = load("src/services/api/backgrounds.ts").apiBackgroundUploadService;
     const imageFile = new dom.window.File(["unmodified-image-bytes"], "source.png", { type: "image/png" });
     await assert.rejects(service.uploadImage(imageFile), (err) => err.name === "MediaStorageUnavailableError");
-    assert.deepEqual(calls[0], ["/backgrounds/upload", { kind: "image", size: imageFile.size, mime: "image/png" }]);
+    assert.deepEqual(calls[0], ["/media/sign", { kind: "image", size: imageFile.size, mime: "image/png" }]);
     await assert.rejects(service.uploadMedia(new dom.window.File(["GIF89a"], "loop.gif", { type: "image/gif" })),
       (err) => err.name === "MediaStorageUnavailableError", "a missing media provider must not claim to save a GIF");
     assert.equal(await service.useUrl(" https://example.org/sky.png "), "https://example.org/sky.png");

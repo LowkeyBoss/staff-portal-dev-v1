@@ -1,5 +1,15 @@
 import { APP_CONFIG, IS_PRODUCTION } from "@/config/app.config";
 
+/**
+ * State-changing methods. The live backend enforces a same-origin/CSRF policy on
+ * these: a request whose `Origin` is not allowlisted is rejected with
+ * `403 {"code":"forbidden"}` *before* routing, and the allowlisted
+ * `X-CSRF-Token` header must carry the value of the backend-issued `ph_csrf`
+ * cookie (a JS-readable, `Secure`, `SameSite=None` double-submit cookie).
+ * Verified against https://pride-portal-backend-v1-eta.vercel.app on 2026-10-01.
+ */
+const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
 export interface ApiErrorPayload {
   code?: string;
   error?: string;
@@ -147,6 +157,24 @@ async function readResponse(response: Response): Promise<unknown> {
   }
 }
 
+/**
+ * Reads the backend's CSRF cookie. The cookie is deliberately readable by this
+ * origin (it is not HttpOnly) so the double-submit value can be echoed in the
+ * `X-CSRF-Token` header; the session cookie itself is never read.
+ */
+export function readCsrfToken(): string | null {
+  if (typeof document === "undefined") return null;
+  const name = APP_CONFIG.auth.csrfCookieName;
+  const pattern = new RegExp(`(?:^|;\\s*)${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}=([^;]*)`);
+  const match = pattern.exec(document.cookie);
+  if (!match?.[1]) return null;
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return match[1];
+  }
+}
+
 function notifySessionExpired(path: string, status: number): void {
   if (status !== 401 || typeof window === "undefined") return;
   if (/\/auth\/(?:login|discord)(?:\/|\?|$)/.test(path) || /\/auth\/session(?:\/|\?|$)/.test(path)) return;
@@ -197,6 +225,16 @@ export async function apiRequest<T>(path: string, init: RequestInit = {}): Promi
   headers.set("Accept", "application/json");
   if (init.body !== undefined && !(init.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
+  }
+  const method = (init.method ?? "GET").toUpperCase();
+  if (MUTATING_METHODS.has(method)) {
+    // Both headers are on the backend's allowlist; the CSRF cookie value is the
+    // double-submit proof the backend validates for cookie-authenticated writes.
+    headers.set("X-Requested-With", "XMLHttpRequest");
+    if (!headers.has(APP_CONFIG.auth.csrfHeaderName)) {
+      const csrf = readCsrfToken();
+      if (csrf) headers.set(APP_CONFIG.auth.csrfHeaderName, csrf);
+    }
   }
 
   const timeout = requestSignal(init.signal, APP_CONFIG.api.timeoutMs);

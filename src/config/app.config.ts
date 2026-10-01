@@ -48,6 +48,22 @@ export interface AppConfig {
   auth: {
     /** Cookie name for the legacy same-origin auth handlers used only outside production. */
     cookieName: string;
+    /**
+     * Session cookie owned by the external Pride Haven API. It is `HttpOnly`,
+     * `Secure` and `SameSite=None`; the browser sends it with credentialed
+     * cross-origin requests and this application never reads its value.
+     * Verified live on 2026-10-01 (set-cookie attributes on POST /auth/login and
+     * the clearing set-cookie on POST /auth/logout).
+     */
+    sessionCookieName: string;
+    /**
+     * Double-submit CSRF cookie owned by the external API. It is intentionally
+     * readable by the frontend origin so its value can be echoed back in
+     * `X-CSRF-Token` for state-changing requests.
+     */
+    csrfCookieName: string;
+    /** Header the external API allows (and validates) for CSRF protection. */
+    csrfHeaderName: string;
     /** Cookie carrying the signed, expiring Discord OAuth state (Phase 2). */
     oauthStateCookieName: string;
     /** Cookie carrying the signed read-only impersonation marker (Phase 2). */
@@ -140,6 +156,9 @@ export const APP_CONFIG: AppConfig = {
     // PH_TOKEN_COOKIE, when set, is honored consistently by the middleware AND the
     // server auth code (both read this value). Defaults to "ph_token".
     cookieName: (process.env.PH_TOKEN_COOKIE ?? "").trim() || "ph_token",
+    sessionCookieName: "ph_session",
+    csrfCookieName: "ph_csrf",
+    csrfHeaderName: "X-CSRF-Token",
     oauthStateCookieName: "ph_oauth_state",
     impersonationCookieName: "ph_impersonating",
     accessTokenTtlMinutes: parsePolicyNumber(process.env.NEXT_PUBLIC_TOKEN_TTL_MINUTES, 60),

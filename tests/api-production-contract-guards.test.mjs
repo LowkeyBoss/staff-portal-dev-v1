@@ -8,7 +8,14 @@ function services() {
     env: { NODE_ENV: "production" },
     stubs: {
       "@/config/app.config": {
-        APP_CONFIG: { api: { baseUrl: API_BASE, timeoutMs: 60_000 } },
+        APP_CONFIG: {
+          api: { baseUrl: API_BASE, timeoutMs: 60_000 },
+          auth: {
+            csrfCookieName: "ph_csrf",
+            csrfHeaderName: "X-CSRF-Token",
+            sessionCookieName: "ph_session",
+          },
+        },
         IS_PRODUCTION: true,
       },
       "@/lib/i18n": { DEFAULT_APPEARANCE: { backgroundId: "aurora" } },
