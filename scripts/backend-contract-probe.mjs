@@ -365,6 +365,17 @@ const PROTECTED_INVENTORY = [
   ["PATCH", "/api/backgrounds"],
   ["DELETE", "/api/backgrounds"],
 
+  // Bootstrap surface: if any of these answers without a session the deployment
+  // has an unauthenticated administrative entry point (a security finding).
+  ["GET", "/api/setup"],
+  ["GET", "/api/bootstrap"],
+  ["GET", "/api/init"],
+  ["GET", "/api/seed"],
+  ["POST", "/api/auth/register"],
+  ["POST", "/api/register"],
+  ["GET", "/api/auth/reset"],
+  ["POST", "/api/auth/forgot-password"],
+
   // Media/upload surface: the frontend background uploader needs one of these.
   ["POST", "/api/media"],
   ["POST", "/api/media/upload"],
@@ -375,6 +386,8 @@ const PROTECTED_INVENTORY = [
   ["POST", "/api/files"],
   ["GET", "/api/cloudinary"],
 ];
+
+const FRONTEND_URL = (process.env.PROBE_FRONTEND_URL ?? "https://staff-portal-dev-v1.vercel.app").replace(/\/+$/, "");
 
 const PREFLIGHT_ROUTES = [
   ["POST", "/api/auth/login", "content-type, accept, x-requested-with"],
@@ -569,6 +582,33 @@ async function probeAuthenticated() {
     ["POST", "/api/changelogs", {}],
     ["POST", "/api/backgrounds", {}],
     ["POST", "/api/requests", {}],
+    ["POST", "/api/suggestions", {}],
+    ["PATCH", "/api/applications", { action: "settings" }],
+    ["POST", "/api/documents/bookmarks", {}],
+    ["PATCH", "/api/documents/order", {}],
+    ["POST", "/api/documents/revisions", {}],
+    ["POST", "/api/documents/collaborators", {}],
+    ["POST", "/api/staff/history", {}],
+    ["PATCH", "/api/staff/history", {}],
+    ["POST", "/api/staff-records", {}],
+    ["PATCH", "/api/staff-records", {}],
+    ["DELETE", "/api/staff-records?id=probe", undefined],
+    ["POST", "/api/staff/administration", { action: "role" }],
+    ["PATCH", "/api/staff/administration", { action: "standing" }],
+    ["POST", "/api/permissions", {}],
+    ["PUT", "/api/permissions", {}],
+    ["DELETE", "/api/permissions", {}],
+    ["POST", "/api/auth/impersonation", {}],
+    ["DELETE", "/api/auth/impersonation", undefined],
+    ["POST", "/api/evaluations/templates", {}],
+    ["POST", "/api/training/catalog", {}],
+    ["PATCH", "/api/training/catalog", {}],
+    ["DELETE", "/api/training/catalog", undefined],
+    ["PATCH", "/api/applications/submissions", {}],
+    ["PUT", "/api/applications/privacy", {}],
+    ["POST", "/api/admin/sessions", {}],
+    ["DELETE", "/api/staff/history?id=probe", undefined],
+    ["POST", "/api/media/sign", {}],
   ];
   const writeResults = await mapLimit(mutations, CONCURRENCY, ([method, path, body]) => rawProbe(method, path, { origin: ORIGIN, jar, body }));
   for (const result of writeResults) {
@@ -599,7 +639,34 @@ async function probeAuthenticated() {
   }
 }
 
+/** Confirms the deployed frontend is reachable and which environment label it renders. */
+async function probeFrontendDeployment() {
+  for (const path of ["/", "/dashboard"]) {
+    const started = Date.now();
+    try {
+      const response = await fetch(`${FRONTEND_URL}${path}`, { headers: { Accept: "text/html" }, redirect: "manual" });
+      const text = await response.text();
+      record("frontendDeployment", {
+        path,
+        status: response.status,
+        ms: Date.now() - started,
+        markers: {
+          demoEnvironmentLabel: text.includes("Demo environment"),
+          productionLabel: text.includes("Production"),
+          staffPortalTitle: text.includes("Pride Haven"),
+          relativeApiBaseConfigured: text.includes("pride-portal-backend-v1-eta"),
+          demoPasswordHint: text.includes("pridehaven"),
+        },
+      });
+    } catch (error) {
+      record("frontendDeployment", { path, status: null, networkError: String(error?.message ?? error) });
+      finding("warning", `Deployed frontend ${FRONTEND_URL}${path} could not be reached from the probe environment`);
+    }
+  }
+}
+
 async function main() {
+  await phase("frontendDeployment", probeFrontendDeployment);
   await phase("public", probePublic);
   await phase("loginValidation", probeLogins);
   await phase("preflight", probePreflight);
