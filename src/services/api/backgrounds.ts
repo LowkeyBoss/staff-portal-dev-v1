@@ -1,21 +1,35 @@
+import type { AppearanceSettings } from "@/lib/types";
 import type { BackgroundsService, UploadService } from "../types";
+import { requireApiEntity, requireApiEntityArray, requireApiNullableObjectField, requireApiObject } from "./client";
 import { ApiError, governanceRequest } from "./permissions";
 import { MAX_CUSTOM_BACKGROUND_BYTES, MediaStorageUnavailableError, type SavedBackgroundKind } from "@/lib/background-presets";
 
+const SERVICE = "Backgrounds service";
+
+type SavedBackground = Awaited<ReturnType<BackgroundsService["list"]>>[number];
+
+function parseAppearance(payload: unknown): AppearanceSettings | null {
+  const value = requireApiNullableObjectField(payload, "appearance", SERVICE);
+  return value as unknown as AppearanceSettings | null;
+}
+
 export const apiBackgroundsService: BackgroundsService = {
   async list() {
-    const response = await governanceRequest<{ backgrounds: Awaited<ReturnType<BackgroundsService["list"]>> }>("/backgrounds");
-    return response.backgrounds;
+    return requireApiEntityArray<SavedBackground>(await governanceRequest<unknown>("/backgrounds"), "backgrounds", SERVICE);
   },
   async create(input) {
-    const response = await governanceRequest<{ background: Awaited<ReturnType<BackgroundsService["create"]>> }>("/backgrounds", { method: "POST", body: JSON.stringify(input) });
-    return response.background;
+    return requireApiEntity<SavedBackground>(await governanceRequest<unknown>("/backgrounds", { method: "POST", body: JSON.stringify(input) }), "background", SERVICE);
   },
-  update(id, patch) {
-    return governanceRequest(`/backgrounds/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(patch) });
+  async update(id, patch) {
+    const payload = await governanceRequest<unknown>(`/backgrounds/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(patch) });
+    return {
+      background: requireApiEntity<SavedBackground>(payload, "background", SERVICE),
+      appearance: parseAppearance(payload),
+    };
   },
-  remove(id) {
-    return governanceRequest(`/backgrounds/${encodeURIComponent(id)}`, { method: "DELETE" });
+  async remove(id) {
+    const payload = await governanceRequest<unknown>(`/backgrounds/${encodeURIComponent(id)}`, { method: "DELETE" });
+    return { appearance: parseAppearance(payload) };
   },
 };
 
@@ -27,20 +41,24 @@ function validateFile(file: File, kind: SavedBackgroundKind) {
   }
 }
 
-function asDataUrl(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(new Error("Couldn't read that image."));
-    reader.readAsDataURL(file); // original bytes, no canvas/resizing/quality change
-  });
+function parseUploadSignature(payload: unknown): { url: string; fields: Record<string, string> } {
+  const signature = requireApiObject(payload, "Background upload-signing service");
+  if (typeof signature.url !== "string" || typeof signature.fields !== "object" || signature.fields === null || Array.isArray(signature.fields)) {
+    throw new ApiError(502, "The upload-signing service returned an invalid response.", "invalid_response");
+  }
+  let parsedUrl: URL;
+  try { parsedUrl = new URL(signature.url); } catch { throw new ApiError(502, "The upload-signing service returned an invalid URL.", "invalid_response"); }
+  if (parsedUrl.protocol !== "https:" || !parsedUrl.hostname) throw new ApiError(502, "The upload-signing service returned an insecure URL.", "invalid_response");
+  const fields = signature.fields as Record<string, unknown>;
+  if (Object.values(fields).some((value) => typeof value !== "string")) throw new ApiError(502, "The upload-signing service returned invalid upload fields.", "invalid_response");
+  return { url: parsedUrl.toString(), fields: fields as Record<string, string> };
 }
 
 async function upload(file: File, kind: SavedBackgroundKind): Promise<string> {
   validateFile(file, kind);
   let signature: { url: string; fields: Record<string, string> };
   try {
-    signature = await governanceRequest("/backgrounds/upload", { method: "POST", body: JSON.stringify({ kind, size: file.size, mime: file.type }) });
+    signature = parseUploadSignature(await governanceRequest<unknown>("/backgrounds/upload", { method: "POST", body: JSON.stringify({ kind, size: file.size, mime: file.type }) }));
   } catch (error) {
     if (error instanceof ApiError && error.code === "media_storage_unavailable") throw new MediaStorageUnavailableError();
     throw error; // 401 / 403 / validation errors must never become offline previews
@@ -50,24 +68,21 @@ async function upload(file: File, kind: SavedBackgroundKind): Promise<string> {
   Object.entries(signature.fields).forEach(([key, value]) => body.append(key, value));
   const response = await fetch(signature.url, { method: "POST", body });
   if (!response.ok) throw new Error("Media storage rejected the upload. Please try again or use a direct URL.");
-  const result = await response.json() as { secure_url?: string };
-  if (!result.secure_url || !/^https:\/\/[^\s"'<>]+$/i.test(result.secure_url)) throw new Error("Media storage returned an invalid URL.");
-  return result.secure_url; // original quality: no transforms, re-encoding or thumbnail URL
+  let result: unknown;
+  try { result = await response.json() as unknown; } catch { throw new ApiError(502, "Media storage returned an invalid response.", "invalid_response"); }
+  const responseBody = requireApiObject(result, "Media storage");
+  if (typeof responseBody.secure_url !== "string" || !/^https:\/\/[^\s"'<>]+$/i.test(responseBody.secure_url)) {
+    throw new Error("Media storage returned an invalid URL.");
+  }
+  return responseBody.secure_url; // original quality: no transforms, re-encoding or thumbnail URL
 }
 
-/** The existing UploadService contract, with a server-authorized signed
- * Cloudinary path for production backgrounds. Small stills fall back to a
- * data URL saved by the *real* settings/backgrounds API when Cloudinary is
- * absent; GIF/MP4 uploads remain session-only, never fake-persisted. */
+/** Uses the candidate backend-signed upload flow. Missing media storage is an
+ * explicit failure; there is no data-URL or browser-storage persistence fallback. */
 export const apiBackgroundUploadService: UploadService = {
   isConfigured: () => Boolean(process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME),
-  async uploadImage(file) {
-    try {
-      return await upload(file, "image");
-    } catch (error) {
-      if (error instanceof MediaStorageUnavailableError) return asDataUrl(file);
-      throw error;
-    }
+  uploadImage(file) {
+    return upload(file, "image");
   },
   uploadMedia(file) {
     return upload(file, file.type === "image/gif" ? "gif" : "video");

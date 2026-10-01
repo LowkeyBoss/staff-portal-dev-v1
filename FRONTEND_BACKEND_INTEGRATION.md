@@ -66,6 +66,24 @@ The production service registry selects external API adapters only when `IS_PROD
 | Dashboard summary, announcements, requests, suggestions, teams, analytics, moderation, global search, generic uploads | No production adapter in the registry | These UI workflows fail explicitly rather than use mock/sample results. Some similarly named GET paths returned 401, but no response DTO has been verified. |
 | Discord OAuth | `/auth/discord` | Backend reported `not_implemented`; frontend opt-in is disabled by default. |
 
+### Candidate route inventory (frontend only — not backend evidence)
+
+The following paths and methods are extracted from the current production adapters. They are an audit of what the frontend would attempt, **not confirmation that the backend implements any route or accepts any payload**. Apart from the unauthenticated GET results above, external methods and successful contracts remain unverified.
+
+| Adapter / workflow | Candidate read requests | Candidate mutation requests |
+| --- | --- | --- |
+| Auth and staff identity | `GET /auth/session`, `GET /staff/:id`, `GET /auth/sessions`, `GET /auth/login-history` | `POST /auth/login`, `POST /auth/logout`, `POST /auth/password`, `POST /auth/session/renew`, `POST|DELETE /auth/impersonation`, `POST|PATCH /auth/sessions`, `PATCH /staff/:id` |
+| Administrative sessions and login history | `GET /admin/sessions`, `GET /admin/login-history` (query pagination/filter parameters) | `POST /admin/sessions` |
+| Staff, evaluations, member records, changelog | `GET /staff`, `GET /staff/:id`, `GET /staff/history`, `GET /evaluations`, `GET /records`, `GET /changelogs` | `POST /staff`, `PATCH /staff/administration`, `POST /evaluations`, `POST|PATCH /records`, `POST|PATCH|DELETE /changelogs` |
+| Staff-record/history managers | `GET /staff-records`, `GET /staff/history` | `POST|PATCH|DELETE /staff-records`, `POST|PATCH|DELETE /staff/history` |
+| Training | `GET /training`, `GET /training/catalog`, `GET /training/assignments` | `POST /training`, `POST|PATCH|DELETE /training/catalog`, `POST /training/assignments` |
+| Handbook, resources, bookmarks, document management | `GET /documents`, `GET /documents/bookmarks`, `GET /documents/revisions` | `POST|PATCH /documents`, `PATCH /documents/order`, `POST /documents/revisions`, `POST|PATCH|DELETE /documents/collaborators`, `POST /documents/bookmarks` |
+| Applications | `GET /applications`, `GET /applications/submissions`, `GET /applications/privacy`, `GET /public/applications`, `GET /staff/:id/applications` | `POST|PATCH /applications`, `PATCH /applications/submissions`, `POST /public/applications`, `PUT /applications/privacy` |
+| Calendar and notifications | `GET /calendar-events`, `GET /notifications` | `POST|PATCH|DELETE /calendar-events`, `PATCH /notifications` |
+| Permissions and audit | `GET /permissions`, `GET /permissions/effective`, `GET /permissions/targets`, `GET /audit` | `PUT|DELETE /permissions` |
+| Settings and backgrounds | `GET /settings`, `GET /backgrounds` | `PUT /settings`, `POST /backgrounds`, `PATCH|DELETE /backgrounds/:id`, `POST /backgrounds/upload` |
+| Explicitly unavailable production workflows | No candidate adapter selected for dashboard summary, announcements, requests, suggestions, teams, analytics, moderation, search, generic uploads, and profile connections. | Writes remain unavailable rather than using demo/local services. |
+
 Before declaring any selected candidate adapter production-supported, compare its **method, path, query parameters, request body, success response, error response, cookie behavior, and permission checks** with the external backend. Until then these adapters remain unverified, and the portal must not be represented as production-ready. The frontend's TypeScript interfaces and local API handlers are not substitutes for that verification.
 
 ## Error, empty, and mutation rules
@@ -74,6 +92,9 @@ Before declaring any selected candidate adapter production-supported, compare it
 - The production registry does not select demo auth, role switching, or sample service implementations. Client-side permission checks only hide UI; backend authorization must remain authoritative for every read and write.
 - A failed/unknown read must not be converted into a successful empty collection or zero-filled analytics. A write must not be reported as successful unless the backend response confirms the operation and any returned entity can be reloaded/validated.
 - A 2xx status alone does not prove that the expected data shape or persistence behavior is correct. The external authenticated response must be checked before the UI treats it as real data.
+- Candidate adapters now reject malformed collection/entity envelopes instead of returning `undefined`; no-entity mutations require the frontend's explicit `{ "ok": true }` acknowledgement check. These are fail-closed frontend expectations only and must be reconciled with the authoritative backend contract; they are not evidence of that contract.
+- Notification reads retain previously loaded data on failure and display a retryable error rather than showing “all caught up.” Read markers update only after the write resolves and a follow-up list refresh; refresh failures keep stale data and display an error. Notification preference changes now load from the settings service, wait for write confirmation, and surface failures rather than persisting only to browser local storage.
+- Still-image uploads no longer fall back to storing a data URL in settings when media storage is unavailable. Uploads fail explicitly; direct URL entry remains available. This removes an unverified persistence fallback.
 
 ## Release checklist
 
@@ -87,10 +108,10 @@ Before declaring any selected candidate adapter production-supported, compare it
 
 ## Verification log (2026-10-01)
 
-- `npm run typecheck`: passed after the external session-response validation and `getCurrentUser` narrowing fix.
+- `npm run typecheck`: passed after adapter envelope validation and no-body login-response handling.
 - `npm run lint`: passed.
-- `npm test`: passed (257 tests, 255 passed, 0 failures, 2 skipped). The skipped PostgreSQL-backed tests require a configured database.
-- `NEXT_PUBLIC_APP_ENV=production NEXT_PUBLIC_API_URL=https://pride-portal-backend-v1-eta.vercel.app npm run build`: passed. Next.js reports that the repository's `middleware.ts` convention is deprecated in favor of `proxy.ts`; the build is still successful.
-- Production runtime smoke using that configured build: `GET /` → 200; `GET /dashboard` → 200 with no staff fixture markers in the server-rendered HTML; `GET /api/auth/session` → 503 `external_api_only`, confirming local production auth routes are not used. Demo login instructions were absent from rendered login HTML, and the generated browser bundle included the configured backend origin without the default demo password or seeded demo-owner login identity.
-- Development-server smoke with `NEXT_PUBLIC_APP_ENV=production` and the configured API URL: `/` and `/dashboard` returned 200, while same-origin `/api/auth/session` returned the expected 503.
-- **Not tested / still release-blocking:** no authenticated live backend session, credentialed browser request, successful login or mutation, backend CORS preflight, cookie set/send/clear flow, or role-based live authorization test has been completed. The portal cannot be called production-ready until the external API contract and those checks are supplied and verified.
+- `npm test`: passed (264 tests, 262 passed, 0 failures, 2 skipped). The skipped PostgreSQL-backed tests require a configured database.
+- `NEXT_PUBLIC_APP_ENV=production NEXT_PUBLIC_API_URL=https://pride-portal-backend-v1-eta.vercel.app npm run build`: rerun after this pass and passed. Next.js still warns that the repository's `middleware.ts` convention is deprecated in favor of `proxy.ts`.
+- Adapter/UI hardening this pass: malformed candidate list/entity envelopes now fail as `invalid_response`; settings GETs reject incomplete values; writes without returned entities require explicit `{ "ok": true }`; notification load/write failures no longer become empty/unread-success states; notification preferences load/save through the service instead of local storage; the unverified still-image data-URL persistence fallback was removed; and 2xx login with an empty response body is accepted only if the follow-up session endpoint authenticates the user.
+- The earlier local runtime smoke (from before this hardening pass) recorded `/` and `/dashboard` as 200 and same-origin `/api/auth/session` as 503 `external_api_only`. It was not repeated in this pass.
+- **Not tested / still release-blocking:** no authenticated live backend session, credentialed browser request, successful live login or mutation, backend CORS preflight, cookie set/send/clear flow, or role-based live authorization test has been completed. The portal cannot be called production-ready until the external API contract and those checks are supplied and verified.

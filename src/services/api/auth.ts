@@ -2,9 +2,9 @@ import type { Role, Session, SessionInfo, StaffMember } from "@/lib/types";
 import { AuthError } from "@/lib/auth-error";
 import type { AuthService, NewStaffInput } from "../types";
 import { APP_CONFIG } from "@/config/app.config";
-import { apiRequest, apiRequestOk, ApiError } from "./client";
+import { apiRequest, apiRequestOk, ApiError, requireApiEntityArray } from "./client";
 
-/** Session identity claims returned by the external Pride Haven API. */
+/** Expected session-identity claim shape for the candidate external adapter; not live-verified. */
 export interface ApiUser {
   id: string;
   modId?: string;
@@ -137,8 +137,8 @@ function validDate(value: string | null | undefined): string | null {
 }
 
 /**
- * In-memory session metadata only. The credential remains an HttpOnly cookie
- * set by the backend; this function never stores or exposes a token.
+ * In-memory session metadata only. The candidate integration expects the
+ * backend to own a protected cookie; this function never stores or exposes a token.
  */
 let sessionMeta: Session | null = null;
 export function setSessionMeta(next: Session | null): void { sessionMeta = next; }
@@ -219,34 +219,37 @@ async function apiCall<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 /**
- * The external backend owns the session cookie and authorization decisions.
- * This adapter sends only credentials/operation inputs and then confirms the
- * resulting session with /auth/session before exposing an authenticated identity.
+ * The candidate integration expects the backend to own session and authorization.
+ * This adapter sends only credentials/operation inputs and confirms the resulting
+ * identity through the candidate /auth/session route. Neither contract is live-verified.
  */
 export const apiAuthService: AuthService = {
   async login(identifier, password, remember) {
-    let response: { expiresAt?: string; tokenExpiresAt?: string; sessionExpiresAt?: string };
+    let response: unknown;
     try {
-      response = await apiCall<{ expiresAt?: string; tokenExpiresAt?: string; sessionExpiresAt?: string }>("/auth/login", {
+      response = await apiCall<unknown>("/auth/login", {
         method: "POST",
         body: JSON.stringify({ identifier: identifier.trim(), password, remember }),
       });
     } catch (error) {
       return asAuthError(error, true);
     }
+    // A successful session read is the authority. Login responses may have no
+    // body; optional expiry hints are used only when they are valid strings.
     const user = await apiAuthService.getCurrentUser();
     if (!user) {
       setSessionMeta(null);
       throw new AuthError("server_error", "The service accepted the sign-in request but did not establish a valid session.");
     }
     const session = apiAuthService.getSession();
-    if (!session && response.expiresAt) {
+    const metadata = isRecord(response) ? response : {};
+    if (!session && typeof metadata.expiresAt === "string") {
       rememberSession({
         id: user.id,
         tokenVersion: user.account.tokenVersion,
-        tokenExpiresAt: response.tokenExpiresAt,
-        sessionExpiresAt: response.sessionExpiresAt,
-      }, response.expiresAt, remember);
+        tokenExpiresAt: typeof metadata.tokenExpiresAt === "string" ? metadata.tokenExpiresAt : undefined,
+        sessionExpiresAt: typeof metadata.sessionExpiresAt === "string" ? metadata.sessionExpiresAt : undefined,
+      }, metadata.expiresAt, remember);
     }
     return user;
   },
@@ -324,9 +327,7 @@ export const apiAuthService: AuthService = {
   },
 
   async listSessions(_userId) {
-    const data = await apiCall<unknown>("/auth/sessions");
-    if (!isRecord(data) || !Array.isArray(data.sessions)) throw new ApiError(502, "The session service returned an unexpected response.", "invalid_response");
-    return data.sessions as SessionInfo[];
+    return requireApiEntityArray<SessionInfo>(await apiCall<unknown>("/auth/sessions"), "sessions", "Session service");
   },
   async revokeSession(sessionId, _userId) {
     await apiRequestOk("/auth/sessions", { method: "POST", body: JSON.stringify({ sessionId }) });

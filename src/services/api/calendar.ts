@@ -1,20 +1,16 @@
-/**
- * API-backed calendar service.
- *
- * Reads go through the same `/api/calendar-events` endpoint the Calendar
- * Manager's writes use, so a created event appears on the existing calendar
- * immediately and categories stay synchronized through EVENT_TYPE_META.
- */
+/** Candidate calendar adapter. Only the unauthenticated GET protection has
+ * been observed; success DTOs, writes, and server authorization are unverified. */
 import type { CalendarEvent } from "@/lib/types";
 import type { CalendarEventInput, CalendarService } from "../types";
-import { apiRequest, apiRequestOk } from "./client";
+import { apiRequest, apiRequestOk, requireApiEntity, requireApiEntityArray } from "./client";
 
+const SERVICE = "Calendar service";
 const request = <T,>(path: string, init?: RequestInit): Promise<T> => apiRequest<T>(path, init);
 
 export const apiCalendarService: CalendarService = {
   async listEvents(scope = "reader") {
-    const data = await request<{ events: CalendarEvent[] }>(`/calendar-events${scope === "manage" ? "?scope=manage" : ""}`);
-    return data.events;
+    const payload = await request<unknown>(`/calendar-events${scope === "manage" ? "?scope=manage" : ""}`);
+    return requireApiEntityArray<CalendarEvent>(payload, "events", SERVICE);
   },
   async getUpcoming(limit) {
     const events = await this.listEvents();
@@ -23,16 +19,13 @@ export const apiCalendarService: CalendarService = {
     return events.filter((e) => new Date(e.start) >= startOfToday).slice(0, limit);
   },
   async createEvent(input: CalendarEventInput) {
-    const data = await request<{ event: CalendarEvent }>("/calendar-events", { method: "POST", body: JSON.stringify(input) });
-    return data.event;
+    return requireApiEntity<CalendarEvent>(await request<unknown>("/calendar-events", { method: "POST", body: JSON.stringify(input) }), "event", SERVICE);
   },
   async updateEvent(id, patch) {
-    const data = await request<{ event: CalendarEvent }>("/calendar-events", { method: "PATCH", body: JSON.stringify({ id, ...patch }) });
-    return data.event;
+    return requireApiEntity<CalendarEvent>(await request<unknown>("/calendar-events", { method: "PATCH", body: JSON.stringify({ id, ...patch }) }), "event", SERVICE);
   },
   async setEventArchived(id, archived) {
-    const data = await request<{ event: CalendarEvent }>("/calendar-events", { method: "PATCH", body: JSON.stringify({ id, action: archived ? "archive" : "restore" }) });
-    return data.event;
+    return requireApiEntity<CalendarEvent>(await request<unknown>("/calendar-events", { method: "PATCH", body: JSON.stringify({ id, action: archived ? "archive" : "restore" }) }), "event", SERVICE);
   },
   async deleteEvent(id) {
     await apiRequestOk(`/calendar-events?id=${encodeURIComponent(id)}`, { method: "DELETE" });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Bell, Check, Clock, Download, Eye, EyeOff, FlaskConical, Gauge, KeyRound, Laptop, LogOut, Monitor, MonitorSmartphone, Moon, Palette, RefreshCw, ShieldCheck, Smartphone, Sun, User, Image as ImageIcon } from "lucide-react";
 import type { AccountStatus, Role, UserPreferences } from "@/lib/types";
 import { APP_CONFIG, IS_DEMO, IS_PRODUCTION, SHOW_DEMO_UI } from "@/config/app.config";
@@ -12,7 +12,6 @@ import { isHex } from "@/lib/color";
 import { cn, formatClock, formatDate, formatRelative } from "@/lib/utils";
 import { applicationsService, authService, sessionService, settingsService } from "@/services";
 import { useAsync } from "@/hooks/use-async";
-import { useLocalStorageState } from "@/hooks/use-misc";
 import { useMinuteClock } from "@/hooks/use-clock";
 import { useAuth } from "@/providers/auth-provider";
 import { useTheme, useLanguage, useT, accentVars, type ThemeMode } from "@/providers/theme-provider";
@@ -490,7 +489,38 @@ function AppearanceSection() {
 /* ------------------------------------------------------------------ */
 function NotificationsSection() {
   const toast = useToast();
-  const [prefs, setPrefs] = useLocalStorageState<UserPreferences>(APP_CONFIG.storage.prefs, DEFAULT_PREFS);
+  const { user } = useAuth();
+  const accountId = user?.id ?? null;
+  const loadSequence = useRef(0);
+  const [prefs, setPrefs] = useState<UserPreferences>(DEFAULT_PREFS);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [saving, setSaving] = useState<keyof UserPreferences["notifications"] | null>(null);
+  const loadPrefs = useCallback(async () => {
+    const sequence = ++loadSequence.current;
+    setLoading(true);
+    setLoadError(null);
+    if (!accountId) {
+      setPrefs(DEFAULT_PREFS);
+      setLoading(false);
+      return;
+    }
+    try {
+      const saved = await settingsService.load();
+      if (sequence === loadSequence.current) setPrefs({ notifications: saved?.notifications ?? DEFAULT_PREFS.notifications });
+    } catch (error) {
+      if (sequence === loadSequence.current) setLoadError(error instanceof Error ? error.message : "Notification preferences could not be loaded.");
+    } finally {
+      if (sequence === loadSequence.current) setLoading(false);
+    }
+  }, [accountId]);
+  useEffect(() => {
+    const sequenceRef = loadSequence;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Load server-backed preferences after the authenticated settings section mounts.
+    void loadPrefs();
+    return () => { sequenceRef.current++; };
+  }, [loadPrefs]);
+
   const items: Array<{ key: keyof UserPreferences["notifications"]; label: string; desc: string }> = [
     { key: "announcements", label: "Announcements", desc: "New staff announcements and handbook updates." },
     { key: "evaluations", label: "Evaluations", desc: "Completed evaluations, reminders and standing changes." },
@@ -499,16 +529,42 @@ function NotificationsSection() {
     { key: "requests", label: "Requests", desc: "Updates on requests you submitted or need to review." },
     { key: "security", label: "Security", desc: "New sign-ins, revoked sessions and token changes." },
   ];
+  const savePreference = async (key: keyof UserPreferences["notifications"], enabled: boolean) => {
+    const next = { ...prefs.notifications, [key]: enabled };
+    const sequence = loadSequence.current;
+    const savingAccountId = accountId;
+    setSaving(key);
+    try {
+      await settingsService.saveNotifications(next);
+      if (sequence === loadSequence.current && savingAccountId === accountId) {
+        setPrefs({ notifications: next });
+        setLoadError(null);
+        toast.success("Notification preferences saved");
+      }
+    } catch (error) {
+      if (sequence === loadSequence.current && savingAccountId === accountId) {
+        toast.error("Unable to save notification preferences", error instanceof Error ? error.message : undefined);
+      }
+    } finally {
+      if (sequence === loadSequence.current && savingAccountId === accountId) setSaving(null);
+    }
+  };
+
   return (
     <Card>
       <CardHeader title="Notification preferences" description="Choose what shows up in your notification centre." />
-      <div className="divide-y divide-border">
-        {items.map((it) => (
-          <div key={it.key} className="py-3.5 first:pt-0 last:pb-0">
-            <Switch checked={prefs.notifications[it.key] ?? true} onChange={(v) => { setPrefs((p) => { const next = { ...p, notifications: { ...p.notifications, [it.key]: v } }; void settingsService.saveNotifications(next.notifications); return next; }); toast.success("Settings saved"); }} label={it.label} description={it.desc} />
-          </div>
-        ))}
-      </div>
+      {loading ? <SkeletonList rows={6} /> : loadError ? (
+        <ErrorState compact title="Preferences unavailable" description={loadError} onRetry={() => void loadPrefs()} />
+      ) : (
+        <div className="divide-y divide-border">
+          {items.map((it) => (
+            <div key={it.key} className="py-3.5 first:pt-0 last:pb-0">
+              <Switch checked={prefs.notifications[it.key]} onChange={(v) => void savePreference(it.key, v)} disabled={saving !== null} label={it.label} description={it.desc} />
+            </div>
+          ))}
+          {saving && <p role="status" className="pt-3 text-xs text-muted">Saving preferences…</p>}
+        </div>
+      )}
     </Card>
   );
 }

@@ -1,6 +1,6 @@
 import type { AccountStatus, SessionInfo } from "@/lib/types";
 import type { AdminSessionsSnapshot, LoginHistoryPage, LoginHistoryQuery, LoginHistoryService, SessionService } from "../types";
-import { apiRequest, apiRequestOk, ApiError } from "./client";
+import { apiRequest, apiRequestOk, ApiError, requireApiEntityArray } from "./client";
 import { fetchStaffIdentity } from "./auth";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -10,9 +10,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /** Session and login-history requests use the same cookie-authenticated API client. */
 export const apiSessionService: SessionService = {
   async list(_userId) {
-    const data = await apiRequest<unknown>("/auth/sessions");
-    if (!isRecord(data) || !Array.isArray(data.sessions)) throw new ApiError(502, "The session service returned an unexpected response.", "invalid_response");
-    return data.sessions as SessionInfo[];
+    return requireApiEntityArray<SessionInfo>(await apiRequest<unknown>("/auth/sessions"), "sessions", "Session service");
   },
 
   async revoke(sessionId, _actorId) {
@@ -40,6 +38,8 @@ export const apiSessionService: SessionService = {
   async listAll() {
     const data = await apiRequest<unknown>("/admin/sessions");
     if (!isRecord(data) || !Array.isArray(data.accounts) || !Array.isArray(data.sessions)
+      || data.accounts.some((account) => !isRecord(account) || typeof account.id !== "string" || !account.id)
+      || data.sessions.some((session) => !isRecord(session) || typeof session.id !== "string" || !session.id)
       || typeof data.canManage !== "boolean" || typeof data.canViewIp !== "boolean") {
       throw new ApiError(502, "The administration session service returned an unexpected response.", "invalid_response");
     }
@@ -62,7 +62,9 @@ export const apiSessionService: SessionService = {
 export const apiLoginHistoryService: LoginHistoryService = {
   async listAccounts() {
     const data = await apiRequest<unknown>("/admin/login-history");
-    if (!isRecord(data) || !Array.isArray(data.accounts) || typeof data.canViewIp !== "boolean") {
+    if (!isRecord(data) || !Array.isArray(data.accounts)
+      || data.accounts.some((account) => !isRecord(account) || typeof account.id !== "string" || !account.id)
+      || typeof data.canViewIp !== "boolean") {
       throw new ApiError(502, "The login-history service returned an unexpected account index.", "invalid_response");
     }
     return data as unknown as Awaited<ReturnType<LoginHistoryService["listAccounts"]>>;
@@ -76,6 +78,7 @@ export const apiLoginHistoryService: LoginHistoryService = {
     if (query.order) params.set("order", query.order);
     const data = await apiRequest<unknown>(`/admin/login-history?${params.toString()}`);
     if (!isRecord(data) || !isRecord(data.account) || !Array.isArray(data.records)
+      || data.records.some((record) => !isRecord(record) || typeof record.id !== "string" || !record.id)
       || typeof data.total !== "number" || typeof data.limit !== "number" || typeof data.offset !== "number"
       || typeof data.canViewIp !== "boolean") {
       throw new ApiError(502, "The login-history service returned an unexpected page.", "invalid_response");

@@ -1,11 +1,7 @@
 /**
- * Production training adapter.
- *
- * Reads (`/api/training/catalog`) and writes (`/api/training/catalog`,
- * `/api/training/assignments`) are permission-guarded and PostgreSQL-backed; the
- * server re-checks every rank, lifecycle and permission rule, so this client
- * never decides authorization locally. Nothing is cached and no value is
- * invented: a refused or unavailable route surfaces as an error state.
+ * Candidate training adapter. The external API's authenticated routes, DTOs,
+ * write semantics, and server authorization are not yet verified. Runtime
+ * envelope checks prevent missing responses from becoming false successes.
  */
 import type {
   TrainingAssignment, TrainingAssignmentLogRow, TrainingModule, TrainingProgressRecord, TrainingProgressSummaryRow, TrainingTrack,
@@ -14,38 +10,55 @@ import type { MemberTrainingOverview } from "@/lib/training";
 import type {
   TrainingAssignmentInput, TrainingModuleInput, TrainingService, TrainingTrackInput,
 } from "../types";
+import { ApiError, apiRequestOk, requireApiArray, requireApiEntity, requireApiEntityArray, requireApiObject } from "./client";
 import { governanceRequest } from "./permissions";
-import { apiRequestOk } from "./client";
+
+const SERVICE = "Training service";
+
+function nestedModuleResult(payload: unknown): { module: { module: TrainingModule; track: TrainingTrack } | null }["module"] {
+  const data = requireApiObject(payload, SERVICE);
+  if (data.module === null) return null;
+  const result = requireApiObject(data.module, SERVICE);
+  const moduleValue = requireApiObject(result.module, SERVICE);
+  const trackValue = requireApiObject(result.track, SERVICE);
+  if (typeof moduleValue.id !== "string" || !moduleValue.id || typeof trackValue.id !== "string" || !trackValue.id) {
+    throw new ApiError(502, "The training service returned an incomplete module result.", "invalid_response");
+  }
+  return { module: moduleValue as unknown as TrainingModule, track: trackValue as unknown as TrainingTrack };
+}
+
+function parseOverview(payload: unknown): MemberTrainingOverview {
+  const data = requireApiObject(payload, SERVICE);
+  if (!Array.isArray(data.completed) || !Array.isArray(data.required) || !Array.isArray(data.assigned)
+    || !Array.isArray(data.locked) || typeof data.progress !== "number" || !Number.isFinite(data.progress)) {
+    throw new ApiError(502, "The training service returned an invalid member overview.", "invalid_response");
+  }
+  return data as unknown as MemberTrainingOverview;
+}
 
 export const apiTrainingService: TrainingService = {
   async getTracks() {
-    const { tracks } = await governanceRequest<{ tracks: TrainingTrack[] }>("/training/catalog?view=member");
-    return tracks;
+    return requireApiEntityArray<TrainingTrack>(await governanceRequest<unknown>("/training/catalog?view=member"), "tracks", SERVICE);
   },
 
   async getModule(moduleId: string) {
-    const { module } = await governanceRequest<{ module: { module: TrainingModule; track: TrainingTrack } | null }>(`/training/catalog?moduleId=${encodeURIComponent(moduleId)}`);
-    return module;
+    return nestedModuleResult(await governanceRequest<unknown>(`/training/catalog?moduleId=${encodeURIComponent(moduleId)}`));
   },
 
   async getProgress(staffId: string) {
-    const { progress } = await governanceRequest<{ progress: TrainingProgressRecord[] }>(`/training?staffId=${encodeURIComponent(staffId)}`);
-    return progress;
+    return requireApiEntityArray<TrainingProgressRecord>(await governanceRequest<unknown>(`/training?staffId=${encodeURIComponent(staffId)}`), "progress", SERVICE);
   },
 
   async startModule(_staffId: string, moduleId: string) {
-    const { progress } = await governanceRequest<{ progress: TrainingProgressRecord }>("/training", { method: "POST", body: JSON.stringify({ action: "start", moduleId }) });
-    return progress;
+    return requireApiEntity<TrainingProgressRecord>(await governanceRequest<unknown>("/training", { method: "POST", body: JSON.stringify({ action: "start", moduleId }) }), "progress", SERVICE);
   },
 
   async completeModule(_staffId: string, moduleId: string, score: number | null) {
-    const { progress } = await governanceRequest<{ progress: TrainingProgressRecord }>("/training", { method: "POST", body: JSON.stringify({ action: "complete", moduleId, score }) });
-    return progress;
+    return requireApiEntity<TrainingProgressRecord>(await governanceRequest<unknown>("/training", { method: "POST", body: JSON.stringify({ action: "complete", moduleId, score }) }), "progress", SERVICE);
   },
 
   async assign(input: TrainingAssignmentInput) {
-    const { assignments } = await governanceRequest<{ assignments: TrainingAssignment[] }>("/training/assignments", { method: "POST", body: JSON.stringify({ action: "assign", ...input }) });
-    return assignments;
+    return requireApiEntityArray<TrainingAssignment>(await governanceRequest<unknown>("/training/assignments", { method: "POST", body: JSON.stringify({ action: "assign", ...input }) }), "assignments", SERVICE);
   },
 
   async unassign(assignmentId: string, reason: string) {
@@ -57,61 +70,51 @@ export const apiTrainingService: TrainingService = {
     if (filter?.staffId) params.set("staffId", filter.staffId);
     if (filter?.status) params.set("status", filter.status);
     if (filter?.trackId) params.set("trackId", filter.trackId);
-    const { assignments } = await governanceRequest<{ assignments: TrainingAssignment[] }>(`/training/assignments${params.size ? `?${params}` : ""}`);
-    return assignments;
+    return requireApiEntityArray<TrainingAssignment>(await governanceRequest<unknown>(`/training/assignments${params.size ? `?${params}` : ""}`), "assignments", SERVICE);
   },
 
   async listAssignmentLog(filter) {
     const params = new URLSearchParams();
     if (filter?.staffId) params.set("staffId", filter.staffId);
     if (filter?.status) params.set("status", filter.status);
-    const { log } = await governanceRequest<{ log: TrainingAssignmentLogRow[] }>(`/training/assignments?view=log${params.size ? `&${params}` : ""}`);
-    return log;
+    return requireApiArray<TrainingAssignmentLogRow>(await governanceRequest<unknown>(`/training/assignments?view=log${params.size ? `&${params}` : ""}`), "log", SERVICE);
   },
 
   async listCompletions(filter) {
-    const { completions } = await governanceRequest<{ completions: TrainingProgressSummaryRow[] }>(`/training/assignments?view=completions${filter?.staffId ? `&staffId=${encodeURIComponent(filter.staffId)}` : ""}`);
-    return completions;
+    return requireApiArray<TrainingProgressSummaryRow>(await governanceRequest<unknown>(`/training/assignments?view=completions${filter?.staffId ? `&staffId=${encodeURIComponent(filter.staffId)}` : ""}`), "completions", SERVICE);
   },
 
   async memberOverview(staffId: string) {
-    const { overview } = await governanceRequest<{ overview: MemberTrainingOverview }>(`/training/assignments?view=member&staffId=${encodeURIComponent(staffId)}`);
-    return overview;
+    const payload = requireApiObject(await governanceRequest<unknown>(`/training/assignments?view=member&staffId=${encodeURIComponent(staffId)}`), SERVICE);
+    return parseOverview(payload.overview);
   },
 
   async listCatalog() {
-    const { tracks } = await governanceRequest<{ tracks: TrainingTrack[] }>("/training/catalog?view=builder");
-    return tracks;
+    return requireApiEntityArray<TrainingTrack>(await governanceRequest<unknown>("/training/catalog?view=builder"), "tracks", SERVICE);
   },
 
   async saveTrack(input: TrainingTrackInput) {
-    const { track } = await governanceRequest<{ track: TrainingTrack }>("/training/catalog", { method: "POST", body: JSON.stringify({ entity: "track", ...input }) });
-    return track;
+    return requireApiEntity<TrainingTrack>(await governanceRequest<unknown>("/training/catalog", { method: "POST", body: JSON.stringify({ entity: "track", ...input }) }), "track", SERVICE);
   },
 
   async saveModule(input: TrainingModuleInput) {
-    const { module } = await governanceRequest<{ module: TrainingModule }>("/training/catalog", { method: "POST", body: JSON.stringify({ entity: "module", ...input }) });
-    return module;
+    return requireApiEntity<TrainingModule>(await governanceRequest<unknown>("/training/catalog", { method: "POST", body: JSON.stringify({ entity: "module", ...input }) }), "module", SERVICE);
   },
 
   async setTrackStatus(trackId: string, status) {
-    const { track } = await governanceRequest<{ track: TrainingTrack }>("/training/catalog", { method: "PATCH", body: JSON.stringify({ entity: "track", id: trackId, status }) });
-    return track;
+    return requireApiEntity<TrainingTrack>(await governanceRequest<unknown>("/training/catalog", { method: "PATCH", body: JSON.stringify({ entity: "track", id: trackId, status }) }), "track", SERVICE);
   },
 
   async setModuleStatus(moduleId: string, status) {
-    const { module } = await governanceRequest<{ module: TrainingModule }>("/training/catalog", { method: "PATCH", body: JSON.stringify({ entity: "module", id: moduleId, status }) });
-    return module;
+    return requireApiEntity<TrainingModule>(await governanceRequest<unknown>("/training/catalog", { method: "PATCH", body: JSON.stringify({ entity: "module", id: moduleId, status }) }), "module", SERVICE);
   },
 
   async reorderTracks(ids: string[]) {
-    const { tracks } = await governanceRequest<{ tracks: TrainingTrack[] }>("/training/catalog", { method: "PATCH", body: JSON.stringify({ entity: "track-order", ids }) });
-    return tracks;
+    return requireApiEntityArray<TrainingTrack>(await governanceRequest<unknown>("/training/catalog", { method: "PATCH", body: JSON.stringify({ entity: "track-order", ids }) }), "tracks", SERVICE);
   },
 
   async reorderModules(trackId: string, ids: string[]) {
-    const { modules } = await governanceRequest<{ modules: TrainingModule[] }>("/training/catalog", { method: "PATCH", body: JSON.stringify({ entity: "module-order", trackId, ids }) });
-    return modules;
+    return requireApiEntityArray<TrainingModule>(await governanceRequest<unknown>("/training/catalog", { method: "PATCH", body: JSON.stringify({ entity: "module-order", trackId, ids }) }), "modules", SERVICE);
   },
 
   async deleteTrack(trackId: string) {

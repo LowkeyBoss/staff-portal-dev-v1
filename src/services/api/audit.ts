@@ -1,6 +1,7 @@
 import type { AuditEntry, AuditSeverity } from "@/lib/types";
 import type { AuditService, AuditStats } from "../types";
 import { governanceRequest } from "./permissions";
+import { requireApiEntityArray } from "./client";
 
 export function auditStats(entries: AuditEntry[]): AuditStats {
   const counts = (values: string[]) => [...new Set(values)].map((value) => ({ value, count: values.filter((v) => v === value).length })).sort((a, b) => b.count - a.count);
@@ -20,8 +21,9 @@ export function auditStats(entries: AuditEntry[]): AuditStats {
 }
 export const apiAuditService: AuditService = {
   async list(filters) {
-    const data = await governanceRequest<{ entries: AuditEntry[] }>(`/audit?limit=${Math.min(800, Math.max(1, filters?.limit ?? 800))}`);
-    return data.entries.filter((e) => (!filters?.actorId || e.actorId === filters.actorId) && (!filters?.targetId || e.targetId === filters.targetId) && (!filters?.severity || filters.severity === "all" || e.severity === filters.severity) && (!filters?.action || filters.action === "all" || e.action === filters.action) && (!filters?.query || `${e.summary} ${e.actorName}`.toLowerCase().includes(filters.query.toLowerCase())));
+    const payload = await governanceRequest<unknown>(`/audit?limit=${Math.min(800, Math.max(1, filters?.limit ?? 800))}`);
+    const entries = requireApiEntityArray<AuditEntry>(payload, "entries", "Audit service");
+    return entries.filter((e) => (!filters?.actorId || e.actorId === filters.actorId) && (!filters?.targetId || e.targetId === filters.targetId) && (!filters?.severity || filters.severity === "all" || e.severity === filters.severity) && (!filters?.action || filters.action === "all" || e.action === filters.action) && (!filters?.query || `${e.summary} ${e.actorName}`.toLowerCase().includes(filters.query.toLowerCase())));
   },
   async stats() { return auditStats(await apiAuditService.list()); },
   async record() { throw new Error("Audit events are recorded by authorized server operations, not supplied by clients."); },

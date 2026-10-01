@@ -16,8 +16,12 @@ export function requestApplicationsApi<T>(path: string, init?: RequestInit): Pro
 
 const manager = async (init?: RequestInit): Promise<ApplicationManagerSnapshot> => {
   const data = await requestApplicationsApi<unknown>("/applications", init);
-  if (!isRecord(data) || !isRecord(data.settings) || !Array.isArray(data.forms) || !Array.isArray(data.statusHistory)) {
-    throw new ApiError(502, "The applications service returned an unsupported manager response.", "invalid_response");
+  const method = init?.method?.toUpperCase();
+  if (!isRecord(data) || !isRecord(data.settings) || !Array.isArray(data.forms) || !Array.isArray(data.statusHistory)
+    || data.forms.some((form) => !isRecord(form) || typeof form.id !== "string" || !form.id)
+    || data.statusHistory.some((event) => !isRecord(event) || typeof event.id !== "string" || !event.id)
+    || (method && method !== "GET" && data.ok !== true)) {
+    throw new ApiError(502, "The applications service returned an unsupported or unconfirmed manager response.", "invalid_response");
   }
   return data as unknown as ApplicationManagerSnapshot;
 };
@@ -31,12 +35,18 @@ export const apiApplicationsService: ApplicationsService = {
   transitionForm: (id: string, action: "publish" | "archive" | "restore" | "activate") => manager({ method: "PATCH", body: JSON.stringify({ action, id }) }),
   async listSubmissions(query = "") {
     const data = await requestApplicationsApi<unknown>(`/applications/submissions${query.trim() ? `?q=${encodeURIComponent(query.trim())}` : ""}`);
-    if (!isRecord(data) || !Array.isArray(data.submissions)) throw new ApiError(502, "The applications service returned an unsupported submissions response.", "invalid_response");
+    if (!isRecord(data) || !Array.isArray(data.submissions)
+      || data.submissions.some((submission) => !isRecord(submission) || typeof submission.id !== "string" || !submission.id)) {
+      throw new ApiError(502, "The applications service returned an unsupported submissions response.", "invalid_response");
+    }
     return data.submissions as ApplicationSubmission[];
   },
   async updateSubmission(input: { id: string; status?: ApplicationSubmissionStatus; applicantStaffId?: string | null }) {
     const data = await requestApplicationsApi<unknown>("/applications/submissions", { method: "PATCH", body: JSON.stringify(input) });
-    if (!isRecord(data) || !Array.isArray(data.submissions)) throw new ApiError(502, "The backend did not return the updated application submissions.", "invalid_response");
+    if (!isRecord(data) || data.ok !== true || !Array.isArray(data.submissions)
+      || data.submissions.some((submission) => !isRecord(submission) || typeof submission.id !== "string" || !submission.id)) {
+      throw new ApiError(502, "The backend did not confirm the application-submission change.", "invalid_response");
+    }
     return data.submissions as ApplicationSubmission[];
   },
   async getPublic() {
@@ -66,7 +76,7 @@ export const apiApplicationsService: ApplicationsService = {
   },
   async setPrivacy(showHistory: boolean) {
     const data = await requestApplicationsApi<unknown>("/applications/privacy", { method: "PUT", body: JSON.stringify({ showHistory }) });
-    if (!isRecord(data) || typeof data.showHistory !== "boolean" || typeof data.editable !== "boolean") throw new ApiError(502, "The backend did not confirm the applications-privacy change.", "invalid_response");
+    if (!isRecord(data) || data.ok !== true || typeof data.showHistory !== "boolean" || typeof data.editable !== "boolean") throw new ApiError(502, "The backend did not confirm the applications-privacy change.", "invalid_response");
     return data as unknown as ApplicationPrivacySetting;
   },
 };

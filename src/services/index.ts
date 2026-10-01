@@ -51,9 +51,9 @@ export const evaluationService: EvaluationService = IS_PRODUCTION ? apiEvaluatio
 export const resourceService: ResourceService = IS_PRODUCTION ? apiResourceService : mockResourceService;
 export const handbookService: HandbookService = IS_PRODUCTION ? apiHandbookService : mockHandbookService;
 /**
- * Management surface behind the Handbook, Resource and Article manager tools.
- * Production delegates authorization to the external documents API; each
- * authenticated response/mutation contract still requires live verification.
+ * Candidate management surface behind the Handbook, Resource and Article manager
+ * tools. The frontend expects backend authorization; route, DTO, and authorization
+ * behavior still require live verification.
  */
 export const documentsAdminService: DocumentsAdminService = IS_PRODUCTION ? apiDocumentsAdminService : mockDocumentsAdminService;
 export const moderationService: ModerationService = IS_PRODUCTION ? unavailableService<ModerationService>("moderationService") : mockModerationService;

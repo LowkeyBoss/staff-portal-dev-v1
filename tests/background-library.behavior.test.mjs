@@ -215,11 +215,9 @@ test("saved backgrounds: real owner-scoped API, selection, active edits, deletio
   }
 });
 
-test("production upload adapter keeps original bytes with persistent API data-URL fallback, never fakes animated persistence", async () => {
+test("production upload adapter fails closed when media storage is unavailable instead of persisting a data URL", async () => {
   const { browserDom } = await import("./helpers/dom.mjs");
   const dom = browserDom();
-  const originalReader = globalThis.FileReader;
-  globalThis.FileReader = dom.window.FileReader;
   const calls = [];
   class ApiError extends Error { constructor(code) { super(code); this.code = code; } }
   const load = loader({ stubs: { "./permissions": {
@@ -231,17 +229,14 @@ test("production upload adapter keeps original bytes with persistent API data-UR
   } } });
   try {
     const service = load("src/services/api/backgrounds.ts").apiBackgroundUploadService;
-    const imageBytes = "unmodified-image-bytes";
-    const imageFile = new dom.window.File([imageBytes], "source.png", { type: "image/png" });
-    const inline = await service.uploadImage(imageFile);
-    assert.equal(inline, `data:image/png;base64,${Buffer.from(imageBytes).toString("base64")}`);
+    const imageFile = new dom.window.File(["unmodified-image-bytes"], "source.png", { type: "image/png" });
+    await assert.rejects(service.uploadImage(imageFile), (err) => err.name === "MediaStorageUnavailableError");
     assert.deepEqual(calls[0], ["/backgrounds/upload", { kind: "image", size: imageFile.size, mime: "image/png" }]);
     await assert.rejects(service.uploadMedia(new dom.window.File(["GIF89a"], "loop.gif", { type: "image/gif" })),
       (err) => err.name === "MediaStorageUnavailableError", "a missing media provider must not claim to save a GIF");
     assert.equal(await service.useUrl(" https://example.org/sky.png "), "https://example.org/sky.png");
     await assert.rejects(service.useUrl("http://unsafe.example/sky.png"), /https/i);
   } finally {
-    if (originalReader === undefined) delete globalThis.FileReader; else globalThis.FileReader = originalReader;
     dom.restore();
   }
 });

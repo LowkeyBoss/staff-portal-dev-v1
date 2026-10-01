@@ -76,6 +76,12 @@ const write = (key: string, value: unknown) => {
   }
 };
 
+function reportSettingsSaveError(cause: unknown): void {
+  if (typeof window === "undefined") return;
+  const message = cause instanceof Error ? cause.message : "Saved settings could not be updated.";
+  window.dispatchEvent(new CustomEvent("ph:settings-save-error", { detail: { message } }));
+}
+
 /** The cache is an optimization, never an unauthenticated source of appearance.
  * Write the owner only after the image (including legacy data URLs) succeeds. */
 const cacheAppearance = (accountId: string, appearance: AppearanceSettings) => {
@@ -274,21 +280,21 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const setTheme = useCallback((mode: ThemeMode) => {
     write(APP_CONFIG.storage.theme, mode);
     setThemeState(mode);
-    if (activeAppearanceAccount.current) void settingsService.saveTheme({ theme: mode }).catch(() => undefined);
+    if (activeAppearanceAccount.current) void settingsService.saveTheme({ theme: mode }).catch(reportSettingsSaveError);
   }, []);
   const setAccent = useCallback((id: string, customHex: string | null = null) => {
     setAccentId(id);
     setAccentCustom(customHex);
     write(APP_CONFIG.storage.accentId, id);
     write(APP_CONFIG.storage.accentCustom, customHex);
-    if (activeAppearanceAccount.current) void settingsService.saveTheme({ accentId: id, accentCustom: customHex }).catch(() => undefined);
+    if (activeAppearanceAccount.current) void settingsService.saveTheme({ accentId: id, accentCustom: customHex }).catch(reportSettingsSaveError);
   }, []);
   const setPalette = useCallback((id: string, customTint: string | null = null) => {
     setPaletteId(id);
     setPaletteCustom(customTint);
     write(APP_CONFIG.storage.palette, id);
     write(APP_CONFIG.storage.paletteCustom, customTint);
-    if (activeAppearanceAccount.current) void settingsService.saveTheme({ paletteId: id, paletteCustom: customTint }).catch(() => undefined);
+    if (activeAppearanceAccount.current) void settingsService.saveTheme({ paletteId: id, paletteCustom: customTint }).catch(reportSettingsSaveError);
   }, []);
   // Serialize whole-appearance PUTs. A queued save from a previous session
   // must never run using the next account's credentials.
@@ -316,7 +322,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     if (!activeAppearanceAccount.current) return;
     const next = patchedAppearance(appearanceRef.current, patch);
     adoptAppearance(next); // original optimistic behavior for unrelated settings
-    void persistAppearance(next).catch(() => undefined);
+    void persistAppearance(next).catch(reportSettingsSaveError);
   }, [adoptAppearance, persistAppearance]);
   const saveAppearance = useCallback(async (patch: Partial<AppearanceSettings>) => {
     const accountId = activeAppearanceAccount.current;
@@ -329,7 +335,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const setLanguage = useCallback((code: string) => {
     write(APP_CONFIG.storage.language, code);
     setLanguageState(code);
-    if (activeAppearanceAccount.current) void settingsService.saveLanguage(code).catch(() => undefined);
+    if (activeAppearanceAccount.current) void settingsService.saveLanguage(code).catch(reportSettingsSaveError);
   }, []);
 
   const value = useMemo<ThemeContextValue>(

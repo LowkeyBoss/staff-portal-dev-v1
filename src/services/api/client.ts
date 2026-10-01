@@ -43,6 +43,61 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function invalidApiResponse(service: string): ApiError {
+  return new ApiError(502, `${service} returned an unexpected response. Refresh and try again.`, "invalid_response");
+}
+
+/** Runtime envelope checks for candidate adapters. These validate the frontend's
+ * expected envelope and fail closed; they do not establish the external API contract. */
+export function requireApiArray<T>(payload: unknown, key: string, service: string): T[] {
+  if (!isRecord(payload) || !Array.isArray(payload[key])) throw invalidApiResponse(service);
+  return payload[key] as T[];
+}
+
+export function requireApiEntity<T>(payload: unknown, key: string, service: string): T {
+  if (!isRecord(payload) || !isRecord(payload[key]) || typeof payload[key].id !== "string" || !payload[key].id.trim()) {
+    throw invalidApiResponse(service);
+  }
+  return payload[key] as T;
+}
+
+export function requireApiNullableEntity<T>(payload: unknown, key: string, service: string): T | null {
+  if (!isRecord(payload)) throw invalidApiResponse(service);
+  if (payload[key] === null) return null;
+  const value = payload[key];
+  if (!isRecord(value) || typeof value.id !== "string" || !value.id.trim()) throw invalidApiResponse(service);
+  return value as T;
+}
+
+export function requireApiEntityArray<T>(payload: unknown, key: string, service: string): T[] {
+  const values = requireApiArray<unknown>(payload, key, service);
+  if (values.some((value) => !isRecord(value) || typeof value.id !== "string" || !value.id.trim())) {
+    throw invalidApiResponse(service);
+  }
+  return values as T[];
+}
+
+export function requireApiStringArray(payload: unknown, key: string, service: string): string[] {
+  const values = requireApiArray<unknown>(payload, key, service);
+  if (values.some((value) => typeof value !== "string")) throw invalidApiResponse(service);
+  return values as string[];
+}
+
+export function requireApiObject(payload: unknown, service: string): Record<string, unknown> {
+  if (!isRecord(payload)) throw invalidApiResponse(service);
+  return payload;
+}
+
+export function requireApiObjectField(payload: unknown, key: string, service: string): Record<string, unknown> {
+  if (!isRecord(payload) || !isRecord(payload[key])) throw invalidApiResponse(service);
+  return payload[key];
+}
+
+export function requireApiNullableObjectField(payload: unknown, key: string, service: string): Record<string, unknown> | null {
+  if (!isRecord(payload) || !(payload[key] === null || isRecord(payload[key]))) throw invalidApiResponse(service);
+  return payload[key] as Record<string, unknown> | null;
+}
+
 function safeBackendMessage(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const message = value.trim();
@@ -123,10 +178,11 @@ function requestUrl(path: string): string {
 }
 
 /**
- * One browser-facing API transport. It sends the backend's HttpOnly session
- * cookie, never reads or writes an auth token in Web Storage, disables caching,
- * normalizes failures, and applies a bounded request timeout. Cross-origin
- * credentials require the backend's explicit credentialed CORS allowlist.
+ * One browser-facing API transport. It includes browser credentials (the
+ * candidate integration expects a backend-owned HttpOnly cookie), never reads
+ * or writes an auth token in Web Storage, disables caching, normalizes failures,
+ * and applies a bounded timeout. Cross-origin cookies require credentialed CORS;
+ * neither cookie nor CORS behavior has been live-verified.
  */
 export async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   let url: string;

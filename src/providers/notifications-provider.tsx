@@ -9,32 +9,52 @@ interface NotificationsContextValue {
   notifications: Notification[];
   unreadCount: number;
   loading: boolean;
-  reload(): Promise<void>;
-  markRead(id: string): Promise<void>;
-  markAllRead(): Promise<void>;
+  error: string | null;
+  reload(): Promise<boolean>;
+  markRead(id: string): Promise<boolean>;
+  markAllRead(): Promise<boolean>;
 }
 
 const NotificationsContext = createContext<NotificationsContextValue | null>(null);
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : "Notifications could not be loaded. Try again.";
+}
 
 export function NotificationsProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   const userId = user?.id ?? null;
   const [notifications, setNotifications] = useState<Notification[]>([]);
+  const [notificationsOwnerId, setNotificationsOwnerId] = useState<string | null>(userId);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<{ userId: string | null; message: string } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const requestSequence = useRef(0);
 
-  const reload = useCallback(async () => {
+  const reload = useCallback(async (): Promise<boolean> => {
+    const request = ++requestSequence.current;
     if (!userId) {
       setNotifications([]);
-      return;
+      setNotificationsOwnerId(null);
+      setLoadError(null);
+      setLoading(false);
+      return false;
     }
     setLoading(true);
     try {
-      setNotifications(await notificationService.list(userId));
-    } catch {
-      setNotifications([]); // No sample-data fallback when production integration is unavailable.
+      const next = await notificationService.list(userId);
+      if (request !== requestSequence.current) return false;
+      setNotifications(next);
+      setNotificationsOwnerId(userId);
+      setLoadError(null);
+      return true;
+    } catch (cause) {
+      if (request !== requestSequence.current) return false;
+      // Keep any previously loaded data, but never turn a failed read into an empty state.
+      setLoadError({ userId, message: errorMessage(cause) });
+      return false;
     } finally {
-      setLoading(false);
+      if (request === requestSequence.current) setLoading(false);
     }
   }, [userId]);
 
@@ -43,7 +63,6 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     void reload();
   }, [reload]);
 
-  // Refresh (debounced) whenever the data layer reports a mutation.
   useEffect(() => {
     return subscribeToChanges(() => {
       if (timer.current) clearTimeout(timer.current);
@@ -51,21 +70,49 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     });
   }, [reload]);
 
-  const markRead = useCallback(async (id: string) => {
-    setNotifications((n) => n.map((x) => (x.id === id ? { ...x, read: true } : x)));
-    await notificationService.markRead(id);
+  useEffect(() => () => {
+    if (timer.current) clearTimeout(timer.current);
+    requestSequence.current++;
   }, []);
 
-  const markAllRead = useCallback(async () => {
-    if (!userId) return;
-    setNotifications((n) => n.map((x) => ({ ...x, read: true })));
-    await notificationService.markAllRead(userId);
-  }, [userId]);
+  const markRead = useCallback(async (id: string): Promise<boolean> => {
+    if (!userId) return false;
+    try {
+      await notificationService.markRead(id);
+      // Re-read only after the backend confirms the mutation. No optimistic state
+      // change can make a failed or ambiguous write look successful.
+      return await reload();
+    } catch (cause) {
+      setLoadError({ userId, message: errorMessage(cause) });
+      return false;
+    }
+  }, [userId, reload]);
 
-  const value = useMemo(
-    () => ({ notifications, unreadCount: notifications.filter((n) => !n.read).length, loading, reload, markRead, markAllRead }),
-    [notifications, loading, reload, markRead, markAllRead],
-  );
+  const markAllRead = useCallback(async (): Promise<boolean> => {
+    if (!userId) return false;
+    try {
+      await notificationService.markAllRead(userId);
+      return await reload();
+    } catch (cause) {
+      setLoadError({ userId, message: errorMessage(cause) });
+      return false;
+    }
+  }, [userId, reload]);
+
+  const value = useMemo(() => {
+    const sameAccount = notificationsOwnerId === userId;
+    const visibleNotifications = sameAccount ? notifications : [];
+    const visibleError = loadError?.userId === userId ? loadError.message : null;
+    return {
+      notifications: visibleNotifications,
+      unreadCount: visibleNotifications.filter((n) => !n.read).length,
+      loading: loading || (userId !== null && !sameAccount),
+      error: visibleError,
+      reload,
+      markRead,
+      markAllRead,
+    };
+  }, [notifications, notificationsOwnerId, userId, loading, loadError, reload, markRead, markAllRead]);
   return <NotificationsContext.Provider value={value}>{children}</NotificationsContext.Provider>;
 }
 

@@ -2,9 +2,15 @@ import { DEFAULT_APPEARANCE } from "@/lib/i18n";
 import type { AppearanceSettings, ProfileLink, UserPreferences, UserSettings } from "@/lib/types";
 import type { SettingsService } from "../types";
 import { governanceRequest } from "./permissions";
-import { ApiError } from "./client";
+import { ApiError, apiRequestOk } from "./client";
 
 const EMPTY_NOTIFICATIONS: UserPreferences["notifications"] = { announcements: true, evaluations: true, training: true, birthdays: true, requests: true, security: true };
+const THEMES = ["dark", "light", "system"] as const;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function isNullableText(value: unknown): value is string | null { return value === null || typeof value === "string"; }
 
 interface StoredSettings {
   language: string;
@@ -25,15 +31,27 @@ interface StoredSettings {
  */
 export const apiSettingsService: SettingsService = {
   async load() {
-    const row = await governanceRequest<StoredSettings>("/settings");
-    if (!row || typeof row !== "object" || Array.isArray(row)) {
-      throw new ApiError(502, "The settings service returned an unexpected response.", "invalid_response");
+    const row = await governanceRequest<unknown>("/settings");
+    const rawNotifications = isRecord(row) ? row.notifications : null;
+    const validNotifications = isRecord(rawNotifications)
+      && Object.keys(EMPTY_NOTIFICATIONS).every((key) => typeof rawNotifications[key] === "boolean");
+    if (!isRecord(row)
+      || typeof row.language !== "string"
+      || !isRecord(row.appearance)
+      || !validNotifications
+      || !(row.theme === null || THEMES.includes(row.theme as typeof THEMES[number]))
+      || !isNullableText(row.accentId)
+      || !isNullableText(row.accentCustom)
+      || !isNullableText(row.paletteId)
+      || !isNullableText(row.paletteCustom)
+      || (row.updatedAt !== undefined && typeof row.updatedAt !== "string")) {
+      throw new ApiError(502, "The settings service returned an incomplete or unsupported response.", "invalid_response");
     }
     return {
-      language: typeof row.language === "string" ? row.language : "en",
-      appearance: { ...DEFAULT_APPEARANCE, ...(row.appearance && typeof row.appearance === "object" ? row.appearance : {}) },
-      notifications: { ...EMPTY_NOTIFICATIONS, ...(row.notifications ?? {}) },
-      theme: (row.theme as UserSettings["theme"]) ?? "dark",
+      language: row.language,
+      appearance: { ...DEFAULT_APPEARANCE, ...(row.appearance as Record<string, unknown>) } as AppearanceSettings,
+      notifications: { ...EMPTY_NOTIFICATIONS, ...(row.notifications as Record<string, boolean>) } as UserPreferences["notifications"],
+      theme: (row.theme as UserSettings["theme"] | null) ?? "dark",
       accentId: row.accentId ?? "violet",
       accentCustom: row.accentCustom,
       paletteId: row.paletteId ?? "midnight",
@@ -42,19 +60,19 @@ export const apiSettingsService: SettingsService = {
     } satisfies UserSettings;
   },
   async saveAppearance(appearance: AppearanceSettings) {
-    await governanceRequest("/settings", { method: "PUT", body: JSON.stringify({ appearance }) });
+    await apiRequestOk("/settings", { method: "PUT", body: JSON.stringify({ appearance }) });
   },
   async saveTheme(patch: Partial<Pick<UserSettings, "theme" | "accentId" | "accentCustom" | "paletteId" | "paletteCustom">>) {
-    await governanceRequest("/settings", { method: "PUT", body: JSON.stringify(patch) });
+    await apiRequestOk("/settings", { method: "PUT", body: JSON.stringify(patch) });
   },
   async saveNotifications(notifications: UserPreferences["notifications"]) {
-    await governanceRequest("/settings", { method: "PUT", body: JSON.stringify({ notifications }) });
+    await apiRequestOk("/settings", { method: "PUT", body: JSON.stringify({ notifications }) });
   },
   async saveLanguage(language: string) {
-    await governanceRequest("/settings", { method: "PUT", body: JSON.stringify({ language }) });
+    await apiRequestOk("/settings", { method: "PUT", body: JSON.stringify({ language }) });
   },
   async reset() {
-    await governanceRequest("/settings", { method: "PUT", body: JSON.stringify({ appearance: DEFAULT_APPEARANCE, theme: null, accentId: null, accentCustom: null, paletteId: null, paletteCustom: null }) });
+    await apiRequestOk("/settings", { method: "PUT", body: JSON.stringify({ appearance: DEFAULT_APPEARANCE, theme: null, accentId: null, accentCustom: null, paletteId: null, paletteCustom: null }) });
   },
   // No verified backend contract exists for profile connections. Reads and
   // mutations fail explicitly; the profile must not present an empty list as fact.

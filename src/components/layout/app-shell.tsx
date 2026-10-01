@@ -173,12 +173,20 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    const onSettingsError = (event: Event) => {
+    const onSettingsLoadError = (event: Event) => {
       const message = (event as CustomEvent<{ message?: string }>).detail?.message;
       toast.warning("Saved settings could not be loaded", message ?? "The backend settings service could not be reached.");
     };
-    window.addEventListener("ph:settings-load-error", onSettingsError);
-    return () => window.removeEventListener("ph:settings-load-error", onSettingsError);
+    const onSettingsSaveError = (event: Event) => {
+      const message = (event as CustomEvent<{ message?: string }>).detail?.message;
+      toast.error("Settings were not saved", message ?? "The backend settings service could not confirm the change.");
+    };
+    window.addEventListener("ph:settings-load-error", onSettingsLoadError);
+    window.addEventListener("ph:settings-save-error", onSettingsSaveError);
+    return () => {
+      window.removeEventListener("ph:settings-load-error", onSettingsLoadError);
+      window.removeEventListener("ph:settings-save-error", onSettingsSaveError);
+    };
   }, [toast]);
 
   const [searchOpen, setSearchOpen] = useState(false);
