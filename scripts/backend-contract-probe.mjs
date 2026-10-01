@@ -351,6 +351,29 @@ const PROTECTED_INVENTORY = [
   ["GET", "/api/handbook"],
   ["GET", "/api/mentorship"],
   ["GET", "/api/activity"],
+
+  // Method variants used by the production adapters that were not covered above.
+  ["PATCH", "/api/auth/sessions"],
+  ["DELETE", "/api/auth/sessions"],
+  ["DELETE", "/api/staff/history"],
+  ["DELETE", "/api/staff-records"],
+  ["PATCH", "/api/documents/collaborators"],
+  ["PATCH", "/api/training/catalog"],
+  ["DELETE", "/api/training/catalog"],
+  ["PATCH", "/api/records"],
+  ["POST", "/api/reports"],
+  ["PATCH", "/api/backgrounds"],
+  ["DELETE", "/api/backgrounds"],
+
+  // Media/upload surface: the frontend background uploader needs one of these.
+  ["POST", "/api/media"],
+  ["POST", "/api/media/upload"],
+  ["POST", "/api/media/sign"],
+  ["POST", "/api/uploads"],
+  ["POST", "/api/uploads/sign"],
+  ["POST", "/api/upload"],
+  ["POST", "/api/files"],
+  ["GET", "/api/cloudinary"],
 ];
 
 const PREFLIGHT_ROUTES = [
