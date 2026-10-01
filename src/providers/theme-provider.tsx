@@ -130,6 +130,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const activeAppearanceAccount = useRef<string | null>(null);
   const appearanceSession = useRef(0);
   const loadSequence = useRef(0);
+  const settingsLoadError = useRef<string | null>(null);
   const saveQueue = useRef<Promise<void>>(Promise.resolve());
   // Language always starts as English so server rendered markup and the first
   // client render match exactly; the saved preference applies right after mount.
@@ -150,6 +151,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       // A public navigation, sign-out, account switch or newer edit/load wins
       // over any response that was already in flight.
       if (!remote || activeAppearanceAccount.current !== accountId || request !== loadSequence.current || version !== appearanceVersion.current) return;
+      settingsLoadError.current = null;
       const next = normalizeAppearance({ ...appearanceRef.current, ...remote.appearance });
       appearanceRef.current = next;
       appearanceVersion.current++;
@@ -161,7 +163,14 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       if (remote.paletteId) setPaletteId(remote.paletteId);
       setPaletteCustom(remote.paletteCustom ?? null);
       if (remote.language) setLanguageState(remote.language);
-    }).catch(() => undefined);
+    }).catch((cause: unknown) => {
+      if (activeAppearanceAccount.current !== accountId || request !== loadSequence.current) return;
+      const message = cause instanceof Error ? cause.message : "Saved account settings could not be loaded.";
+      const fingerprint = `${accountId}:${message}`;
+      if (settingsLoadError.current === fingerprint || typeof window === "undefined") return;
+      settingsLoadError.current = fingerprint;
+      window.dispatchEvent(new CustomEvent("ph:settings-load-error", { detail: { message } }));
+    });
   }, []);
 
   const activateAppearance = useCallback((accountId: string) => {

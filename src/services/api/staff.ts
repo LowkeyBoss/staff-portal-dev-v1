@@ -8,12 +8,13 @@ import type {
   TeamAnalytics,
 } from "../types";
 import { governanceRequest } from "./permissions";
-import type { Role } from "@/lib/types";
+import { ApiError, apiRequestOk } from "./client";
 
 /**
- * Production adapters for staff data (Phase 4B-4E). Every read and write hits a
- * permission-guarded /api/* route backed by PostgreSQL. There is intentionally no
- * local cache: unmigrated features surface as empty states, never fake data.
+ * Production adapters for staff workflows on the separately deployed API.
+ * Unauthenticated GET probes confirmed that several paths are protected, but did
+ * not verify their authenticated DTOs or write contracts; keep those limitations
+ * explicit and never replace a failed read with fixture rows or zero metrics.
  */
 export const apiStaffService: StaffService = {
   async list(filters?: StaffFilters) {
@@ -38,29 +39,11 @@ export const apiStaffService: StaffService = {
     const { history } = await governanceRequest<{ history: HistoryEvent[] }>(`/staff/history${staffId ? `?staffId=${encodeURIComponent(staffId)}` : ""}`);
     return history;
   },
-  // No activity feed exists in production yet: empty by design, not faked.
-  async getActivity() { return [] as ActivityItem[]; },
+  async getActivity(): Promise<ActivityItem[]> {
+    throw new ApiError(501, "The production activity-feed contract has not been verified. No synthetic activity is shown.", "not_implemented");
+  },
   async getTeamAnalytics(): Promise<TeamAnalytics> {
-    const staff = await apiStaffService.list({ includeTerminated: false });
-    const totals = { reports: 0, tickets: 0, moderations: 0 };
-    return {
-      total: staff.length,
-      active: staff.filter((s) => s.status === "active").length,
-      onLeave: staff.filter((s) => s.status === "on_leave").length,
-      needsAttention: staff.filter((s) => ["needs_improvement", "probation", "unsatisfactory"].includes(s.standing ?? "")).length,
-      // Averages only over members that actually have a recorded score.
-      averageScore: staff.some((s) => s.standingScore !== null)
-        ? Math.round((staff.filter((s) => s.standingScore !== null).reduce((sum, s) => sum + (s.standingScore ?? 0), 0) / staff.filter((s) => s.standingScore !== null).length) * 10) / 10
-        : 0,
-      standingDistribution: (["outstanding", "good", "satisfactory", "needs_improvement", "probation", "unsatisfactory"] as Standing[]).map((standing) => ({ standing, count: staff.filter((s) => s.standing === standing).length })),
-      roleDistribution: (["junior_mod", "moderator", "senior_mod", "admin", "owner"] as Role[]).map((role) => ({ role, count: staff.filter((s) => s.role === role).length })),
-      weeklyTeamActivity: [0, 0, 0, 0, 0, 0, 0],
-      totals,
-      topReportHandlers: [],
-      // Per-track completion needs the training catalog API, which production does
-      // not serve yet: return nothing rather than invented percentages.
-      trainingByTrack: [],
-    };
+    throw new ApiError(501, "The production team-analytics response contract has not been verified. No synthetic metrics are shown.", "not_implemented");
   },
   async changeRole(staffId, role, _actorId, note) {
     const { staff } = await governanceRequest<{ staff: StaffMember }>("/staff/administration", { method: "PATCH", body: JSON.stringify({ action: "role", staffId, role, note }) });
@@ -69,16 +52,16 @@ export const apiStaffService: StaffService = {
   async changeStanding(staffId, standing, _score, _actorId, note) {
     // The score argument is a legacy of the old coupled model; standing decisions
     // are qualitative now and the reason is mandatory.
-    const { staff } = await governanceRequest<{ staff: StaffMember }>("/staff/administration", { method: "PATCH", body: JSON.stringify({ action: "standing", staffId, standing, score: null, reason: note || "Manual standing decision.", notes: "" }) });
+    const { staff } = await governanceRequest<{ staff: StaffMember }>("/staff/administration", { method: "PATCH", body: JSON.stringify({ action: "standing", staffId, standing, score: null, reason: note, notes: "" }) });
     return staff;
   },
   async setStatus(staffId, status, _actorId, note) {
-    await governanceRequest("/staff/administration", { method: "PATCH", body: JSON.stringify({ action: "leave", staffId, status, note }) });
+    await apiRequestOk("/staff/administration", { method: "PATCH", body: JSON.stringify({ action: "leave", staffId, status, note }) });
     const { staff } = await governanceRequest<{ staff: StaffMember }>(`/staff/${encodeURIComponent(staffId)}`);
     return staff;
   },
   async remove(staffId, _actorId, note) {
-    await governanceRequest("/staff/administration", { method: "PATCH", body: JSON.stringify({ action: "remove", staffId, note }) });
+    await apiRequestOk("/staff/administration", { method: "PATCH", body: JSON.stringify({ action: "remove", staffId, note }) });
   },
   async add(input: NewStaffInput) {
     const result = await governanceRequest<{ staff: string; modId: string; tempPassword: string }>("/staff", { method: "POST", body: JSON.stringify(input) });
@@ -120,11 +103,16 @@ export const apiEvaluationService: EvaluationService = {
 export const apiMentorshipService: MentorshipService = {
   async listWarnings(staffId?: string) {
     const records = await apiRecordsService.list(staffId);
-    return records.filter((record) => record.kind === "warning").map((record) => ({
-      id: record.id, staffId: record.staffId, issuedBy: record.createdBy, severity: (record.severity ?? "documented") as WarningSeverity,
-      reason: record.title, expectations: record.body, createdAt: record.createdAt, acknowledgedAt: record.acknowledgedAt,
-      reviewDate: record.reviewAt, recordId: record.recordId ?? null,
-    }));
+    return records.filter((record) => record.kind === "warning").map((record) => {
+      if (record.severity !== "verbal" && record.severity !== "documented" && record.severity !== "final") {
+        throw new ApiError(502, "The backend returned a warning without a valid severity.", "invalid_response");
+      }
+      return {
+        id: record.id, staffId: record.staffId, issuedBy: record.createdBy, severity: record.severity,
+        reason: record.title, expectations: record.body, createdAt: record.createdAt, acknowledgedAt: record.acknowledgedAt,
+        reviewDate: record.reviewAt, recordId: record.recordId ?? null,
+      };
+    });
   },
   async issueWarning(input: { staffId: string; severity: WarningSeverity; reason: string; expectations: string; reviewDate: string | null }) {
     const created = await apiRecordsService.create({ staffId: input.staffId, kind: "warning", severity: input.severity, title: input.reason, body: input.expectations, reviewAt: input.reviewDate });
@@ -153,13 +141,15 @@ export const apiRecordsService: RecordsService = {
     const { record } = await governanceRequest<{ record: { id: string } }>("/records", { method: "POST", body: JSON.stringify(input) });
     const records = await apiRecordsService.list(input.staffId);
     // Locate the exact row the POST created instead of trusting list order.
-    return records.find((r) => r.id === record.id) ?? records[0]!;
+    const createdRecord = records.find((r) => r.id === record.id);
+    if (!createdRecord) throw new ApiError(502, "The record was created but could not be reloaded; refresh before continuing.", "invalid_response");
+    return createdRecord;
   },
   async resolve(id: string, resolutionNote: string) {
-    await governanceRequest("/records", { method: "PATCH", body: JSON.stringify({ action: "resolve", id, resolutionNote }) });
+    await apiRequestOk("/records", { method: "PATCH", body: JSON.stringify({ action: "resolve", id, resolutionNote }) });
   },
   async acknowledge(id: string) {
-    await governanceRequest("/records", { method: "PATCH", body: JSON.stringify({ action: "acknowledge", id }) });
+    await apiRequestOk("/records", { method: "PATCH", body: JSON.stringify({ action: "acknowledge", id }) });
   },
 };
 
@@ -177,6 +167,6 @@ export const apiChangelogService: ChangelogService = {
     return entry;
   },
   async remove(id: string) {
-    await governanceRequest(`/changelogs?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+    await apiRequestOk(`/changelogs?id=${encodeURIComponent(id)}`, { method: "DELETE" });
   },
 };

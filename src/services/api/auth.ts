@@ -1,22 +1,21 @@
-import { APP_CONFIG } from "@/config/app.config";
 import type { Role, Session, SessionInfo, StaffMember } from "@/lib/types";
 import { AuthError } from "@/lib/auth-error";
 import type { AuthService, NewStaffInput } from "../types";
+import { APP_CONFIG } from "@/config/app.config";
+import { apiRequest, apiRequestOk, ApiError } from "./client";
 
-const base = APP_CONFIG.api.baseUrl;
-
-/** Server-provided identity payload (subset of the staff account + session state). */
+/** Session identity claims returned by the external Pride Haven API. */
 export interface ApiUser {
   id: string;
-  modId: string;
-  username: string;
-  discordUsername: string | null;
-  discordId: string | null;
-  displayName: string;
-  avatar: string | null;
-  banner: string | null;
-  rank: Role;
-  birthday: string | null;
+  modId?: string;
+  username?: string;
+  discordUsername?: string | null;
+  discordId?: string | null;
+  displayName?: string;
+  avatar?: string | null;
+  banner?: string | null;
+  rank?: Role;
+  birthday?: string | null;
   accountStatus?: string;
   mustChangePassword?: boolean;
   tokenVersion?: number;
@@ -25,199 +24,385 @@ export interface ApiUser {
   tokenExpiresAt?: string | null;
 }
 
-async function call<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${base}${path}`, { ...init, credentials: "same-origin", headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) } });
-  const text = await res.text();
-  const data = text ? (JSON.parse(text) as Record<string, unknown>) : {};
-  if (!res.ok) {
-    throw new AuthError(
-      (data.code as never) ?? "server_error",
-      String(data.error ?? "Request failed."),
-      (data.reason as string | null) ?? null,
-      (data.since as string | null) ?? null,
-    );
+type SessionResponse = (
+  | { authenticated: false; user: null }
+  | { authenticated: true; user: unknown }
+) & {
+  impersonating?: unknown;
+  expiresAt?: string;
+  sessionExpiresAt?: string;
+  tokenExpiresAt?: string;
+  tokenVersion?: number;
+};
+
+const ROLES: readonly Role[] = ["junior_mod", "moderator", "senior_mod", "admin", "owner"];
+const STAFF_STATUSES = ["active", "away", "on_leave", "inactive"] as const;
+const ACCOUNT_STATUSES = ["active", "disabled", "terminated"] as const;
+const STANDINGS = ["outstanding", "good", "satisfactory", "needs_improvement", "probation", "unsatisfactory"] as const;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function isText(value: unknown): value is string { return typeof value === "string"; }
+function isNullableText(value: unknown): value is string | null { return value === null || isText(value); }
+function isFiniteNumber(value: unknown): value is number { return typeof value === "number" && Number.isFinite(value); }
+function isRole(value: unknown): value is Role { return typeof value === "string" && ROLES.includes(value as Role); }
+
+function isStaffMember(value: unknown): value is StaffMember {
+  if (!isRecord(value) || !isRecord(value.account) || !isRecord(value.statistics)) return false;
+  const statistics = value.statistics;
+  const account = value.account;
+  const numbers = [
+    statistics.reportsHandled, statistics.ticketsHandled, statistics.moderations,
+    statistics.messages30d, statistics.voiceHours30d, statistics.activityScore,
+    statistics.avgResponseMinutes,
+  ];
+  return isText(value.id)
+    && isText(value.modId)
+    && isText(value.username)
+    && isText(value.displayName)
+    && isText(value.email)
+    && isNullableText(value.avatar)
+    && isNullableText(value.banner)
+    && isText(value.pronouns)
+    && isRole(value.role)
+    && typeof value.status === "string" && STAFF_STATUSES.includes(value.status as (typeof STAFF_STATUSES)[number])
+    && isText(value.staffSince)
+    && isText(value.birthday)
+    && (value.birthYear === null || isFiniteNumber(value.birthYear))
+    && typeof value.birthdayVisible === "boolean"
+    && isText(value.timezone)
+    && isText(value.bio)
+    && (value.standing === null || (typeof value.standing === "string" && STANDINGS.includes(value.standing as (typeof STANDINGS)[number])) )
+    && (value.standingScore === null || isFiniteNumber(value.standingScore))
+    && Array.isArray(value.standingHistory)
+    && numbers.every(isFiniteNumber)
+    && Array.isArray(statistics.activityTrend) && statistics.activityTrend.every(isFiniteNumber)
+    && isRecord(statistics.actionMix)
+    && [statistics.actionMix.warnings, statistics.actionMix.mutes, statistics.actionMix.kicks, statistics.actionMix.bans].every(isFiniteNumber)
+    && Array.isArray(statistics.hourly) && statistics.hourly.every(isFiniteNumber)
+    && isFiniteNumber(value.trainingProgress)
+    && typeof account.status === "string" && ACCOUNT_STATUSES.includes(account.status as (typeof ACCOUNT_STATUSES)[number])
+    && (account.statusReason === null || isText(account.statusReason))
+    && (account.statusSince === null || isText(account.statusSince))
+    && isFiniteNumber(account.tokenVersion)
+    && typeof account.mustChangePassword === "boolean"
+    && isText(value.createdAt)
+    && isText(value.updatedAt);
+}
+
+function parseApiUser(value: unknown): ApiUser {
+  if (!isRecord(value) || !isText(value.id)) {
+    throw new ApiError(502, "The service returned an incomplete session identity.", "invalid_response");
   }
-  return data as T;
+  const rankValue = value.rank ?? value.role;
+  const rank = isRole(rankValue) ? rankValue : undefined;
+  const stringOrUndefined = (input: unknown) => isText(input) ? input : undefined;
+  const nullableString = (input: unknown) => isNullableText(input) ? input : undefined;
+  return {
+    id: value.id,
+    modId: stringOrUndefined(value.modId),
+    username: stringOrUndefined(value.username),
+    discordUsername: nullableString(value.discordUsername),
+    discordId: nullableString(value.discordId),
+    displayName: stringOrUndefined(value.displayName),
+    avatar: nullableString(value.avatar),
+    banner: nullableString(value.banner),
+    rank,
+    birthday: nullableString(value.birthday),
+    accountStatus: stringOrUndefined(value.accountStatus),
+    mustChangePassword: typeof value.mustChangePassword === "boolean" ? value.mustChangePassword : undefined,
+    tokenVersion: isFiniteNumber(value.tokenVersion) ? value.tokenVersion : undefined,
+    sessionId: nullableString(value.sessionId),
+    sessionExpiresAt: stringOrUndefined(value.sessionExpiresAt),
+    tokenExpiresAt: stringOrUndefined(value.tokenExpiresAt),
+  };
+}
+
+function parseSessionResponse(value: unknown): SessionResponse {
+  if (!isRecord(value) || typeof value.authenticated !== "boolean") {
+    throw new ApiError(502, "The session service returned an unsupported response.", "invalid_response");
+  }
+  if (value.authenticated === false && value.user !== null) {
+    throw new ApiError(502, "The session service did not return the expected unauthenticated response.", "invalid_response");
+  }
+  if (value.authenticated === true && (!isRecord(value.user) || !isText(value.user.id))) {
+    throw new ApiError(502, "The session service did not return an authenticated identity.", "invalid_response");
+  }
+  return value as unknown as SessionResponse;
+}
+
+function validDate(value: string | null | undefined): string | null {
+  return value && Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : null;
 }
 
 /**
- * In-memory session metadata for production. The signed token itself lives ONLY in the
- * HttpOnly cookie — the client never sees or stores it (Phase 2 replaced the Phase 1
- * practice of caching a session blob with a fake token in localStorage).
+ * In-memory session metadata only. The credential remains an HttpOnly cookie
+ * set by the backend; this function never stores or exposes a token.
  */
 let sessionMeta: Session | null = null;
+export function setSessionMeta(next: Session | null): void { sessionMeta = next; }
 
-export function setSessionMeta(next: Session | null): void {
-  sessionMeta = next;
+function rememberSession(
+  user: Pick<ApiUser, "id" | "tokenVersion" | "tokenExpiresAt" | "sessionExpiresAt">,
+  fallbackExpiry?: string,
+  remember: boolean | null = null,
+): Session | null {
+  const expiries = [validDate(user.tokenExpiresAt), validDate(user.sessionExpiresAt), validDate(fallbackExpiry)]
+    .filter((value): value is string => !!value)
+    .sort();
+  const expiresAt = expiries[0];
+  if (!expiresAt || user.tokenVersion === undefined) {
+    setSessionMeta(null);
+    return null;
+  }
+  const meta: Session = {
+    userId: user.id,
+    token: null,
+    issuedAt: null,
+    expiresAt,
+    tokenVersion: user.tokenVersion,
+    remember,
+  };
+  setSessionMeta(meta);
+  return meta;
 }
 
-/** Removes stale Phase 1 client-side session/impersonation artifacts, if any. */
+/** Removes stale client-side token/impersonation artifacts left by pre-HttpOnly builds. */
 export function clearLegacyClientAuthStorage(): void {
   if (typeof window === "undefined") return;
   try {
     window.localStorage.removeItem(APP_CONFIG.storage.session);
     window.localStorage.removeItem(APP_CONFIG.storage.impersonation);
     window.sessionStorage.removeItem(APP_CONFIG.storage.session);
+    window.localStorage.removeItem(APP_CONFIG.storage.demoRole);
   } catch {
-    /* storage unavailable */
+    /* Storage can be disabled by the browser. */
   }
 }
 
-function rememberSession(user: ApiUser): Session {
-  const meta: Session = {
-    userId: user.id,
-    token: "", // The real token is HttpOnly-only; the client holds metadata only.
-    issuedAt: new Date().toISOString(),
-    // A fresh access token cannot extend the absolute server session lifetime.
-    expiresAt: [user.tokenExpiresAt, user.sessionExpiresAt].filter((value): value is string => !!value).sort()[0] ?? new Date(Date.now() + APP_CONFIG.auth.accessTokenTtlMinutes * 60_000).toISOString(),
-    tokenVersion: user.tokenVersion ?? 1,
-    remember: true,
-  };
-  setSessionMeta(meta);
-  return meta;
+function sessionUser(payload: SessionResponse): ApiUser {
+  return parseApiUser(payload.user);
+}
+
+function staffFromPayload(payload: unknown, expectedId: string): StaffMember {
+  const candidate = isRecord(payload) && "staff" in payload ? payload.staff : payload;
+  if (!isStaffMember(candidate) || candidate.id !== expectedId) {
+    throw new ApiError(502, "The service did not return a complete staff profile. The profile workflow is unavailable until the API returns its staff record.", "invalid_response");
+  }
+  return candidate;
+}
+
+/** Reads a persisted profile; the API, not the browser's session claims, is authoritative. */
+export async function fetchStaffIdentity(staffId: string): Promise<StaffMember> {
+  const payload = await apiRequest<unknown>(`/staff/${encodeURIComponent(staffId)}`);
+  return staffFromPayload(payload, staffId);
+}
+
+function authErrorFromApi(error: ApiError, login = false): AuthError {
+  const known = new Set([
+    "invalid_credentials", "account_disabled", "account_terminated", "token_expired",
+    "token_version", "rate_limited", "password_change_required", "impersonation_read_only", "forbidden",
+  ]);
+  let code = known.has(error.code) ? error.code : "server_error";
+  if (login && error.status === 401 && (error.code === "unauthorized" || code === "server_error")) code = "invalid_credentials";
+  return new AuthError(code as AuthError["code"], error.message, error.reason, error.since);
+}
+
+function asAuthError(error: unknown, login = false): never {
+  if (error instanceof ApiError) throw authErrorFromApi(error, login);
+  throw error;
+}
+
+async function apiCall<T>(path: string, init?: RequestInit): Promise<T> {
+  return apiRequest<T>(path, init);
 }
 
 /**
- * Production auth service. Talks to the Next.js API routes, which validate credentials
- * against PostgreSQL and issue signed, expiring access tokens bound to a session row.
- * Authentication is server-authoritative: the cookie is the credential, and every state
- * change comes back from the API (never from local storage).
- *
- * Only authoritative identity is used. Unmigrated business services fail closed.
- * Empty structural fields below are not persisted staff profile records.
+ * The external backend owns the session cookie and authorization decisions.
+ * This adapter sends only credentials/operation inputs and then confirms the
+ * resulting session with /auth/session before exposing an authenticated identity.
  */
 export const apiAuthService: AuthService = {
   async login(identifier, password, remember) {
-    const data = await call<{ user: ApiUser; expiresAt: string }>("/auth/login", { method: "POST", body: JSON.stringify({ identifier, password, remember }) });
-    rememberSession(data.user);
-    return identityFromUser(data.user);
+    let response: { expiresAt?: string; tokenExpiresAt?: string; sessionExpiresAt?: string };
+    try {
+      response = await apiCall<{ expiresAt?: string; tokenExpiresAt?: string; sessionExpiresAt?: string }>("/auth/login", {
+        method: "POST",
+        body: JSON.stringify({ identifier: identifier.trim(), password, remember }),
+      });
+    } catch (error) {
+      return asAuthError(error, true);
+    }
+    const user = await apiAuthService.getCurrentUser();
+    if (!user) {
+      setSessionMeta(null);
+      throw new AuthError("server_error", "The service accepted the sign-in request but did not establish a valid session.");
+    }
+    const session = apiAuthService.getSession();
+    if (!session && response.expiresAt) {
+      rememberSession({
+        id: user.id,
+        tokenVersion: user.account.tokenVersion,
+        tokenExpiresAt: response.tokenExpiresAt,
+        sessionExpiresAt: response.sessionExpiresAt,
+      }, response.expiresAt, remember);
+    }
+    return user;
   },
 
   async logout() {
-    await call<{ ok: boolean }>("/auth/logout", { method: "POST" }).catch(() => undefined);
+    try {
+      await apiRequestOk("/auth/logout", { method: "POST" });
+    } catch (error) {
+      // An already-expired session is no longer authorized and is therefore logged out.
+      if (!(error instanceof ApiError) || error.status !== 401) throw error;
+      setSessionMeta(null);
+      clearLegacyClientAuthStorage();
+      return;
+    }
+
+    // Verify the backend's session endpoint no longer identifies an account.
+    // A successful HTTP response from logout alone is not proof that the cookie
+    // was cleared or the session revoked.
+    try {
+      const after = await apiCall<unknown>("/auth/session");
+      if (!isRecord(after) || after.authenticated !== false || after.user !== null) {
+        throw new ApiError(502, "The backend confirmed sign-out but still reports an active or unverified session.", "invalid_response");
+      }
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.status !== 401) throw error;
+    }
     setSessionMeta(null);
     clearLegacyClientAuthStorage();
   },
 
-  getSession() {
-    return sessionMeta;
-  },
+  getSession() { return sessionMeta; },
 
   async getCurrentUser() {
-    let data: { user: ApiUser; impersonating?: ApiUser | null };
+    let response: unknown;
     try {
-      data = await call<{ user: ApiUser; impersonating?: ApiUser | null }>("/auth/session");
-    } catch (e) {
-      if (e instanceof AuthError && (e.code === "token_expired" || e.code === "token_version" || e.code === "invalid_credentials")) {
+      response = await apiCall<unknown>("/auth/session");
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
         setSessionMeta(null);
+        if (error.code === "account_disabled" || error.code === "account_terminated") asAuthError(error);
         return null;
       }
-      throw e;
+      asAuthError(error);
     }
-    rememberSession(data.user);
-    return identityFromUser(data.user);
+    const payload = parseSessionResponse(response);
+    if (payload.authenticated === false) {
+      setSessionMeta(null);
+      return null;
+    }
+    const claims = sessionUser(payload);
+    const fullProfile = isStaffMember(payload.user) ? payload.user : null;
+    if (fullProfile && fullProfile.id !== claims.id) throw new ApiError(502, "The service returned a mismatched staff identity.", "invalid_response");
+    const profile: StaffMember = fullProfile ?? await fetchStaffIdentity(claims.id);
+    rememberSession({
+      ...claims,
+      tokenExpiresAt: claims.tokenExpiresAt ?? payload.tokenExpiresAt,
+      sessionExpiresAt: claims.sessionExpiresAt ?? payload.sessionExpiresAt,
+      tokenVersion: claims.tokenVersion ?? payload.tokenVersion ?? profile.account.tokenVersion,
+    }, payload.expiresAt);
+    return profile;
   },
 
   async updateProfile(userId, patch) {
-    const { staff } = await call<{ staff: StaffMember }>(`/staff/${encodeURIComponent(userId)}`, { method: "PATCH", body: JSON.stringify(patch) });
-    return staff;
+    const payload = await apiCall<unknown>(`/staff/${encodeURIComponent(userId)}`, { method: "PATCH", body: JSON.stringify(patch) });
+    return staffFromPayload(payload, userId);
   },
 
   async changePassword(_userId, current, next) {
-    await call<{ ok: boolean }>("/auth/password", { method: "POST", body: JSON.stringify({ current, next }) });
+    await apiRequestOk("/auth/password", { method: "POST", body: JSON.stringify({ current, next }) });
   },
 
   getDemoRole: () => null,
   async setDemoRole() {
-    /* not available in production */
+    throw new Error("Role switching is available only in a local development fixture and is disabled for authenticated accounts.");
   },
 
   async listSessions(_userId) {
-    // Server scopes this to the authenticated caller; the argument is not trusted.
-    const data = await call<{ sessions: SessionInfo[] }>("/auth/sessions");
-    return data.sessions;
+    const data = await apiCall<unknown>("/auth/sessions");
+    if (!isRecord(data) || !Array.isArray(data.sessions)) throw new ApiError(502, "The session service returned an unexpected response.", "invalid_response");
+    return data.sessions as SessionInfo[];
   },
   async revokeSession(sessionId, _userId) {
-    await call<{ ok: boolean }>("/auth/sessions", { method: "POST", body: JSON.stringify({ sessionId }) });
+    await apiRequestOk("/auth/sessions", { method: "POST", body: JSON.stringify({ sessionId }) });
   },
   async revokeOtherSessions(_userId) {
-    await call<{ ok: boolean }>("/auth/sessions", { method: "POST", body: JSON.stringify({ others: true }) });
+    await apiRequestOk("/auth/sessions", { method: "POST", body: JSON.stringify({ others: true }) });
   },
   async getLoginHistory() {
-    // User's own login history — requires view:login_history (Owner by default), enforced server-side.
-    const data = await call<{ records: Array<{ id: string; at: string; device?: string; location?: string; success: boolean; action: string; summary: string; detail?: string | null; method?: string | null; sessionId?: string | null; ip?: string | null }> }>("/auth/login-history");
-    // Map to legacy shape expected by settings page (device/location derived from summary if not present)
-    return data.records.map((r) => ({
-      id: r.id,
-      device: (r as any).device ?? r.method ?? r.action,
-      location: (r as any).location ?? r.summary,
-      success: r.success,
-      at: r.at,
-    })) as any;
+    type LoginHistoryApiRow = {
+      id: string; at: string; success: boolean; action: string; summary: string;
+      method?: string | null; device?: string | null; location?: string | null;
+    };
+    const data = await apiCall<unknown>("/auth/login-history");
+    if (!isRecord(data) || !Array.isArray(data.records) || data.records.some((record) =>
+      !isRecord(record) || !isText(record.id) || !isText(record.at) || typeof record.success !== "boolean")) {
+      throw new ApiError(502, "The login-history service returned an unexpected response.", "invalid_response");
+    }
+    return (data.records as LoginHistoryApiRow[]).map((record) => ({
+      id: record.id,
+      device: record.device ?? "Not recorded",
+      location: record.location ?? "Not recorded",
+      success: record.success,
+      at: record.at,
+    }));
   },
   async extendSession() {
-    const data = await call<{ ok: boolean; user: ApiUser; tokenExpiresAt: string; sessionExpiresAt: string; tokenVersion: number }>("/auth/session/renew", { method: "POST" });
-    if (!data.ok) throw new AuthError("server_error", "The session could not be extended.");
-    return rememberSession({ ...data.user, tokenExpiresAt: data.tokenExpiresAt, sessionExpiresAt: data.sessionExpiresAt, tokenVersion: data.tokenVersion });
+    try {
+      const data = await apiCall<{ ok?: boolean; user?: unknown; expiresAt?: string; tokenExpiresAt?: string; sessionExpiresAt?: string; tokenVersion?: number }>("/auth/session/renew", { method: "POST" });
+      if (data.ok !== true) throw new ApiError(502, "The backend did not confirm session renewal.", "invalid_response");
+      const current = await apiAuthService.getCurrentUser();
+      if (!current) throw new AuthError("token_expired", "This session can no longer be extended. Please sign in again.");
+      const user = data.user ? parseApiUser(data.user) : parseApiUser({ id: current.id, tokenVersion: data.tokenVersion });
+      const renewed = rememberSession({
+        ...user,
+        tokenExpiresAt: data.tokenExpiresAt ?? user.tokenExpiresAt,
+        sessionExpiresAt: data.sessionExpiresAt ?? user.sessionExpiresAt,
+        tokenVersion: data.tokenVersion ?? user.tokenVersion,
+      }, data.expiresAt);
+      if (!renewed) throw new AuthError("server_error", "The service did not return a renewed session expiry.");
+      return renewed;
+    } catch (error) {
+      if (error instanceof AuthError) throw error;
+      asAuthError(error);
+    }
   },
-  loginWithDiscord: async (next) => {
+  async loginWithDiscord(next) {
     if (typeof window === "undefined") return;
-    const params = next && next.startsWith("/") && !next.startsWith("//") ? `?next=${encodeURIComponent(next)}` : "";
-    // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- OAuth initiation requires a full browser navigation, not a client-side route.
-    window.location.href = `${base}/auth/discord${params}`;
+    const safeNext = next && next.startsWith("/") && !next.startsWith("//") && !next.includes("\\") ? next : "/dashboard";
+    const params = `?next=${encodeURIComponent(safeNext)}`;
+    // A full browser navigation to the backend is required for its OAuth handshake.
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- This is the configured external API host, not an internal Next.js route.
+    window.location.assign(`${APP_CONFIG.api.baseUrl}/auth/discord${params}`);
   },
 };
 
-/* ------------------------------------------------------------------ */
-/*  Read-only impersonation (production)                               */
-/* ------------------------------------------------------------------ */
-
-/** Starts server-side impersonation; the server enforces rank + permission + audit. */
-export async function apiStartImpersonation(staffId: string, mode: "read_only" | "master" = "read_only"): Promise<ApiUser> {
-  const data = await call<{ ok: boolean; impersonating: ApiUser; mode: string; impersonationId: string }>("/auth/impersonation", { method: "POST", body: JSON.stringify({ staffId, mode }) });
-  return data.impersonating;
+/** Starts server-authorized impersonation and retrieves the persisted target profile. */
+export async function apiStartImpersonation(staffId: string, mode: "read_only" | "master" = "read_only"): Promise<StaffMember> {
+  const result = await apiCall<unknown>("/auth/impersonation", {
+    method: "POST",
+    body: JSON.stringify({ staffId, mode }),
+  });
+  if (!isRecord(result) || result.ok !== true || !isRecord(result.impersonating) || result.impersonating.id !== staffId) {
+    throw new ApiError(502, "The backend did not confirm impersonation of the requested account.", "invalid_response");
+  }
+  return fetchStaffIdentity(staffId);
 }
 
-/** Ends impersonation (clears the signed server marker cookie). */
+/** Ends impersonation; the backend clears its own session marker. */
 export async function apiStopImpersonation(): Promise<void> {
-  await call<{ ok: boolean }>("/auth/impersonation", { method: "DELETE" });
+  await apiRequestOk("/auth/impersonation", { method: "DELETE" });
 }
 
-/** Minimal UI identity projection. There is deliberately no mock-profile merge.
- * Legacy StaffMember requires business fields; empty structural placeholders are
- * not records and must not be shown as real performance/profile data. Those
- * production pages remain unavailable until their persistent slice is approved.
- */
+/** No profile defaults are fabricated: incomplete session claims are not a staff record. */
 export function identityFromUser(user: ApiUser): StaffMember {
-  // No local profile yet — build a minimal record straight from the validated token claims.
-  return {
-    id: user.id,
-    modId: user.modId,
-    discordId: user.discordId ?? "",
-    discordUsername: user.discordUsername ?? user.username,
-    username: user.username,
-    displayName: user.displayName,
-    email: "",
-    avatar: user.avatar,
-    banner: user.banner,
-    pronouns: "",
-    role: user.rank,
-    status: "active",
-    staffSince: "",
-    birthday: user.birthday ?? "",
-    birthYear: null,
-    birthdayVisible: false,
-    timezone: "",
-    bio: "",
-    standing: "good",
-    standingScore: 0,
-    standingHistory: [],
-    statistics: { reportsHandled: 0, ticketsHandled: 0, moderations: 0, messages30d: 0, voiceHours30d: 0, activityScore: 0, activityTrend: [0, 0, 0, 0, 0, 0, 0, 0], actionMix: { warnings: 0, mutes: 0, kicks: 0, bans: 0 }, avgResponseMinutes: 0, hourly: Array.from({ length: 24 }, () => 0) },
-    trainingProgress: 0,
-    account: { status: user.accountStatus === "disabled" || user.accountStatus === "terminated" ? user.accountStatus : "active", statusReason: null, statusSince: null, tokenVersion: user.tokenVersion ?? 1, mustChangePassword: user.mustChangePassword ?? false },
-    createdAt: "",
-    updatedAt: "",
-  } satisfies StaffMember;
+  if (isStaffMember(user)) return user;
+  throw new ApiError(502, "The service returned identity claims without the required staff profile.", "invalid_response");
 }
 
 export type { NewStaffInput };

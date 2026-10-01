@@ -42,6 +42,20 @@ export function SessionGuard() {
     }
   };
 
+  const signOut = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await logout();
+      router.replace("/");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Unable to sign out.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <Modal
       open={open}
@@ -52,7 +66,7 @@ export function SessionGuard() {
       description="For your security, this session will shortly expire. Extend it to keep working, or sign out."
       footer={
         <>
-          <Button variant="ghost" leftIcon={<LogOut className="h-4 w-4" />} disabled={busy} onClick={() => void logout().then(() => router.replace("/"))}>Sign out</Button>
+          <Button variant="ghost" leftIcon={<LogOut className="h-4 w-4" />} disabled={busy} onClick={() => void signOut()}>Sign out</Button>
           <Button loading={busy} onClick={() => void extend()}>Extend Session</Button>
         </>
       }

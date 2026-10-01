@@ -1,79 +1,71 @@
-import { APP_CONFIG } from "@/config/app.config";
 import type { AccountStatus, SessionInfo } from "@/lib/types";
-import { AuthError } from "@/lib/auth-error";
 import type { AdminSessionsSnapshot, LoginHistoryPage, LoginHistoryQuery, LoginHistoryService, SessionService } from "../types";
-import { identityFromUser, type ApiUser } from "./auth";
+import { apiRequest, apiRequestOk, ApiError } from "./client";
+import { fetchStaffIdentity } from "./auth";
 
-const base = APP_CONFIG.api.baseUrl;
-
-async function call<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${base}${path}`, { ...init, credentials: "same-origin", headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) } });
-  const text = await res.text();
-  const data = text ? (JSON.parse(text) as Record<string, unknown>) : {};
-  if (!res.ok) {
-    throw new AuthError(
-      (data.code as never) ?? "server_error",
-      String(data.error ?? "Request failed."),
-      (data.reason as string | null) ?? null,
-      (data.since as string | null) ?? null,
-    );
-  }
-  return data as T;
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/**
- * Production account/session administration. The server re-validates the caller's
- * session and rank on every call and scopes actions authoritatively; ids passed from
- * the UI are inputs, never authorization.
- */
+/** Session and login-history requests use the same cookie-authenticated API client. */
 export const apiSessionService: SessionService = {
   async list(_userId) {
-    // Server returns the authenticated caller's own sessions regardless of the argument.
-    const data = await call<{ sessions: SessionInfo[] }>("/auth/sessions");
-    return data.sessions;
+    const data = await apiRequest<unknown>("/auth/sessions");
+    if (!isRecord(data) || !Array.isArray(data.sessions)) throw new ApiError(502, "The session service returned an unexpected response.", "invalid_response");
+    return data.sessions as SessionInfo[];
   },
 
   async revoke(sessionId, _actorId) {
-    await call<{ ok: boolean }>("/auth/sessions", { method: "POST", body: JSON.stringify({ sessionId }) });
+    await apiRequestOk("/auth/sessions", { method: "POST", body: JSON.stringify({ sessionId }) });
   },
 
   async revokeOthers(_userId, _actorId) {
-    await call<{ ok: boolean }>("/auth/sessions", { method: "POST", body: JSON.stringify({ others: true }) });
+    await apiRequestOk("/auth/sessions", { method: "POST", body: JSON.stringify({ others: true }) });
   },
 
   async rotateTokenVersion(staffId, _actorId) {
-    const data = await call<{ ok: boolean; tokenVersion: number }>("/auth/sessions", { method: "PATCH", body: JSON.stringify({ staffId, rotateToken: true }) });
+    const data = await apiRequest<unknown>("/auth/sessions", { method: "PATCH", body: JSON.stringify({ staffId, rotateToken: true }) });
+    if (!isRecord(data) || data.ok !== true || typeof data.tokenVersion !== "number" || !Number.isFinite(data.tokenVersion)) {
+      throw new ApiError(502, "The backend did not confirm token-version rotation.", "invalid_response");
+    }
     return data.tokenVersion;
   },
 
   async setAccountStatus(staffId, status: AccountStatus, reason) {
-    const data = await call<{ ok: boolean; user: ApiUser }>("/auth/sessions", { method: "PATCH", body: JSON.stringify({ staffId, status, reason }) });
-    return identityFromUser(data.user);
+    const data = await apiRequest<unknown>("/auth/sessions", { method: "PATCH", body: JSON.stringify({ staffId, status, reason }) });
+    if (!isRecord(data) || data.ok !== true) throw new ApiError(502, "The backend did not confirm the account-status change.", "invalid_response");
+    return fetchStaffIdentity(staffId);
   },
 
-  /* ---- Administrative surface (all accounts the caller may see) ---- */
   async listAll() {
-    return call<AdminSessionsSnapshot>("/admin/sessions");
+    const data = await apiRequest<unknown>("/admin/sessions");
+    if (!isRecord(data) || !Array.isArray(data.accounts) || !Array.isArray(data.sessions)
+      || typeof data.canManage !== "boolean" || typeof data.canViewIp !== "boolean") {
+      throw new ApiError(502, "The administration session service returned an unexpected response.", "invalid_response");
+    }
+    return data as unknown as AdminSessionsSnapshot;
   },
 
   async revokeForAccount(sessionId) {
-    await call<{ ok: boolean }>("/admin/sessions", { method: "POST", body: JSON.stringify({ action: "revoke", sessionId }) });
+    await apiRequestOk("/admin/sessions", { method: "POST", body: JSON.stringify({ action: "revoke", sessionId }) });
   },
 
   async revokeAccountSessions(staffId) {
-    const data = await call<{ ok: boolean; revoked: number }>("/admin/sessions", { method: "POST", body: JSON.stringify({ action: "revoke_account", staffId }) });
+    const data = await apiRequest<unknown>("/admin/sessions", { method: "POST", body: JSON.stringify({ action: "revoke_account", staffId }) });
+    if (!isRecord(data) || data.ok !== true || typeof data.revoked !== "number" || !Number.isFinite(data.revoked)) {
+      throw new ApiError(502, "The backend did not confirm session revocation.", "invalid_response");
+    }
     return data.revoked;
   },
 };
 
-/**
- * Login History. Server-enforced: the endpoint requires `view:login_history`,
- * applies the rank ceiling per account and only includes IP data for holders of
- * `view:ip_details`.
- */
 export const apiLoginHistoryService: LoginHistoryService = {
   async listAccounts() {
-    return call("/admin/login-history");
+    const data = await apiRequest<unknown>("/admin/login-history");
+    if (!isRecord(data) || !Array.isArray(data.accounts) || typeof data.canViewIp !== "boolean") {
+      throw new ApiError(502, "The login-history service returned an unexpected account index.", "invalid_response");
+    }
+    return data as unknown as Awaited<ReturnType<LoginHistoryService["listAccounts"]>>;
   },
   async history(query: LoginHistoryQuery) {
     const params = new URLSearchParams({ staffId: query.staffId });
@@ -82,6 +74,12 @@ export const apiLoginHistoryService: LoginHistoryService = {
     if (query.outcome && query.outcome !== "all") params.set("outcome", query.outcome);
     if (query.q) params.set("q", query.q);
     if (query.order) params.set("order", query.order);
-    return call<LoginHistoryPage>(`/admin/login-history?${params.toString()}`);
+    const data = await apiRequest<unknown>(`/admin/login-history?${params.toString()}`);
+    if (!isRecord(data) || !isRecord(data.account) || !Array.isArray(data.records)
+      || typeof data.total !== "number" || typeof data.limit !== "number" || typeof data.offset !== "number"
+      || typeof data.canViewIp !== "boolean") {
+      throw new ApiError(502, "The login-history service returned an unexpected page.", "invalid_response");
+    }
+    return data as unknown as LoginHistoryPage;
   },
 };

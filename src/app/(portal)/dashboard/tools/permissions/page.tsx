@@ -215,11 +215,11 @@ function Tools() {
           <dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             {[
               ["Environment", APP_CONFIG.environment],
-              ["Auth mode", IS_PRODUCTION ? "Signed access tokens (API + PostgreSQL)" : "Mock service layer"],
-              ["Access token TTL", `${APP_CONFIG.auth.accessTokenTtlMinutes} minutes`],
-              ["Session lifetime", `${APP_CONFIG.auth.sessionTtlHours} hours`],
-              ["Idle timeout", `${APP_CONFIG.auth.idleTimeoutMinutes} minutes`],
-              ["Expiry warning", `${APP_CONFIG.auth.expiryWarningMinutes} minutes before`],
+              ["Auth mode", IS_PRODUCTION ? "External Pride Haven API (backend-managed session)" : "Mock service layer"],
+              ["Access token TTL", IS_PRODUCTION ? "Managed by backend" : `${APP_CONFIG.auth.accessTokenTtlMinutes} minutes`],
+              ["Session lifetime", IS_PRODUCTION ? "Managed by backend" : `${APP_CONFIG.auth.sessionTtlHours} hours`],
+              ["Idle timeout", IS_PRODUCTION ? "Managed by backend" : `${APP_CONFIG.auth.idleTimeoutMinutes} minutes`],
+              ["Expiry warning", IS_PRODUCTION ? `When API reports expiry (${APP_CONFIG.auth.expiryWarningMinutes} minute warning)` : `${APP_CONFIG.auth.expiryWarningMinutes} minutes before`],
               ["Discord sign-in", APP_CONFIG.features.discordLogin ? "Enabled" : "Disabled"],
               ["Demo login", APP_CONFIG.features.demoLogin ? "Enabled" : "Disabled"],
             ].map(([k, v]) => (

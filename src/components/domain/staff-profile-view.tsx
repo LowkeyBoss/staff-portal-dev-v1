@@ -33,6 +33,7 @@ import { CoverImage } from "@/components/ui/media";
 import { ProfileApplicationsTab } from "@/components/domain/profile-applications-tab";
 
 type Tab = "overview" | "evaluations" | "training" | "records" | "history" | "applications";
+type ProfileSection = "evaluations" | "trainingTracks" | "trainingProgress" | "history" | "connections" | "records" | "team";
 
 export const RELATIONSHIP_LABELS: Record<string, string> = {
   partner: "Partner",
@@ -180,28 +181,37 @@ export function StaffProfileView({ staffId, backHref }: { staffId: string; backH
   const canSeeScore = isSelf || can("view:team_standings");
   const canSeeSensitive = isSelf || can("view:sensitive_info");
   const canSeeHistory = can("view:staff_history");
+  const canSeePrivateRecords = can("view:staff_records");
   const [tab, setTab] = useState<Tab>("overview");
   const [openEval, setOpenEval] = useState<Evaluation | null>(null);
 
   const { data, loading, error, reload, setData } = useAsync(async () => {
     const staff = await staffService.getById(staffId);
     if (!staff) return null;
-    const [evaluations, tracks, progress, history, links, records] = await Promise.all([
-      canSeeEvaluations ? evaluationService.listForStaff(staffId) : Promise.resolve([] as Evaluation[]),
-      trainingService.getTracks(),
-      // Viewing another member's module detail needs a wider permission; the
-      // profile still renders with a neutral training state instead of failing.
-      trainingService.getProgress(staffId).catch(() => []),
-      canSeeHistory ? staffService.getHistory(staffId) : Promise.resolve([]),
-      settingsService.listLinks(staffId),
-      recordsService.list(staffId).catch(() => []),
+    const sectionErrors: Partial<Record<ProfileSection, string>> = {};
+    const capture = async <T,>(section: ProfileSection, task: Promise<T>, emptyValue: T): Promise<T> => {
+      try {
+        return await task;
+      } catch (cause) {
+        sectionErrors[section] = cause instanceof Error ? cause.message : "This profile section could not be loaded.";
+        return emptyValue;
+      }
+    };
+    const canReadRecords = isSelf || (canSeePrivateRecords && (me.role === "owner" || (!isSelf && roleRank(me.role) > roleRank(staff.role))));
+    const [evaluations, tracks, progress, history, links, records, team] = await Promise.all([
+      canSeeEvaluations ? capture("evaluations", evaluationService.listForStaff(staffId), [] as Evaluation[]) : Promise.resolve([] as Evaluation[]),
+      capture("trainingTracks", trainingService.getTracks(), []),
+      capture("trainingProgress", trainingService.getProgress(staffId), []),
+      canSeeHistory ? capture("history", staffService.getHistory(staffId), []) : Promise.resolve([]),
+      capture("connections", settingsService.listLinks(staffId), []),
+      canReadRecords ? capture("records", recordsService.list(staffId), []) : Promise.resolve([] as StaffRecord[]),
+      capture("team", teamService.getForStaff(staffId), null),
     ]);
-    const team = await teamService.getForStaff(staffId).catch(() => null);
-    return { staff, evaluations, tracks, progress, history, links, records, team };
+    return { staff, evaluations, tracks, progress, history, links, records, team, sectionErrors };
     // Only primitives belong in these deps. `can` is a context callback whose identity
     // changes when effective overrides are re-read; depending on the function itself made
     // every auth-context update refetch this profile and remount every tab below it.
-  }, [staffId, canSeeEvaluations, canSeeHistory]);
+  }, [staffId, canSeeEvaluations, canSeeHistory, canSeePrivateRecords, me.id, me.role]);
 
   const acknowledge = async (id: string) => {
     const updated = await evaluationService.acknowledge(id);
@@ -213,24 +223,24 @@ export function StaffProfileView({ staffId, backHref }: { staffId: string; backH
   const relevantTracks = useMemo(() => (data ? data.tracks.filter((t) => meetsRankRequirement(t, data.staff.role)) : []), [data]);
 
   if (loading) return <ProfileSkeleton />;
-  if (error) return <ErrorState onRetry={reload} />;
+  if (error) return <ErrorState description={error} onRetry={reload} />;
   if (!data) return <EmptyState emoji="" title="Staff member not found" description="They may have left the team or the link is out of date." action={<LinkButton href="/dashboard/directory" variant="primary">Back to directory</LinkButton>} />;
 
-  const { staff, evaluations, progress, history, links, team } = data;
+  const { staff, evaluations, progress, history, links, team, sectionErrors } = data;
   const standing = standingMeta(staff.standing);
   const role = ROLE_META[staff.role];
   const completedEvals = evaluations.filter((e) => e.status === "completed");
   const canManage = !isSelf && can("manage:staff") && canManageRole(me.role, staff.role);
 
-  const canReviewProfileRecords = can("view:staff_records") && (me.role === "owner" || (!isSelf && roleRank(me.role) > roleRank(staff.role)));
+  const canReviewProfileRecords = canSeePrivateRecords && (me.role === "owner" || (!isSelf && roleRank(me.role) > roleRank(staff.role)));
   const recordsVisible = isSelf || canReviewProfileRecords;
   const applicationsVisible = isSelf || can("view:staff_applications") || can("view:staff_applications_bypass");
   const tabs: TabItem<Tab>[] = [
     { value: "overview", label: "Overview" },
-    ...(canSeeEvaluations ? [{ value: "evaluations" as const, label: "Evaluations", count: completedEvals.length }] : []),
+    ...(canSeeEvaluations ? [{ value: "evaluations" as const, label: "Evaluations", count: sectionErrors.evaluations ? undefined : completedEvals.length }] : []),
     { value: "training", label: "Training" },
-    ...(recordsVisible ? [{ value: "records" as const, label: "Records", count: data.records.length }] : []),
-    ...(can("view:staff_history") ? [{ value: "history" as const, label: "History", count: history.length }] : []),
+    ...(recordsVisible ? [{ value: "records" as const, label: "Records", count: sectionErrors.records ? undefined : data.records.length }] : []),
+    ...(canSeeHistory ? [{ value: "history" as const, label: "History", count: sectionErrors.history ? undefined : history.length }] : []),
     ...(applicationsVisible ? [{ value: "applications" as const, label: "Applications" }] : []),
   ];
 
@@ -273,6 +283,7 @@ export function StaffProfileView({ staffId, backHref }: { staffId: string; backH
             <StatusBadge status={staff.status} />
             <StandingBadge standing={staff.standing} score={canSeeScore ? staff.standingScore : undefined} />
           </div>
+          {sectionErrors.team && <ErrorState compact title="Team information unavailable" description={sectionErrors.team} onRetry={reload} className="mt-3" />}
           {staff.bio && <p className="mt-4 max-w-2xl text-sm leading-6 text-muted">{staff.bio}</p>}
           <dl className="mt-5 grid grid-cols-2 gap-x-6 gap-y-3 text-sm md:grid-cols-4">
             <Meta icon={Hash} label="Mod ID" value={staff.modId} />
@@ -321,10 +332,18 @@ export function StaffProfileView({ staffId, backHref }: { staffId: string; backH
             </Card>
             <Card>
               <CardHeader title="Training" />
-              <ProgressBar value={staff.trainingProgress} label="Overall completion" showValue size="md" />
-              <p className="mt-3 text-xs text-muted">{progress.filter((p) => p.status === "completed").length} modules completed across {pluralize(relevantTracks.length, "track")}.</p>
+              {sectionErrors.trainingTracks || sectionErrors.trainingProgress ? (
+                <ErrorState compact title="Training details unavailable" description={[sectionErrors.trainingTracks, sectionErrors.trainingProgress].filter(Boolean).join(" ")} onRetry={reload} />
+              ) : (
+                <>
+                  <ProgressBar value={staff.trainingProgress} label="Overall completion" showValue size="md" />
+                  <p className="mt-3 text-xs text-muted">{progress.filter((p) => p.status === "completed").length} modules completed across {pluralize(relevantTracks.length, "track")}.</p>
+                </>
+              )}
             </Card>
-            {links.length > 0 && (
+            {sectionErrors.connections ? (
+              <ErrorState compact title="Connections unavailable" description={sectionErrors.connections} onRetry={reload} />
+            ) : links.length > 0 && (
               <Card>
                 <CardHeader title="Connections" description="Profiles linked to this staff member" icon={Heart} />
                 <ul className="space-y-2">
@@ -371,7 +390,9 @@ export function StaffProfileView({ staffId, backHref }: { staffId: string; backH
       )}
 
       {tab === "evaluations" && (
-        completedEvals.length === 0 ? (
+        sectionErrors.evaluations ? (
+          <ErrorState title="Evaluations unavailable" description={sectionErrors.evaluations} onRetry={reload} />
+        ) : completedEvals.length === 0 ? (
           <EmptyState emoji="" title="No evaluations yet" description={isSelf ? "Your first evaluation will appear here once it's completed." : "This staff member hasn't been evaluated yet."} />
         ) : (
           <div className="grid gap-4 md:grid-cols-2">
@@ -383,7 +404,12 @@ export function StaffProfileView({ staffId, backHref }: { staffId: string; backH
       )}
 
       {tab === "training" && (
-        <div className="grid gap-4 md:grid-cols-2">
+        sectionErrors.trainingTracks || sectionErrors.trainingProgress ? (
+          <ErrorState title="Training details unavailable" description={[sectionErrors.trainingTracks, sectionErrors.trainingProgress].filter(Boolean).join(" ")} onRetry={reload} />
+        ) : relevantTracks.length === 0 ? (
+          <EmptyState emoji="" title="No training tracks available" description="There are no published tracks for this staff member's rank." />
+        ) : (
+          <div className="grid gap-4 md:grid-cols-2">
           {relevantTracks.map((t) => {
             const done = t.modules.filter((m) => progress.some((p) => p.moduleId === m.id && p.status === "completed")).length;
             return (
@@ -414,13 +440,20 @@ export function StaffProfileView({ staffId, backHref }: { staffId: string; backH
               </Card>
             );
           })}
-        </div>
+          </div>
+        )
       )}
 
-      {tab === "records" && <RecordsTab staffId={staffId} records={data.records} canSeeAll={canReviewProfileRecords} canWrite={can("manage:staff_records") && !readOnly} onChanged={reload} />}
+      {tab === "records" && (
+        sectionErrors.records
+          ? <ErrorState title="Records unavailable" description={sectionErrors.records} onRetry={reload} />
+          : <RecordsTab staffId={staffId} records={data.records} canSeeAll={canReviewProfileRecords} canWrite={can("manage:staff_records") && !readOnly} onChanged={reload} />
+      )}
 
       {tab === "history" && (
-        history.length === 0 ? (
+        sectionErrors.history ? (
+          <ErrorState title="History unavailable" description={sectionErrors.history} onRetry={reload} />
+        ) : history.length === 0 ? (
           <EmptyState emoji="" title="No history yet" description="Promotions, standing changes and milestones will appear here." />
         ) : (
           <Card>

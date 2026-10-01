@@ -15,6 +15,7 @@ import type {
   TrainingAssignmentInput, TrainingModuleInput, TrainingService, TrainingTrackInput,
 } from "../types";
 import { governanceRequest } from "./permissions";
+import { apiRequestOk } from "./client";
 
 export const apiTrainingService: TrainingService = {
   async getTracks() {
@@ -48,7 +49,7 @@ export const apiTrainingService: TrainingService = {
   },
 
   async unassign(assignmentId: string, reason: string) {
-    await governanceRequest("/training/assignments", { method: "POST", body: JSON.stringify({ action: "unassign", assignmentId, reason }) });
+    await apiRequestOk("/training/assignments", { method: "POST", body: JSON.stringify({ action: "unassign", assignmentId, reason }) });
   },
 
   async listAssignments(filter) {
@@ -114,6 +115,6 @@ export const apiTrainingService: TrainingService = {
   },
 
   async deleteTrack(trackId: string) {
-    await governanceRequest("/training/catalog", { method: "DELETE", body: JSON.stringify({ entity: "track", id: trackId }) });
+    await apiRequestOk("/training/catalog", { method: "DELETE", body: JSON.stringify({ entity: "track", id: trackId }) });
   },
 };

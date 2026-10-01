@@ -88,10 +88,11 @@ export const mockAuthService: AuthService = {
       throw new AuthError("account_terminated", "Your staff account has been terminated.", user.account.statusReason, user.account.statusSince);
     }
 
-    const session: Session = { userId: user.id, token: uid("tok"), issuedAt: nowIso(), expiresAt: new Date(Date.now() + ttlMs()).toISOString(), tokenVersion: user.account.tokenVersion, remember };
+    const issuedAt = nowIso();
+    const session: Session = { userId: user.id, token: uid("tok"), issuedAt, expiresAt: new Date(Date.now() + ttlMs()).toISOString(), tokenVersion: user.account.tokenVersion, remember };
     writeSession(session);
     const s = getState();
-    s.sessions = [{ id: "ses-current", device: deviceLabel(), location: user.timezone.split("/").pop()?.replace(/_/g, " ") ?? "Unknown", issuedAt: session.issuedAt, lastActive: session.issuedAt, expiresAt: session.expiresAt, current: true, tokenVersion: session.tokenVersion }, ...s.sessions.filter((x) => !x.current)];
+    s.sessions = [{ id: "ses-current", device: deviceLabel(), location: user.timezone.split("/").pop()?.replace(/_/g, " ") ?? "Unknown", issuedAt, lastActive: issuedAt, expiresAt: session.expiresAt, current: true, tokenVersion: session.tokenVersion }, ...s.sessions.filter((x) => !x.current)];
     pushAudit({ actorId: user.id, action: "auth.login", targetType: "session", targetId: "ses-current", severity: "info", summary: `${user.displayName} signed in`, detail: `Token v${session.tokenVersion} · expires in ${APP_CONFIG.auth.accessTokenTtlMinutes}m` });
     commit();
     return withRole(user);

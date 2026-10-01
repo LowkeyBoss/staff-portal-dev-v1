@@ -6,24 +6,14 @@
  * knows those are two projections of the same `documents` table. Everything
  * goes over `/api/documents*`, so authorization stays on the server.
  */
-import { APP_CONFIG } from "@/config/app.config";
 import type { HandbookArticle, Resource, ResourceCategory } from "@/lib/types";
 import type { PortalDocument, DocumentRevision, DocumentType } from "@/lib/documents";
 import { readingMinutes } from "@/lib/documents";
 import type { DocumentCompareResult, DocumentsAdminService, HandbookService, ResourceService, SaveDraftInput } from "../types";
 import { ApiError } from "./permissions";
+import { apiRequest } from "./client";
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${APP_CONFIG.api.baseUrl}${path}`, {
-    ...init,
-    credentials: "same-origin",
-    cache: "no-store",
-    headers: { "Content-Type": "application/json", ...init?.headers },
-  });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new ApiError(response.status, (data as { error?: string }).error ?? "Request failed.");
-  return data as T;
-}
+const request = <T,>(path: string, init?: RequestInit): Promise<T> => apiRequest<T>(path, init);
 
 /** Reader-facing body: published copy when there is one, working copy otherwise. */
 const liveContent = (doc: PortalDocument) => doc.publishedContent ?? doc.content;

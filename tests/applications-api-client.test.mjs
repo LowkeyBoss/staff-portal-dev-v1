@@ -2,20 +2,24 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { loader } from "./helpers/load-ts.mjs";
 
-class TestApiError extends Error {
-  constructor(status, message, code) {
-    super(message);
-    this.status = status;
-    this.code = code;
-  }
-}
+const API_BASE = "https://api.example.test/api";
+const loadApi = () => {
+  const load = loader({
+    env: { NODE_ENV: "production" },
+    stubs: {
+      "@/config/app.config": {
+        APP_CONFIG: { api: { baseUrl: API_BASE, timeoutMs: 60_000 } },
+        IS_PRODUCTION: true,
+      },
+    },
+  });
+  return {
+    ...load("src/services/api/applications.ts"),
+    ...load("src/services/api/client.ts"),
+  };
+};
 
-const loadApi = () => loader({ stubs: {
-  "@/config/app.config": { APP_CONFIG: { api: { baseUrl: "" } } },
-  "./permissions": { ApiError: TestApiError },
-} })("src/services/api/applications.ts");
-
-test("profile API stays genuinely pending until fetch settles; there is no synthetic timeout", async () => {
+test("profile API stays pending until the configured external API responds; there is no synthetic timeout", async () => {
   const originalFetch = globalThis.fetch;
   let resolveFetch;
   let requestUrl;
@@ -35,9 +39,10 @@ test("profile API stays genuinely pending until fetch settles; there is no synth
     await Promise.resolve();
     await Promise.resolve();
     assert.equal(settled, false, "an unresolved transport remains pending instead of being mislabeled empty/error after an arbitrary deadline");
-    assert.equal(requestUrl, "/staff/PH-0009/applications");
-    assert.equal(requestOptions.credentials, "same-origin");
+    assert.equal(requestUrl, `${API_BASE}/staff/PH-0009/applications`);
+    assert.equal(requestOptions.credentials, "include", "the backend-owned HttpOnly session cookie is sent with credentialed requests");
     assert.equal(requestOptions.cache, "no-store");
+    assert.equal(requestOptions.headers.get("accept"), "application/json");
 
     resolveFetch(new Response(JSON.stringify({ applications: [] }), { status: 200, headers: { "Content-Type": "application/json" } }));
     assert.deepEqual(await request, { applications: [] });
@@ -50,12 +55,12 @@ test("profile API stays genuinely pending until fetch settles; there is no synth
 test("API transport and HTTP failures remain retryable typed errors, never empty history", async () => {
   const originalFetch = globalThis.fetch;
   try {
-    const { requestApplicationsApi } = loadApi();
+    const { requestApplicationsApi, ApiError } = loadApi();
     globalThis.fetch = async () => { throw new TypeError("connection refused"); };
-    await assert.rejects(requestApplicationsApi("/staff/PH-0009/applications"), (error) => error instanceof TestApiError && error.code === "network_error" && error.status === 0);
+    await assert.rejects(requestApplicationsApi("/staff/PH-0009/applications"), (error) => error instanceof ApiError && error.code === "network_error" && error.status === 0);
 
     globalThis.fetch = async () => new Response(JSON.stringify({ code: "privacy_restricted", error: "History is private." }), { status: 403, headers: { "Content-Type": "application/json" } });
-    await assert.rejects(requestApplicationsApi("/staff/PH-0009/applications"), (error) => error instanceof TestApiError && error.code === "privacy_restricted" && error.status === 403);
+    await assert.rejects(requestApplicationsApi("/staff/PH-0009/applications"), (error) => error instanceof ApiError && error.code === "privacy_restricted" && error.status === 403);
   } finally {
     globalThis.fetch = originalFetch;
   }

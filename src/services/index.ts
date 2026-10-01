@@ -1,12 +1,11 @@
 /**
  * Service registry — the single integration boundary between the UI and data.
  *
- * The UI imports services from here only. Authentication and account/session
- * administration swap to the real API automatically in production
- * (`NEXT_PUBLIC_APP_ENV=production`); unmigrated services fail explicitly in production
- * until their `/api/*` counterparts exist. Demo services never back real accounts. To finish the migration, implement the
- * interfaces in `./types.ts` against the API and swap the assignments below — no
- * component changes required.
+ * Production selects candidate adapters for the separately deployed API and
+ * explicit 501 adapters for workflows without a verified implementation. It
+ * never selects mock/demo services in production. Unauthenticated path probes
+ * do not establish authenticated DTO or mutation contracts; see
+ * FRONTEND_BACKEND_INTEGRATION.md before enabling production traffic.
  */
 import { IS_PRODUCTION } from "@/config/app.config";
 import type {
@@ -53,8 +52,8 @@ export const resourceService: ResourceService = IS_PRODUCTION ? apiResourceServi
 export const handbookService: HandbookService = IS_PRODUCTION ? apiHandbookService : mockHandbookService;
 /**
  * Management surface behind the Handbook, Resource and Article manager tools.
- * Production enforces authorization in `/api/documents*`; the demo re-runs the
- * same rules against the mock store.
+ * Production delegates authorization to the external documents API; each
+ * authenticated response/mutation contract still requires live verification.
  */
 export const documentsAdminService: DocumentsAdminService = IS_PRODUCTION ? apiDocumentsAdminService : mockDocumentsAdminService;
 export const moderationService: ModerationService = IS_PRODUCTION ? unavailableService<ModerationService>("moderationService") : mockModerationService;
@@ -75,8 +74,8 @@ export const mentorshipService: MentorshipService = IS_PRODUCTION ? apiMentorshi
 export const analyticsService: AnalyticsService = IS_PRODUCTION ? unavailableService<AnalyticsService>("analyticsService") : mockAnalyticsService;
 export const settingsService: SettingsService = IS_PRODUCTION ? apiSettingsService : mockSettingsService;
 export const backgroundsService: BackgroundsService = IS_PRODUCTION ? apiBackgroundsService : mockBackgroundsService;
-/** Same UploadService contract as the existing adapter; only backgrounds use
- * the signed production endpoint. Other uploads keep their existing behavior. */
+/** Only backgrounds have a candidate external API adapter. Other upload types
+ * remain explicitly unavailable instead of falling back to local fixtures. */
 export const backgroundUploadService: UploadService = IS_PRODUCTION ? apiBackgroundUploadService : mockUploadService;
 export const uploadService: UploadService = IS_PRODUCTION ? unavailableService<UploadService>("uploadService") : mockUploadService;
 export const teamService: TeamService = IS_PRODUCTION ? unavailableService<TeamService>("teamService") : mockTeamService;

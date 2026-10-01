@@ -3,6 +3,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { AlertTriangle, FileStack, SearchX } from "lucide-react";
 import { documentsAdminService } from "@/services";
+import { ApiError } from "@/services/api/client";
 import { CONTENT_REVIEW_NOTES } from "@/data/documents-seed";
 import {
   DOCUMENT_STATUS_INFO, RELATION_INFO, RESOURCE_CATEGORY_INFO, isResourceCategory,
@@ -51,7 +52,10 @@ function ArticleManager() {
   const { get } = useStaffDirectory();
   const { data, loading, error, reload } = useAsync<Lists>(async () => {
     const [handbook, resources] = await Promise.all([
-      documentsAdminService.list("handbook").catch(() => null),
+      documentsAdminService.list("handbook").catch((cause: unknown) => {
+        if (cause instanceof ApiError && cause.status === 403) return null;
+        throw cause;
+      }),
       documentsAdminService.list("resource"),
     ]);
     return { handbook, handbookDenied: handbook === null, resources };

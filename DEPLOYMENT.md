@@ -1,11 +1,12 @@
-# Deployment and build setup — Phases 1–3
+# Deployment and build setup — Phases 1–3 (historical)
 
-This document covers deterministic builds and Vercel configuration. Phase 1
-established deterministic builds; Phase 2 added the authentication/security
-foundations; Phase 3 refined the persistent dashboard shell, applied approved
-UI fixes, and updated the sample staff roster (see the Phase 3 section below).
-It does **not** claim that the staff portal is ready for real staff data:
-production business-data persistence remains a later phase.
+> **Current integration status (2026-10-01):** This document records earlier local-PostgreSQL deployment work and is not the current production deployment guide. Production now targets the separately deployed API using `NEXT_PUBLIC_API_URL`; the frontend's legacy `/api/*` handlers are disabled in production. Do not use the older environment table below to configure the current integration. Read [FRONTEND_BACKEND_INTEGRATION.md](./FRONTEND_BACKEND_INTEGRATION.md) for current configuration and blockers. The authenticated API contract, browser CORS/cookie flow, and live authorization remain unverified, so the portal is **not production-ready**.
+
+The remainder of this document is retained as a historical record of earlier
+build and deployment phases. Phase 1 established deterministic builds; Phase 2
+added local authentication/security foundations; Phase 3 refined the dashboard
+shell, applied UI fixes, and updated the sample staff roster. It does not describe
+the current external-backend integration.
 
 ## Supported toolchain
 

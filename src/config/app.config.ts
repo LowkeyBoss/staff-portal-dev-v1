@@ -7,17 +7,14 @@ import type { Role } from "@/lib/types";
  *  This is the file to edit before deploying.
  *
  *  environment:
- *   - "demo"       → sample data, demo credentials, "Demo environment" banner,
- *                    Discord sign-in shown as unavailable.
- *   - "beta"       → identical to demo but labelled as a beta build.
- *   - "production" → real authentication. No demo UI at all. Sign-in requires a
- *                    valid access token issued by /api/auth (Discord OAuth or
- *                    username + password verified against the database). Any
- *                    attempt to reach /dashboard/* without a valid, unexpired,
- *                    current-version token is redirected to /login.
+ *   - "demo"       → explicit local-only sample services and demo UI.
+ *   - "beta"       → local sample services labelled as a beta build.
+ *   - "production" → the external Pride Haven API is the only data/auth source;
+ *                    this app's legacy local API handlers and demo fixtures are
+ *                    not used. NODE_ENV=production always forces this mode.
  *
- *  Set it with NEXT_PUBLIC_APP_ENV (e.g. in vercel.json / Vercel env vars):
- *      NEXT_PUBLIC_APP_ENV=production
+ *  Configure the external API with NEXT_PUBLIC_API_URL at build time. The
+ *  frontend origin remains deployment-controlled; do not hardcode a Vercel host.
  * ============================================================================
  */
 
@@ -45,15 +42,11 @@ export interface AppConfig {
   /** Label shown on the login card in non-production environments. */
   environmentLabel: string;
 
-  api: { baseUrl: string };
+  api: { baseUrl: string; timeoutMs: number };
 
   /** Authentication + token policy. */
   auth: {
-    /**
-     * Cookie that carries the signed access token. Single source of truth for BOTH the
-     * edge middleware and the server auth code (Phase 2 resolved the Phase 1 mismatch
-     * where middleware read PH_TOKEN_COOKIE while auth used a hardcoded name).
-     */
+    /** Cookie name for the legacy same-origin auth handlers used only outside production. */
     cookieName: string;
     /** Cookie carrying the signed, expiring Discord OAuth state (Phase 2). */
     oauthStateCookieName: string;
@@ -92,8 +85,39 @@ export interface AppConfig {
   storage: Record<string, string>;
 }
 
-const environment = (process.env.NEXT_PUBLIC_APP_ENV as AppEnvironment | undefined) ?? "demo";
+const requestedEnvironment = process.env.NEXT_PUBLIC_APP_ENV?.trim();
+const nodeProduction = process.env.NODE_ENV === "production";
+const environment: AppEnvironment = nodeProduction
+  ? "production"
+  : requestedEnvironment === "production" || requestedEnvironment === "beta"
+    ? requestedEnvironment
+    : "demo";
 const isProduction = environment === "production";
+
+/**
+ * The production API is a separate deployment. The public base URL is configured
+ * once at build time; a missing production value intentionally stays empty so
+ * requests fail closed instead of falling through to this frontend's legacy /api
+ * handlers. Development may still use same-origin /api when no URL is configured.
+ */
+export function resolveApiBaseUrl(value: string | undefined, production: boolean): string {
+  const configured = value?.trim();
+  if (!configured) return production ? "" : "/api";
+
+  if (configured.startsWith("/")) {
+    return !production && !configured.startsWith("//") ? configured.replace(/\/+$/, "") : "";
+  }
+
+  try {
+    const url = new URL(configured);
+    if (url.username || url.password || (production && url.protocol !== "https:")) return "";
+    const path = url.pathname.replace(/\/+$/, "");
+    const apiPath = path.endsWith("/api") ? path : `${path}/api`;
+    return `${url.origin}${apiPath}`;
+  } catch {
+    return "";
+  }
+}
 
 /** Current dashboard version, surfaced on the changelog page. */
 export const DASHBOARD_VERSION = "2.1.0";
@@ -107,7 +131,10 @@ export const APP_CONFIG: AppConfig = {
   environment,
   environmentLabel: environment === "beta" ? "Beta environment" : "Demo environment",
 
-  api: { baseUrl: process.env.NEXT_PUBLIC_API_BASE_URL ?? "/api" },
+  api: {
+    baseUrl: resolveApiBaseUrl(process.env.NEXT_PUBLIC_API_URL, isProduction),
+    timeoutMs: parsePolicyNumber(process.env.NEXT_PUBLIC_API_TIMEOUT_MS, 15_000),
+  },
 
   auth: {
     // PH_TOKEN_COOKIE, when set, is honored consistently by the middleware AND the
@@ -120,16 +147,18 @@ export const APP_CONFIG: AppConfig = {
     idleTimeoutMinutes: parsePolicyNumber(process.env.NEXT_PUBLIC_IDLE_TIMEOUT_MINUTES, 45),
     expiryWarningMinutes: 5,
     issuer: "pridehaven-staff-portal",
-    demoPassword: "pridehaven",
+    demoPassword: isProduction ? "" : "pridehaven",
     discord: { redirectPath: "/api/auth/discord/callback", scope: "identify email", stateTtlSeconds: 600 },
   },
 
-  demoUser: { id: "PH-0001", username: "carlos", displayName: "Carlos", role: "owner" },
+  demoUser: isProduction
+    ? { id: "", username: "", displayName: "", role: "moderator" }
+    : { id: "PH-0001", username: "carlos", displayName: "Carlos", role: "owner" },
 
   features: {
     demoMode: !isProduction,
     demoLogin: !isProduction,
-    discordLogin: isProduction,
+    discordLogin: isProduction && process.env.NEXT_PUBLIC_DISCORD_OAUTH_ENABLED === "true",
     showManagement: true,
     showAnalytics: true,
     showTraining: true,

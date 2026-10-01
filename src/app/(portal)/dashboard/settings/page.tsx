@@ -643,7 +643,7 @@ function SecuritySection() {
           <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-accent/15 text-accent"><KeyRound className="h-5 w-5" /></span>
           <div className="min-w-0 flex-1">
             <p className="text-sm font-semibold text-fg">Access token · version {user.account.tokenVersion}</p>
-            <p className="text-xs text-muted">Tokens expire {APP_CONFIG.auth.accessTokenTtlMinutes} minutes after sign-in and are rejected if an administrator rotates your token version.</p>
+            <p className="text-xs text-muted">{IS_PRODUCTION ? "Session expiry and token-rotation policy are controlled by the connected API; this portal does not assume a local token lifetime." : `Tokens expire ${APP_CONFIG.auth.accessTokenTtlMinutes} minutes after sign-in and are rejected if an administrator rotates your token version.`}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <AccountStatusBadge status={user.account.status} />

@@ -10,7 +10,7 @@ import { SENSITIVE_PERMISSIONS, evaluatePermission, hasPermission, setPermission
 import { AuthError } from "@/lib/auth-error";
 import { auditService, authService, permissionsService, staffService, subscribeToChanges } from "@/services";
 import { useTheme } from "@/providers/theme-provider";
-import { clearLegacyClientAuthStorage, identityFromUser, setSessionMeta, apiStartImpersonation, apiStopImpersonation, type ApiUser } from "@/services/api/auth";
+import { clearLegacyClientAuthStorage, apiStartImpersonation, apiStopImpersonation } from "@/services/api/auth";
 
 export type AuthStatus = "loading" | "authenticated" | "unauthenticated";
 
@@ -28,15 +28,18 @@ function overrideFingerprint(list: PermissionOverride[]): string {
     .join("|");
 }
 
-/**
- * Server-verified session snapshot (production). Built by the (portal) layout at request
- * time so the first client render is already authenticated — no "validating token" flash.
- */
-export interface AuthBootstrap {
-  user: ApiUser;
-  impersonating: ApiUser | null;
-  impersonationMode?: "read_only" | "master" | null;
-  impersonationId?: string | null;
+function permissionSnapshotFingerprint(snapshot: PermissionSnapshot | null): string {
+  if (!snapshot) return "none";
+  return JSON.stringify({
+    revision: snapshot.revision,
+    user: [snapshot.user.id, snapshot.user.rank, snapshot.user.accountStatus, snapshot.user.tokenVersion],
+    impersonating: snapshot.impersonating && [snapshot.impersonating.id, snapshot.impersonating.rank, snapshot.impersonating.accountStatus],
+    impersonationMode: snapshot.impersonationMode,
+    impersonationId: snapshot.impersonationId,
+    invalidImpersonation: snapshot.invalidImpersonation,
+    permissions: [...snapshot.permissions].sort(),
+    catalog: snapshot.catalog,
+  });
 }
 
 interface AuthContextValue {
@@ -45,7 +48,9 @@ interface AuthContextValue {
   /** The account that actually signed in. */
   realUser: StaffMember | null;
   status: AuthStatus;
+  sessionError: string | null;
   login(identifier: string, password: string, remember: boolean): Promise<StaffMember>;
+  loginWithDiscord(next?: string): Promise<void>;
   logout(): Promise<void>;
   refresh(): Promise<void>;
   can(permission: Permission): boolean;
@@ -76,48 +81,33 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-/** Synchronous identity derivation from a server bootstrap payload. */
-function bootstrapUser(bootstrap: AuthBootstrap): { realUser: StaffMember; impersonating: StaffMember | null; impersonationMode: "read_only" | "master" | null; impersonationId: string | null } {
-  const realUser = identityFromUser(bootstrap.user);
-  const impersonating = bootstrap.impersonating ? identityFromUser(bootstrap.impersonating) : null;
-  return {
-    realUser,
-    impersonating,
-    impersonationMode: (bootstrap.impersonationMode as "read_only" | "master" | null) ?? (bootstrap.impersonating ? "read_only" : null),
-    impersonationId: bootstrap.impersonationId ?? null,
-  };
-}
-
 export function AuthProvider({
   children,
-  bootstrap = null,
   autoValidate = true,
   dashboardAppearance = false,
 }: {
   children: ReactNode;
-  /** Production: server-verified session snapshot for this request (skips the loading state). */
-  bootstrap?: AuthBootstrap | null;
-  /** Demo: validate the local mock session on mount. Login sets this false in production. */
+  /** Validate the backend-managed session on mount. */
   autoValidate?: boolean;
   /** The protected portal alone may activate account appearance (never Login/Home). */
   dashboardAppearance?: boolean;
 }) {
   const { activateAppearance, deactivateAppearance } = useTheme();
-  const initial = useMemo(() => (bootstrap ? bootstrapUser(bootstrap) : null), [bootstrap]);
-  const [realUser, setRealUser] = useState<StaffMember | null>(initial?.realUser ?? null);
-  const [status, setStatus] = useState<AuthStatus>(initial ? "authenticated" : autoValidate ? "loading" : "unauthenticated");
+  const [realUser, setRealUser] = useState<StaffMember | null>(null);
+  const [status, setStatus] = useState<AuthStatus>(autoValidate ? "loading" : "unauthenticated");
+  const [sessionError, setSessionError] = useState<string | null>(null);
   const [demoRole, setDemoRoleState] = useState<Role | null>(null);
-  const [impersonating, setImpersonating] = useState<StaffMember | null>(initial?.impersonating ?? null);
-  const [impersonationMode, setImpersonationMode] = useState<"read_only" | "master" | null>(initial?.impersonationMode ?? null);
-  const [impersonationId, setImpersonationId] = useState<string | null>(initial?.impersonationId ?? null);
+  const [impersonating, setImpersonating] = useState<StaffMember | null>(null);
+  const [impersonationMode, setImpersonationMode] = useState<"read_only" | "master" | null>(null);
+  const [impersonationId, setImpersonationId] = useState<string | null>(null);
   const [overrides, setOverrides] = useState<PermissionOverride[]>([]);
-  const [sessionExpiresAt, setSessionExpiresAt] = useState<string | null>(initial ? ([bootstrap?.user.tokenExpiresAt, bootstrap?.user.sessionExpiresAt].filter((value): value is string => !!value).sort()[0] ?? null) : null);
-  const [tokenVersion, setTokenVersion] = useState<number | null>(initial ? (bootstrap?.user.tokenVersion ?? null) : null);
+  const [sessionExpiresAt, setSessionExpiresAt] = useState<string | null>(null);
+  const [tokenVersion, setTokenVersion] = useState<number | null>(null);
   const [secondsRemaining, setSecondsRemaining] = useState<number | null>(null);
 
   const [permissionSnapshot, setPermissionSnapshot] = useState<PermissionSnapshot | null>(null);
   const [permissionError, setPermissionError] = useState(false);
-  const [permissionChecking, setPermissionChecking] = useState(IS_PRODUCTION && !!initial);
+  const [permissionChecking, setPermissionChecking] = useState(false);
   const snapshotRef = useRef<PermissionSnapshot | null>(null);
   const requestSequence = useRef(0);
   const activeCheck = useRef<AbortController | null>(null);
@@ -152,12 +142,12 @@ export function AuthProvider({
     impersonationMode ? `mode:${impersonationMode}` : "",
     realUser ? `actor:${realUser.id}` : "",
     permissionError ? "error" : "ok",
-    IS_PRODUCTION ? `snapshot:${permissionSnapshot?.revision ?? "none"}` : `overrides:${overrideFingerprint(overrides)}`,
+    IS_PRODUCTION ? `snapshot:${permissionSnapshotFingerprint(permissionSnapshot)}` : `overrides:${overrideFingerprint(overrides)}`,
   ].join("|"), [user, impersonating, impersonationMode, realUser, permissionError, permissionSnapshot, overrides]);
 
   const permissionCatalog = useMemo(() => IS_PRODUCTION ? permissionSnapshot?.catalog ?? [] : PERMISSION_CATALOG.map((g) => ({ ...g, items: g.items.filter((p) => !SENSITIVE_PERMISSIONS.includes(p.id) || evaluatePermission(user ? { id: user.id, role: user.role, status: user.account.status } : null, p.id, overrides)) })).filter((g) => g.items.length > 0), [permissionSnapshot, user, overrides]);
 
-  const revalidatePermissions = useCallback(async () => {
+  const revalidatePermissions = useCallback(async (): Promise<boolean> => {
     const sequence = ++requestSequence.current;
     activeCheck.current?.abort();
     const controller = new AbortController();
@@ -166,26 +156,44 @@ export function AuthProvider({
     const timeout = setTimeout(() => controller.abort(), 10_000);
     try {
       const next = await loadPermissionSnapshot(controller.signal);
-      if (sequence !== requestSequence.current) return;
-      if (snapshotRef.current?.revision !== next.revision) {
+      if (sequence !== requestSequence.current) return false;
+      const changed = permissionSnapshotFingerprint(snapshotRef.current) !== permissionSnapshotFingerprint(next);
+      if (changed) {
+        const current = await authService.getCurrentUser();
+        if (!current || current.id !== next.user.id) {
+          setPermissionSnapshot(null);
+          snapshotRef.current = null;
+          setRealUser(null);
+          setStatus("unauthenticated");
+          setSessionError("Your backend session is no longer valid. Sign in again to continue.");
+          return false;
+        }
+        let target: StaffMember | null = null;
+        if (next.impersonating && !next.invalidImpersonation) {
+          target = await staffService.getById(next.impersonating.id);
+          if (!target) throw new ApiError(502, "The backend did not return the active impersonation profile.", "invalid_response");
+        }
+        if (sequence !== requestSequence.current) return false;
         invalidateAsyncCache();
         snapshotRef.current = next;
         setPermissionSnapshot(next);
-        setRealUser(identityFromUser(next.user));
-        setImpersonating(next.impersonating ? identityFromUser(next.impersonating) : null);
-        setImpersonationMode((next.impersonationMode as "read_only" | "master" | null) ?? (next.impersonating ? "read_only" : null));
+        setRealUser(current);
+        setImpersonating(target);
+        setImpersonationMode((next.impersonationMode as "read_only" | "master" | null) ?? (target ? "read_only" : null));
         setImpersonationId(next.impersonationId ?? null);
       }
-      // Policy revisions are independent of token renewal. A passive permissions poll
-      // may observe a freshly renewed cookie without any permission change.
-      if (next.user.tokenExpiresAt) {
-        const expiry = [next.user.tokenExpiresAt, next.user.sessionExpiresAt].filter((value): value is string => !!value).sort()[0]!;
-        setSessionExpiresAt(expiry);
-        setSessionMeta({ userId: next.user.id, token: "", issuedAt: new Date().toISOString(), expiresAt: expiry, tokenVersion: next.user.tokenVersion ?? 1, remember: true });
-      }
+      snapshotRef.current = next;
+      // Expiry remains backend-provided. If the API does not publish one, no
+      // client countdown or synthetic renewal deadline is displayed.
+      const expiry = [next.user.tokenExpiresAt, next.user.sessionExpiresAt]
+        .filter((value): value is string => typeof value === "string" && Number.isFinite(Date.parse(value)))
+        .sort()[0] ?? authService.getSession()?.expiresAt ?? null;
+      setSessionExpiresAt(expiry);
+      setTokenVersion(next.user.tokenVersion ?? null);
       setPermissionError(next.invalidImpersonation);
+      return !next.invalidImpersonation;
     } catch (error) {
-      if (sequence !== requestSequence.current) return;
+      if (sequence !== requestSequence.current) return false;
       setPermissionError(true);
       invalidateAsyncCache();
       if (error instanceof ApiError && error.status === 401) {
@@ -193,7 +201,13 @@ export function AuthProvider({
         snapshotRef.current = null;
         setRealUser(null);
         setStatus("unauthenticated");
+        setSessionError("Your backend session expired. Sign in again to continue.");
+      } else if (error instanceof AuthError && (error.code === "account_disabled" || error.code === "account_terminated")) {
+        setRealUser(null);
+        setStatus("unauthenticated");
+        setSessionError(error.message);
       }
+      return false;
     } finally {
       clearTimeout(timeout);
       if (sequence === requestSequence.current) setPermissionChecking(false);
@@ -238,9 +252,28 @@ export function AuthProvider({
     };
   }, [status, permissionChecking]);
 
-  /* Production: drop stale Phase 1 client-side auth artifacts once. */
+  /* Drop stale pre-HttpOnly auth artifacts; real sessions never live in Web Storage. */
   useEffect(() => {
     if (IS_PRODUCTION) clearLegacyClientAuthStorage();
+  }, []);
+
+  useEffect(() => {
+    const onSessionExpired = () => {
+      setRealUser(null);
+      setImpersonating(null);
+      setImpersonationMode(null);
+      setImpersonationId(null);
+      setPermissionSnapshot(null);
+      snapshotRef.current = null;
+      setPermissionError(false);
+      setSessionExpiresAt(null);
+      setTokenVersion(null);
+      setStatus("unauthenticated");
+      setSessionError("Your backend session expired. Sign in again to continue.");
+      invalidateAsyncCache();
+    };
+    window.addEventListener("ph:session-expired", onSessionExpired);
+    return () => window.removeEventListener("ph:session-expired", onSessionExpired);
   }, []);
 
   const reloadOverrides = useCallback(async () => {
@@ -266,6 +299,7 @@ export function AuthProvider({
   }, [revalidatePermissions]);
 
   const refresh = useCallback(async () => {
+    setSessionError(null);
     try {
       const current = await authService.getCurrentUser();
       setRealUser(current);
@@ -274,22 +308,40 @@ export function AuthProvider({
       const session = authService.getSession();
       setSessionExpiresAt(session?.expiresAt ?? null);
       setTokenVersion(session?.tokenVersion ?? current?.account.tokenVersion ?? null);
-    } catch (e) {
-      if (e instanceof AuthError && (e.code === "account_disabled" || e.code === "account_terminated")) {
-        setRealUser(null);
-        setStatus("unauthenticated");
-        throw e;
+      if (!current) {
+        setImpersonating(null);
+        setImpersonationMode(null);
+        setImpersonationId(null);
+        setPermissionSnapshot(null);
+        snapshotRef.current = null;
+        setPermissionError(false);
+        invalidateAsyncCache();
       }
+    } catch (error) {
       setRealUser(null);
+      setImpersonating(null);
+      setImpersonationMode(null);
+      setImpersonationId(null);
+      setPermissionSnapshot(null);
+      snapshotRef.current = null;
+      setPermissionError(false);
+      setSessionExpiresAt(null);
+      setTokenVersion(null);
+      invalidateAsyncCache();
       setStatus("unauthenticated");
+      if (error instanceof AuthError && (error.code === "account_disabled" || error.code === "account_terminated")) {
+        setSessionError(error.message);
+        throw error;
+      }
+      setSessionError(error instanceof Error ? error.message : "The backend session could not be checked. Try again.");
     }
   }, []);
 
-  // Session bootstrap already happened server-side in production; only the demo mock
-  // session needs client-side validation on mount.
+  // All environments validate through their selected service boundary on mount.
+  // Production's service checks the external HttpOnly-cookie session before rendering.
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- The demo session must be validated after hydration, never while rendering.
-    if (!initial && autoValidate) void refresh().catch(() => undefined);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Initial session validation is asynchronous external-system synchronization.
+    if (autoValidate) void refresh().catch(() => undefined);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -335,15 +387,26 @@ export function AuthProvider({
   }, [sessionExpiresAt, realUser]);
 
   const login = useCallback(async (identifier: string, password: string, remember: boolean) => {
+    setSessionError(null);
     const u = await authService.login(identifier, password, remember);
-    setRealUser(u);
     setImpersonating(null);
+    setImpersonationMode(null);
+    setImpersonationId(null);
+    setPermissionSnapshot(null);
+    snapshotRef.current = null;
+    setPermissionError(false);
+    setRealUser(u);
+    invalidateAsyncCache();
     setStatus("authenticated");
     setDemoRoleState(authService.getDemoRole());
     const session = authService.getSession();
     setSessionExpiresAt(session?.expiresAt ?? null);
     setTokenVersion(session?.tokenVersion ?? u.account.tokenVersion);
     return u;
+  }, []);
+
+  const loginWithDiscord = useCallback(async (next?: string) => {
+    await authService.loginWithDiscord(next);
   }, []);
 
   const logout = useCallback(async () => {
@@ -357,6 +420,7 @@ export function AuthProvider({
     setImpersonationId(null);
     setDemoRoleState(null);
     setSessionExpiresAt(null);
+    setSessionError(null);
     setStatus("unauthenticated");
     setPermissionSnapshot(null); snapshotRef.current = null; invalidateAsyncCache();
     if (typeof window !== "undefined") window.localStorage.removeItem(APP_CONFIG.storage.impersonation);
@@ -386,9 +450,9 @@ export function AuthProvider({
         // Server-side authorization (rank, target lookup) + signed marker cookie + audit.
         // Master mode requires view:master_impersonation and is fully audited.
         const target = await apiStartImpersonation(staffId, mode);
-        setImpersonating(identityFromUser(target));
+        setImpersonating(target);
         setImpersonationMode(mode);
-        await revalidatePermissions();
+        if (!await revalidatePermissions()) throw new AuthError("server_error", "Impersonation started, but the backend access snapshot could not be verified. Protected content remains hidden.");
         if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("ph:impersonation-changed"));
         return;
       }
@@ -412,7 +476,7 @@ export function AuthProvider({
       setImpersonating(null);
       setImpersonationMode(null);
       setImpersonationId(null);
-      await revalidatePermissions();
+      if (!await revalidatePermissions()) throw new AuthError("server_error", "Impersonation ended, but the backend access snapshot could not be verified. Protected content remains hidden.");
       if (typeof window !== "undefined") window.dispatchEvent(new CustomEvent("ph:impersonation-changed"));
       return;
     }
@@ -475,21 +539,21 @@ export function AuthProvider({
 
   const value = useMemo<AuthContextValue>(
     () => ({
-      user, realUser, status, login, logout, refresh, can, canAny, demoRole, setDemoRole, updateProfile,
+      user, realUser, status, sessionError, login, loginWithDiscord, logout, refresh, can, canAny, demoRole, setDemoRole, updateProfile,
       impersonating, impersonationMode, impersonationId, startImpersonation, stopImpersonation, readOnly: !!impersonating && impersonationMode !== "master",
       sessionExpiresAt, tokenVersion, secondsRemaining, extendSession, permissionCatalog, overrides, reloadOverrides,
     }),
-    [user, realUser, status, login, logout, refresh, can, canAny, demoRole, setDemoRole, updateProfile, impersonating, impersonationMode, impersonationId, startImpersonation, stopImpersonation, sessionExpiresAt, tokenVersion, secondsRemaining, extendSession, permissionCatalog, overrides, reloadOverrides],
+    [user, realUser, status, sessionError, login, loginWithDiscord, logout, refresh, can, canAny, demoRole, setDemoRole, updateProfile, impersonating, impersonationMode, impersonationId, startImpersonation, stopImpersonation, sessionExpiresAt, tokenVersion, secondsRemaining, extendSession, permissionCatalog, overrides, reloadOverrides],
   );
 
   const blocked = IS_PRODUCTION && status === "authenticated" && (!permissionSnapshot || permissionError);
   return <AuthContext.Provider value={value}>
     {blocked ? <div role="status" className="p-8 text-center">
       <p>{permissionError ? "Access could not be verified. Protected content is hidden." : "Checking access…"}</p>
+      {sessionError && <p role="alert" className="mt-2 text-sm text-danger">{sessionError}</p>}
       <button className="m-3 underline" onClick={() => void revalidatePermissions()}>Retry access check</button>
-      <button className="m-3 underline" onClick={() => void apiStopImpersonation().then(revalidatePermissions).catch(() => setPermissionError(true))}>End impersonation</button>
-      <button className="m-3 underline" onClick={() => void logout()}>Sign out</button>
-    </div> : <div style={{ display: "contents" }} key={IS_PRODUCTION ? permissionSnapshot?.revision : "demo"}>{children}</div>}
+      <button className="m-3 underline" onClick={() => void logout().catch((error: unknown) => setSessionError(error instanceof Error ? error.message : "The backend could not end this session."))}>Sign out</button>
+    </div> : <div style={{ display: "contents" }} key={IS_PRODUCTION ? permissionSnapshotFingerprint(permissionSnapshot) : "demo"}>{children}</div>}
   </AuthContext.Provider>;
 }
 

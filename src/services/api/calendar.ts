@@ -5,22 +5,11 @@
  * Manager's writes use, so a created event appears on the existing calendar
  * immediately and categories stay synchronized through EVENT_TYPE_META.
  */
-import { APP_CONFIG } from "@/config/app.config";
 import type { CalendarEvent } from "@/lib/types";
 import type { CalendarEventInput, CalendarService } from "../types";
-import { ApiError } from "./permissions";
+import { apiRequest, apiRequestOk } from "./client";
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${APP_CONFIG.api.baseUrl}${path}`, {
-    ...init,
-    credentials: "same-origin",
-    cache: "no-store",
-    headers: { "Content-Type": "application/json", ...init?.headers },
-  });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new ApiError(response.status, (data as { error?: string }).error ?? "Request failed.");
-  return data as T;
-}
+const request = <T,>(path: string, init?: RequestInit): Promise<T> => apiRequest<T>(path, init);
 
 export const apiCalendarService: CalendarService = {
   async listEvents(scope = "reader") {
@@ -46,6 +35,6 @@ export const apiCalendarService: CalendarService = {
     return data.event;
   },
   async deleteEvent(id) {
-    await request<{ ok: boolean }>(`/calendar-events?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+    await apiRequestOk(`/calendar-events?id=${encodeURIComponent(id)}`, { method: "DELETE" });
   },
 };

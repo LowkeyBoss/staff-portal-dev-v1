@@ -72,18 +72,11 @@ function Mentorship() {
   const [commendFor, setCommendFor] = useState<string | null>(null);
 
   const { data, loading, error, reload, setData } = useAsync(async () => {
-    // Assignments, warnings and the directory are persisted (Phase 4D/4E). Team
-    // structures and evaluation schedules are not yet: they load opportunistically
-    // and the console degrades to an explicit notice instead of failing.
     const [staff, warnings, assignments, completions] = await Promise.all([
       staffService.list(),
-      // Record visibility is permission-based; members without it still get
-      // their own warnings via the self path below.
-      mentorshipService.listWarnings().catch(() => [] as StaffWarning[]),
-      // The team training log replaces manual mentor pairing (retired): what a
-      // member is assigned, by whom, when, and how far along they are.
-      trainingService.listAssignmentLog().catch(() => [] as TrainingAssignmentLogRow[]),
-      trainingService.listCompletions().catch(() => [] as TrainingProgressSummaryRow[]),
+      mentorshipService.listWarnings(),
+      trainingService.listAssignmentLog(),
+      trainingService.listCompletions(),
     ]);
     // "Overdue" is decided once per load: Date.now() is impure and must not be
     // called while rendering.
@@ -93,17 +86,9 @@ function Mentorship() {
       overdue: row.assignment.status === "active" && !!row.assignment.dueDate && new Date(row.assignment.dueDate).getTime() < loadedAt,
     }));
     const seen = new Set(warnings.map((w) => w.id));
-    const own = await mentorshipService.listWarnings(me.id).catch(() => []);
+    const own = await mentorshipService.listWarnings(me.id);
     for (const warning of own) if (!seen.has(warning.id)) warnings.push(warning);
-    let teams: Team[] | null = null;
-    let schedules: EvaluationSchedule[] | null = null;
-    try {
-      const [t, sch] = await Promise.all([teamService.list(), teamService.listSchedules({ mentorId: me.id })]);
-      teams = t;
-      schedules = sch;
-    } catch {
-      // Teams backend pending; the notice explains it inside the page.
-    }
+    const [teams, schedules] = await Promise.all([teamService.list(), teamService.listSchedules({ mentorId: me.id })]);
     return { staff, warnings, assignments: log, completions, teams, schedules, now: loadedAt };
   }, [me.id], { key: `mentorship:${me.id}` });
 
@@ -129,7 +114,7 @@ function Mentorship() {
   const overdue = schedules.filter((s) => s.missed);
 
   if (loading && !data) return <div className="space-y-6"><PageHeader eyebrow="Management" title="Academy & Assignments" /><SkeletonCard lines={4} /><SkeletonList rows={4} /></div>;
-  if (error || !data) return <ErrorState onRetry={reload} />;
+  if (error || !data) return <ErrorState description={error ?? "The mentorship data could not be loaded."} onRetry={reload} />;
 
   /* ---------- non-mentor view ---------- */
   if (!isMentor) {
