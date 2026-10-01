@@ -1,0 +1,24 @@
+name: Backend contract probe
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/backend-contract-probe.yml"
+      - "scripts/backend-contract-probe.mjs"
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Smoke check network reachability
+        run: node /tmp/none 2>/dev/null || node -e "fetch('https://pride-portal-backend-v1-eta.vercel.app/api/health').then(r=>r.text()).then(t=>console.log('SMOKE',r?.status,t)).catch(e=>console.log('SMOKE FAIL',e.message))"
+      - name: Run backend contract probe
+        run: node scripts/backend-contract-probe.mjs
