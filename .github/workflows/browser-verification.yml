@@ -1,0 +1,74 @@
+name: Browser verification
+
+# Drives the deployed frontend in real Chromium against the deployed backend and
+# publishes the report to the `probe-report` branch. Add PROBE_IDENTIFIER /
+# PROBE_PASSWORD repository secrets to include sign-in, cookie, CSRF,
+# authorization, mutation and sign-out verification.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/browser-verification.yml"
+      - "scripts/browser-verification.mjs"
+
+permissions:
+  contents: write
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Playwright (not a project dependency)
+        run: |
+          npm i --no-save playwright@1.55.1
+          npx playwright install --with-deps chromium
+      - name: Run browser verification
+        env:
+          PW_FRONTEND_URL: ${{ vars.PROBE_FRONTEND_URL || 'https://staff-portal-dev-v1.vercel.app' }}
+          PW_API_URL: ${{ vars.PROBE_API_URL || 'https://pride-portal-backend-v1-eta.vercel.app' }}
+          PW_IDENTIFIER: ${{ secrets.PROBE_IDENTIFIER }}
+          PW_PASSWORD: ${{ secrets.PROBE_PASSWORD }}
+        run: node scripts/browser-verification.mjs
+      - name: Summarise
+        if: always()
+        run: |
+          node -e '
+            const fs = require("fs");
+            const report = JSON.parse(fs.readFileSync("artifacts/browser-verification-report.json", "utf8"));
+            const lines = [
+              `# Browser verification — ${report.generatedAt}`,
+              "",
+              `Frontend: ${report.frontend}`,
+              `API: ${report.api}`,
+              `Authenticated account supplied: ${report.authenticatedAccountSupplied}`,
+              "",
+              "## Findings",
+            ];
+            if (!report.findings.length) lines.push("- none");
+            for (const f of report.findings) lines.push(`- **${f.severity}** ${f.message}${f.detail ? " — " + JSON.stringify(f.detail).slice(0, 600) : ""}`);
+            lines.push("", "## Observed API traffic", "", "| Method | Path | Status | Type |", "| --- | --- | --- | --- |");
+            for (const entry of report.apiTraffic) lines.push(`| ${entry.method} | ${entry.path} | ${entry.status} | ${entry.type} |`);
+            lines.push("", "## Console errors", "");
+            lines.push(report.consoleErrors.length ? report.consoleErrors.map((e) => `- ${e}`).join("\n") : "- none");
+            lines.push("", "## Step detail", "", "```json", JSON.stringify(report.steps, null, 2).slice(0, 40000), "```");
+            fs.writeFileSync("artifacts/browser-verification-summary.md", lines.join("\n") + "\n");
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY ?? "/dev/null", lines.join("\n") + "\n");
+          '
+      - name: Publish report branch
+        if: always()
+        continue-on-error: true
+        run: |
+          git config user.name "browser-verification"
+          git config user.email "actions@users.noreply.github.com"
+          git fetch origin probe-report || true
+          git checkout -B probe-report origin/probe-report || git checkout -B probe-report
+          mkdir -p artifacts
+          git add -f artifacts/browser-verification-report.json artifacts/browser-verification-summary.md artifacts/screenshots 2>/dev/null || true
+          git add -f artifacts/browser-verification-report.json artifacts/browser-verification-summary.md
+          git commit -m "Browser verification report ${GITHUB_RUN_ID}" || true
+          git push -f origin HEAD:probe-report
