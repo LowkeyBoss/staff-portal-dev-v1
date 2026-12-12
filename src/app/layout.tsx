@@ -4,6 +4,7 @@ import localFont from "next/font/local";
 import "./globals.css";
 import { AppProviders } from "@/providers/app-providers";
 import { APP_CONFIG } from "@/config/app.config";
+import { Analytics } from "@vercel/analytics/next";
 
 const inter = localFont({
   src: "../assets/fonts/Inter-Variable.woff2",
@@ -70,6 +71,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
       </head>
       <body className="min-h-screen bg-bg font-sans text-fg antialiased">
         <AppProviders>{children}</AppProviders>
+        <Analytics />
       </body>
     </html>
   );
