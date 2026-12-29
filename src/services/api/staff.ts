@@ -21,7 +21,7 @@ export const apiStaffService: StaffService = {
     const staff = requireApiEntityArray<StaffMember>(await governanceRequest<unknown>("/staff"), "staff", "Staff service");
     const q = filters?.query?.toLowerCase();
     return staff.filter((member) =>
-      (!filters?.includeTerminated ? member.account.status !== "terminated" : true) &&
+      (!filters?.includeTerminated ? member.account?.status !== "terminated" : true) &&
       (!filters?.role || filters.role === "all" || member.role === filters.role) &&
       (!filters?.status || filters.status === "all" || member.status === filters.status) &&
       (!q || `${member.displayName} ${member.username} ${member.modId}`.toLowerCase().includes(q)));
@@ -57,13 +57,12 @@ export const apiStaffService: StaffService = {
   },
   async add(input: NewStaffInput) {
     const result = requireApiObject(await governanceRequest<unknown>("/staff", { method: "POST", body: JSON.stringify(input) }), "Staff-creation service");
-    if (typeof result.staff !== "string" || !result.staff || typeof result.modId !== "string" || !result.modId || typeof result.tempPassword !== "string" || !result.tempPassword) {
-      throw new ApiError(502, "The staff-creation service did not return the created identity and one-time credential.", "invalid_response");
+    if (typeof result.staff !== "string" || !result.staff || typeof result.modId !== "string" || !result.modId) {
+      throw new ApiError(502, "The service did not confirm the created identity. Check the roster before retrying.", "invalid_response");
     }
-    const staff = requireApiEntity<StaffMember>(await governanceRequest<unknown>(`/staff/${encodeURIComponent(result.staff)}`), "staff", "Staff service");
-    // The one-time password rides along for the creating admin to hand over securely.
-    (staff as StaffMember & { tempPassword?: string }).tempPassword = result.tempPassword;
-    return staff;
+    // Creation is confirmed by the receipt. A later directory read must not turn
+    // success into a retry, and credentials must never enter the staff cache.
+    return { id: result.staff, modId: result.modId };
   },
 };
 
@@ -82,7 +81,7 @@ export const apiEvaluationService: EvaluationService = {
     return requireApiEntity<Evaluation>(await governanceRequest<unknown>("/evaluations", { method: "POST", body: JSON.stringify({ action: "acknowledge", evaluationId: id }) }), "evaluation", "Evaluation service");
   },
   async schedule(input) {
-    return requireApiEntity<Evaluation>(await governanceRequest<unknown>("/evaluations", { method: "POST", body: JSON.stringify({ action: "assign", staffId: input.staffId, evaluatorId: input.evaluatorId, period: input.period, dueAt: input.date ? new Date(input.date).toISOString() : null }) }), "evaluation", "Evaluation service");
+    return requireApiEntity<Evaluation>(await governanceRequest<unknown>("/evaluations", { method: "POST", body: JSON.stringify({ action: "assign", staffId: input.staffId, evaluatorId: input.evaluatorId, period: input.period, dueAt: input.date || null }) }), "evaluation", "Evaluation service");
   },
   // Scores are sent, but the external backend's contract and standing behavior are unverified.
   async complete(id, input: { scores: EvaluationScores; strengths: string[]; improvements: string[]; notes: string }) {

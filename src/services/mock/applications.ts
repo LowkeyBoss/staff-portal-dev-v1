@@ -1,3 +1,5 @@
+import { managerForm,publicSnapshotFields } from "@/lib/application-response";
+import { wireAnswers } from "@/lib/application-wire";
 import type { StaffApplicationSettings } from "@/lib/types";
 import {
   DEFAULT_APPLICATION_FORM_SETTINGS, validateApplicationAnswers,
@@ -16,7 +18,7 @@ const id = (prefix: string) => `${prefix}-${Math.random().toString(36).slice(2, 
 
 function manager(): ApplicationManagerSnapshot {
   const state = getState();
-  return clone({ settings: state.applications, forms: state.applicationForms, statusHistory: state.applicationStatusHistory });
+  return clone({ settings: state.applications, forms: state.applicationForms.map(managerForm), statusHistory: state.applicationStatusHistory });
 }
 
 function normalizeInput(input: ApplicationFormInput): ApplicationFormInput {
@@ -58,9 +60,13 @@ function notifyOwners(title: string, body: string, href: string) {
   getState().staff.filter((staff) => staff.role === "owner" && staff.account.status === "active").forEach((owner) => pushNotification(owner.id, "application", title, body, href));
 }
 
+// Source diagnostics may contain IPs, linked IDs or an original transport payload.
+function redactSubmission(s: ReturnType<typeof getState>['applicationSubmissions'][number]) {
+  return {id:s.id,formId:s.formId,formVersion:s.formVersion,source:s.source,sourceMetadata:{},formSnapshot:publicSnapshotFields(s.formSnapshot),answers:wireAnswers(s.formSnapshot.questions,s.answers),applicantName:s.applicantName,applicantEmail:s.applicantEmail,applicantStaffId:s.applicantStaffId,status:s.status,isDemo:s.isDemo,submittedAt:s.submittedAt,updatedAt:s.updatedAt,updatedBy:s.updatedBy};
+}
 function profileItems(staffId: string): ApplicationProfileHistoryItem[] {
   return getState().applicationSubmissions
-    .filter((submission) => submission.applicantStaffId === staffId)
+    .filter((submission) => submission.applicantStaffId === staffId).map(redactSubmission)
     .sort((a, b) => b.submittedAt.localeCompare(a.submittedAt))
     .map((submission) => ({
       submissionId: submission.id,
@@ -68,9 +74,9 @@ function profileItems(staffId: string): ApplicationProfileHistoryItem[] {
       formTitle: submission.formSnapshot.title,
       formVersion: submission.formVersion,
       formSource: submission.formSnapshot.source,
-      formSourceMetadata: clone(submission.formSnapshot.sourceMetadata),
+      formSourceMetadata: {},
       source: submission.source,
-      sourceMetadata: clone(submission.sourceMetadata),
+      sourceMetadata: {},
       submittedAt: submission.submittedAt,
       responseCount: countApplicationResponses(submission.answers),
       status: submission.status,
@@ -84,11 +90,11 @@ function canViewHistory(staffId: string) {
   const actor = demoActor();
   const self = actor.id === staffId;
   if (!self) {
-    if (!actor.permissions.includes("view:staff_applications")) throw new DemoAccessError("You do not have access to staff application history.");
-    if (!actor.permissions.includes("view:staff_applications_bypass") && !getState().applicationPrivacy[staffId]) throw new DemoAccessError("This staff member has not enabled application history on their profile.", "privacy_restricted");
+    if (!actor.permissions.includes("view:staff_profile") || !actor.permissions.includes("view:staff_applications")) throw new DemoAccessError("You do not have access to staff application history.");
+    if (!actor.permissions.includes("view:staff_applications_bypass") && !getState().applicationPrivacy[staffId]) return false;
   }
   audit(actor.permissions.includes("view:staff_applications_bypass") && !self ? "application.history_viewed_bypass" : "application.history_viewed", "Viewed staff application history", staffId);
-  commit();
+  commit();return true;
 }
 
 export const mockApplicationsService: ApplicationsService = {
@@ -230,7 +236,7 @@ export const mockApplicationsService: ApplicationsService = {
     if (isDemoImpersonating()) throw new DemoAccessError("Application submissions are unavailable during impersonation.", "impersonation_read_only");
     requireDemoPermission("view:application_submissions");
     const q = query.trim().toLowerCase();
-    return clone(getState().applicationSubmissions.filter((submission) => !q || `${submission.applicantName} ${submission.applicantEmail} ${submission.formVersion} ${submission.formSnapshot.title}`.toLowerCase().includes(q)).sort((a, b) => b.submittedAt.localeCompare(a.submittedAt)));
+    return clone(getState().applicationSubmissions.map(redactSubmission).filter((submission) => !q || `${submission.applicantName} ${submission.applicantEmail} ${submission.formVersion} ${submission.formSnapshot.title}`.toLowerCase().includes(q)).sort((a, b) => b.submittedAt.localeCompare(a.submittedAt)));
   },
 
   async updateSubmission(input) {
@@ -261,15 +267,15 @@ export const mockApplicationsService: ApplicationsService = {
     if (previousStaffId && previousStatus !== submission.status) pushNotification(previousStaffId, "application", "Application status updated", `Your demo application status is now ${submission.status.replaceAll("_", " ")}.`, "/dashboard/profile");
     if (submission.applicantStaffId && submission.applicantStaffId !== previousStaffId) pushNotification(submission.applicantStaffId, "application", "Application response linked", "A demo application response has been linked to your profile.", "/dashboard/profile");
     commit();
-    return clone(state.applicationSubmissions.sort((a, b) => b.submittedAt.localeCompare(a.submittedAt)));
+    return clone(state.applicationSubmissions.map(redactSubmission).sort((a, b) => b.submittedAt.localeCompare(a.submittedAt)));
   },
 
   async getPublic() {
     await delay(0.2);
     const state = getState();
     const form = activeForm();
-    const open = state.applications.open && !!form;
-    return { open, closedMessage: state.applications.closedMessage, opensAt: state.applications.opensAt, form: open && form ? { id: form.id, historyKey: form.historyKey, versionLabel: form.versionLabel, title: form.title, description: form.description, questions: clone(form.questions), settings: clone(form.settings) } : null };
+    const open = state.applications.open && (!state.applications.opensAt || Date.parse(state.applications.opensAt)<=Date.now()) && !!form;
+    return { open, closedMessage: state.applications.closedMessage, opensAt: state.applications.opensAt, form: open && form ? { id: form.id, historyKey: form.historyKey, versionLabel: form.versionLabel, title: form.title, description: form.description, questions: managerForm(form).questions, settings: managerForm(form).settings } : null };
   },
 
   async submitPublic(input) {
@@ -277,7 +283,7 @@ export const mockApplicationsService: ApplicationsService = {
     if (input.companyWebsite?.trim()) return { message: "Thank you. Your application has been submitted for review." };
     const state = getState();
     const form = activeForm();
-    if (!state.applications.open || !form) throw new DemoAccessError(state.applications.closedMessage || "Applications are currently closed.");
+    if (!state.applications.open || (state.applications.opensAt && Date.parse(state.applications.opensAt)>Date.now()) || !form) throw new DemoAccessError(state.applications.closedMessage || "Applications are currently closed.");
     const adapted = applicationSourceAdapterRegistry.adaptSubmission("custom_website", input, form);
     const applicantName = adapted.input.applicantName.trim().slice(0, 120);
     const applicantEmail = adapted.input.applicantEmail.trim().toLowerCase().slice(0, 254);
@@ -302,20 +308,20 @@ export const mockApplicationsService: ApplicationsService = {
 
   async getProfileHistory(staffId) {
     await delay(0.25);
-    canViewHistory(staffId);
+    if(!canViewHistory(staffId))return [];
     return clone(profileItems(staffId));
   },
 
   async getPrivacy() {
     await delay(0.15);
     if (isDemoImpersonating()) return { showHistory: false, editable: false };
-    requireDemoPermission("view:profile");
-    return { showHistory: !!getState().applicationPrivacy[demoActor().id], editable: true };
+    requireDemoPermission("view:settings");
+    return { showHistory: !!getState().applicationPrivacy[demoActor().id], editable: demoActor().permissions.includes("manage:application_privacy") };
   },
 
   async setPrivacy(showHistory) {
     await delay(0.2);
-    requireDemoPermission("view:profile");
+    requireDemoPermission("manage:application_privacy");
     requireDemoNotImpersonating();
     const state = getState();
     state.applicationPrivacy[demoActor().id] = showHistory;

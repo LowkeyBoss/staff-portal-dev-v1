@@ -1,3 +1,4 @@
+import { canonicalDate, dayKey, parseInstant } from "@/lib/dates";
 /** Candidate calendar adapter. Only the unauthenticated GET protection has
  * been observed; success DTOs, writes, and server authorization are unverified. */
 import type { CalendarEvent } from "@/lib/types";
@@ -16,7 +17,8 @@ export const apiCalendarService: CalendarService = {
     const events = await this.listEvents();
     const startOfToday = new Date();
     startOfToday.setHours(0, 0, 0, 0);
-    return events.filter((e) => new Date(e.start) >= startOfToday).slice(0, limit);
+    const today = [startOfToday.getFullYear(), String(startOfToday.getMonth()+1).padStart(2,"0"), String(startOfToday.getDate()).padStart(2,"0")].join("-");
+    return events.filter(e=>canonicalDate(e.start) ? dayKey(e.start)>=today : (parseInstant(e.start)?.getTime() ?? -Infinity)>=startOfToday.getTime()).slice(0,limit);
   },
   async createEvent(input: CalendarEventInput) {
     return requireApiEntity<CalendarEvent>(await request<unknown>("/calendar-events", { method: "POST", body: JSON.stringify(input) }), "event", SERVICE);

@@ -1,4 +1,5 @@
 "use client";
+import {canonicalDate,dayKey} from "@/lib/dates";
 
 import { useState, type FormEvent } from "react";
 import type { ApplicationQuestion, ApplicationSubmitInput } from "@/lib/applications";
@@ -166,7 +167,7 @@ function QuestionControl({ question, number, value, error, disabled, onChange }:
           ))}
         </div>
       ) : question.type === "date" ? (
-        <input id={id} type="date" value={typeof value === "string" ? value : ""} onChange={(event) => onChange(event.target.value)} className={textClass} aria-invalid={!!error} aria-describedby={describedBy} disabled={disabled} />
+        <input id={id} type="date" value={typeof value === "string" ? dayKey(value) : ""} onChange={(event) => onChange(canonicalDate(event.target.value,"YYYY-MM-DD")??"")} className={textClass} aria-invalid={!!error} aria-describedby={describedBy} disabled={disabled} />
       ) : (
         <input id={id} type="number" value={typeof value === "number" ? value : ""} min={question.min} max={question.max} step="any" onChange={(event) => onChange(event.target.value === "" ? undefined : Number(event.target.value))} className={textClass} aria-invalid={!!error} aria-describedby={describedBy} disabled={disabled} />
       )}

@@ -52,8 +52,8 @@ export interface StaffMember {
   id: string;
   /** Custom mod ID issued to every staff member (used in access tokens). */
   modId: string;
-  discordId: string;
-  discordUsername: string;
+  discordId: string | null;
+  discordUsername: string | null;
   /** Website login username. */
   username: string;
   displayName: string;
@@ -389,6 +389,7 @@ export interface Announcement {
 
 export type CalendarEventType = "meeting" | "evaluation" | "birthday" | "training" | "server_event" | "important" | "maintenance";
 export interface CalendarEvent {
+  createdBy?:string;
   id: string;
   title: string;
   type: CalendarEventType;
@@ -529,6 +530,7 @@ export interface AuditEntry {
 export type OverrideScope = "rank" | "user";
 export type OverrideEffect = "allow" | "deny";
 export interface PermissionOverride {
+  permissionGrantedAt?:string|null; permissionRevokedAt?:string|null;
   id: string;
   scope: OverrideScope;
   /** Role key or staff id. */
@@ -705,6 +707,7 @@ export const DEFAULT_APPEARANCE: AppearanceSettings = {
 
 /** Everything persisted per-account (mirrored to the backend so it follows the user). */
 export interface UserSettings {
+  dateFormat?: import("./dates").DateFormat;
   /** Interface language (lib/i18n codes); English is the default. */
   language: string;
   appearance: AppearanceSettings;

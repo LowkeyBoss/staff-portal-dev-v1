@@ -67,8 +67,11 @@ export const PATCH = protectedEndpoint(async (request) => {
   }
 
   if (action === "remove") {
+    if(auth.impersonating) throw new AccessError(403,"forbidden","Termination is unavailable during impersonation.");
+    requirePermission(auth, "manage:staff_termination");
     requirePermission(auth, "manage:staff");
     const target = await loadAccount(body.staffId);
+    if (target.rank === "owner") throw new AccessError(403,"forbidden","The Owner cannot be terminated.");
     assertCeiling(auth, target, "remove");
     if (target.id === auth.actor.id) throw new AccessError(400, "invalid_input", "You can't remove your own account.");
     const note = typeof body.note === "string" ? body.note.trim().slice(0, 500) : "";

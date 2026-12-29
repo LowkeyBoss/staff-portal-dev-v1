@@ -90,8 +90,8 @@ test("production governance: private records, history, permissions, timestamped 
   const h = await makeHarness();
   const { db, schema, routes, response: run, permission, tokens } = h;
   const secret = "restricted note 6350187 should never appear in a profile or audit summary";
-  const record = { staffId: "moderator", type: "formal_warning", title: "Internal conduct record", severity: "high", description: secret, internalNotes: `confidential ${secret}`, occurredAt: "2024-04-11T08:25:00.000Z", followUpAt: "2024-05-01" };
-  const history = { staffId: "moderator", type: "award", title: "Award", description: "Recognition", icon: "historyMilestone", date: "2023-11-12", timeKnown: false, reference: null, metadata: null };
+  const record = { staffId: "moderator", type: "formal_warning", title: "Internal conduct record", severity: "high", description: secret, internalNotes: `confidential ${secret}`, occurredAt: "2024-04-11T08:25:00.000Z", followUpAt: "05-01-2024" };
+  const history = { staffId: "moderator", type: "award", title: "Award", description: "Recognition", icon: "historyMilestone", date: "11-12-2023", timeKnown: false, reference: null, metadata: null };
   let recordId;
   let eventId;
   try {
@@ -102,6 +102,7 @@ test("production governance: private records, history, permissions, timestamped 
       assert.equal((await run(routes.records, "GET", "admin", "/api/staff-records?staffId=admin")).status, 403);
       assert.equal((await run(routes.records, "POST", "admin", "/api/staff-records", { ...record, staffId: "owner" })).status, 403);
       assert.equal((await run(routes.history, "POST", "senior_mod", "/api/staff/history", history)).status, 403);
+      assert.equal((await permission("senior_mod","view:staff_records","deny")).status,200);
       assert.equal((await run(routes.records, "GET", "senior_mod", "/api/staff-records")).status, 403);
       assert.equal((await permission("senior_mod", "view:staff_records")).status, 200);
       assert.equal((await permission("senior_mod", "create:staff_records")).status, 200);
@@ -173,9 +174,9 @@ test("production governance: private records, history, permissions, timestamped 
       assert.equal(old.status, 201, JSON.stringify(old.data));
       eventId = old.data.event.id;
       assert.equal(old.data.event.timeKnown, false);
-      assert.equal(old.data.event.date, "2023-11-12T00:00:00.000Z");
+      assert.equal(old.data.event.date, "11-12-2023");
       assert.equal((await run(routes.history, "POST", "admin", "/api/staff/history", { ...history, title: "Most recent", date: "2025-03-20T12:45:00.000Z", timeKnown: true })).status, 201);
-      assert.equal((await run(routes.history, "POST", "admin", "/api/staff/history", { ...history, title: "Middle date", date: "2024-06-16", timeKnown: false })).status, 201);
+      assert.equal((await run(routes.history, "POST", "admin", "/api/staff/history", { ...history, title: "Middle date", date: "06-16-2024", timeKnown: false })).status, 201);
       const full = await run(routes.history, "GET", "senior_mod", "/api/staff/history?staffId=moderator");
       assert.deepEqual(full.data.history.map((row) => row.title), ["Most recent", "Middle date", "Award"]);
       assert.equal((await run(routes.history, "GET", "admin", "/api/staff/history?staffId=moderator&q=Middle")).data.history.length, 1);
@@ -190,12 +191,14 @@ test("production governance: private records, history, permissions, timestamped 
     });
 
     await t.test("changelog has server-set timestamps/author, optional version metadata, and no forged history", async () => {
-      assert.equal((await run(routes.changelog, "POST", "admin", "/api/changelogs", { title: "Attempt", description: "No", category: "fixed", status: "published" })).status, 403);
+      assert.equal((await run(routes.changelog, "POST", "moderator", "/api/changelogs", { title: "Attempt", description: "No", category: "fixed", status: "published" })).status, 403);
       const input = { title: "Corrected dashboard", category: "fixed", description: "A logged change", version: null, build: null, source: "Integration test", status: "published" };
       assert.equal((await run(routes.changelog, "POST", "owner", "/api/changelogs", { ...input, recordedAt: "2001-01-01T00:00:00.000Z" })).status, 400);
       const created = await run(routes.changelog, "POST", "owner", "/api/changelogs", input);
       assert.equal(created.status, 201, JSON.stringify(created.data));
       const entry = created.data.entry;
+      assert.equal((await run(routes.changelog,"DELETE","admin",`/api/changelogs?id=${entry.id}`)).status,403);
+      assert.equal((await run(routes.changelog,"PATCH","admin","/api/changelogs",{id:entry.id,status:"archived"})).status,403);
       assert.equal(entry.category, "fixed");
       assert.equal(entry.version, null);
       assert.equal(entry.author, "Test owner");
@@ -259,6 +262,8 @@ test("warning↔record mirroring, warnings-only reads and bundle changelog editi
       })).status, 200);
 
       // Senior: manage:warnings WITHOUT view:staff_records → 200 warnings-only, no recordId.
+      assert.equal((await permission("senior_mod","view:staff_records","deny")).status,200);
+      assert.equal((await permission("senior_mod","manage:warnings")).status,200);
       const seniorView = await run(routes.legacyRecords, "GET", "senior_mod", "/api/records?staffId=junior_mod");
       assert.equal(seniorView.status, 200, JSON.stringify(seniorView.data));
       assert.ok(seniorView.data.records.length >= 1);
@@ -344,6 +349,8 @@ test("warning↔record mirroring, warnings-only reads and bundle changelog editi
       const created = await run(routes.changelog, "POST", "owner", "/api/changelogs", bundle);
       assert.equal(created.status, 201, JSON.stringify(created.data));
       const entry = created.data.entry;
+      assert.equal((await run(routes.changelog,"DELETE","admin",`/api/changelogs?id=${entry.id}`)).status,403);
+      assert.equal((await run(routes.changelog,"PATCH","admin","/api/changelogs",{id:entry.id,status:"archived"})).status,403);
       assert.equal(entry.category, null, "bundle entries are category-NULL");
       assert.deepEqual(entry.sections, bundle.sections, "sections round-trip unchanged");
       assert.ok(entry.recordedAt, "the server still stamps the bundle's recorded time");

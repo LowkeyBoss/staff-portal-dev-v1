@@ -10,9 +10,11 @@ import { SENSITIVE_PERMISSIONS, evaluatePermission, hasPermission, setPermission
 import { AuthError } from "@/lib/auth-error";
 import { auditService, authService, permissionsService, staffService, subscribeToChanges } from "@/services";
 import { useTheme } from "@/providers/theme-provider";
+import type { AuthIdentity } from "@/services/types";
+import { PasswordChangeGate } from "@/components/layout/password-gate";
 import { clearLegacyClientAuthStorage, apiStartImpersonation, apiStopImpersonation } from "@/services/api/auth";
 
-export type AuthStatus = "loading" | "authenticated" | "unauthenticated";
+export type AuthStatus = "loading" | "password_change_required" | "authenticated" | "unauthenticated";
 
 /**
  * Canonical fingerprint of a permission-override list. Store commits (audit writes,
@@ -49,7 +51,7 @@ interface AuthContextValue {
   realUser: StaffMember | null;
   status: AuthStatus;
   sessionError: string | null;
-  login(identifier: string, password: string, remember: boolean): Promise<StaffMember>;
+  login(identifier: string, password: string, remember: boolean): Promise<StaffMember | null>;
   loginWithDiscord(next?: string): Promise<void>;
   logout(): Promise<void>;
   refresh(): Promise<void>;
@@ -57,7 +59,7 @@ interface AuthContextValue {
   canAny(permissions: Permission[]): boolean;
   demoRole: Role | null;
   setDemoRole(role: Role | null): Promise<void>;
-  updateProfile(patch: Partial<Pick<StaffMember, "displayName" | "pronouns" | "bio" | "timezone" | "birthdayVisible" | "avatar" | "banner">>): Promise<void>;
+  updateProfile(patch: Partial<Pick<StaffMember, "displayName" | "pronouns" | "bio" | "timezone" | "birthdayVisible" | "birthday" | "email" | "avatar" | "banner">>): Promise<void>;
 
   /* Impersonation (read-only + master) */
   impersonating: StaffMember | null;
@@ -95,6 +97,8 @@ export function AuthProvider({
   const { activateAppearance, deactivateAppearance } = useTheme();
   const [realUser, setRealUser] = useState<StaffMember | null>(null);
   const [status, setStatus] = useState<AuthStatus>(autoValidate ? "loading" : "unauthenticated");
+  const [pendingId, setPendingId] = useState<string | null>(null);
+  const identitySequence = useRef(0);
   const [sessionError, setSessionError] = useState<string | null>(null);
   const [demoRole, setDemoRoleState] = useState<Role | null>(null);
   const [impersonating, setImpersonating] = useState<StaffMember | null>(null);
@@ -120,7 +124,8 @@ export function AuthProvider({
     return identity && IS_PRODUCTION ? { ...identity, effectivePermissions: permissionSnapshot?.permissions ?? [] } : identity;
   }, [impersonating, realUser, permissionSnapshot]);
 
-  const appearanceAccountId = user?.id ?? null;
+  const blocked = IS_PRODUCTION && status === "authenticated" && (!permissionSnapshot || permissionError);
+  const appearanceAccountId = blocked ? null : user?.id ?? null;
   // Layout cleanup resets document appearance before a public route can paint.
   useLayoutEffect(() => {
     if (!dashboardAppearance) return;
@@ -147,6 +152,62 @@ export function AuthProvider({
 
   const permissionCatalog = useMemo(() => IS_PRODUCTION ? permissionSnapshot?.catalog ?? [] : PERMISSION_CATALOG.map((g) => ({ ...g, items: g.items.filter((p) => !SENSITIVE_PERMISSIONS.includes(p.id) || evaluatePermission(user ? { id: user.id, role: user.role, status: user.account.status } : null, p.id, overrides)) })).filter((g) => g.items.length > 0), [permissionSnapshot, user, overrides]);
 
+  const clearAccess = useCallback(() => {
+    ++requestSequence.current;
+    activeCheck.current?.abort();
+    snapshotRef.current = null;
+    setPermissionSnapshot(null);
+    setPermissionError(false);
+    setPermissionChecking(false);
+    setImpersonating(null);
+    setImpersonationMode(null);
+    setImpersonationId(null);
+    invalidateAsyncCache();
+  }, []);
+
+  // One boundary for login, page reload and password replacement. A restricted
+  // identity never becomes the current staff profile or starts permission polling.
+  const acceptIdentity = useCallback((identity: AuthIdentity | null, newLogin = false) => {
+    const member = identity && !("kind" in identity) ? identity : null;
+    const pending = identity && (!member || (!IS_PRODUCTION && member.account.mustChangePassword));
+    const profile = pending ? null : member;
+    const previous = snapshotRef.current?.user;
+    if (newLogin || !profile || (previous && (previous.id !== profile.id || previous.tokenVersion !== profile.account.tokenVersion))) {
+      clearAccess();
+    }
+    setPendingId(pending ? identity.id : null);
+    setRealUser(profile);
+    setStatus(pending ? "password_change_required" : profile ? "authenticated" : "unauthenticated");
+    setDemoRoleState(profile ? authService.getDemoRole() : null);
+    const session = identity ? authService.getSession() : null;
+    setSessionExpiresAt(session?.expiresAt ?? null);
+    setTokenVersion(session?.tokenVersion ?? profile?.account.tokenVersion ?? null);
+    return profile;
+  }, [clearAccess]);
+
+  const refresh = useCallback(async () => {
+    const sequence = ++identitySequence.current;
+    setSessionError(null);
+    try {
+      const current = await authService.getCurrentUser();
+      if (sequence !== identitySequence.current) return;
+      if (pendingId && current && current.id !== pendingId) {
+        acceptIdentity(null);
+        setSessionError("Your staff session changed. Sign in again to continue.");
+        return;
+      }
+      acceptIdentity(current);
+    } catch (error) {
+      if (sequence !== identitySequence.current) return;
+      acceptIdentity(null);
+      if (error instanceof AuthError && (error.code === "account_disabled" || error.code === "account_terminated")) {
+        setSessionError(error.message);
+        throw error;
+      }
+      setSessionError(error instanceof Error ? error.message : "The backend session could not be checked. Try again.");
+    }
+  }, [acceptIdentity, pendingId]);
+
   const revalidatePermissions = useCallback(async (): Promise<boolean> => {
     const sequence = ++requestSequence.current;
     activeCheck.current?.abort();
@@ -160,11 +221,14 @@ export function AuthProvider({
       const changed = permissionSnapshotFingerprint(snapshotRef.current) !== permissionSnapshotFingerprint(next);
       if (changed) {
         const current = await authService.getCurrentUser();
-        if (!current || current.id !== next.user.id) {
-          setPermissionSnapshot(null);
-          snapshotRef.current = null;
-          setRealUser(null);
-          setStatus("unauthenticated");
+        if (sequence !== requestSequence.current) return false;
+        if (current && "kind" in current) {
+          acceptIdentity(current);
+          return false;
+        }
+        if (!current || current.id !== next.user.id || current.role !== next.user.rank || next.user.accountStatus !== "active"
+          || (!next.impersonating && current.account.tokenVersion !== next.user.tokenVersion)) {
+          acceptIdentity(null);
           setSessionError("Your backend session is no longer valid. Sign in again to continue.");
           return false;
         }
@@ -196,15 +260,15 @@ export function AuthProvider({
       if (sequence !== requestSequence.current) return false;
       setPermissionError(true);
       invalidateAsyncCache();
-      if (error instanceof ApiError && error.status === 401) {
-        setPermissionSnapshot(null);
-        snapshotRef.current = null;
-        setRealUser(null);
-        setStatus("unauthenticated");
+      if (error instanceof ApiError && error.code === "password_change_required") {
+        // A previously open tab can encounter a newly restricted session.
+        clearAccess();
+        await refresh().catch(() => undefined);
+      } else if (error instanceof ApiError && error.status === 401) {
+        acceptIdentity(null);
         setSessionError("Your backend session expired. Sign in again to continue.");
       } else if (error instanceof AuthError && (error.code === "account_disabled" || error.code === "account_terminated")) {
-        setRealUser(null);
-        setStatus("unauthenticated");
+        acceptIdentity(null);
         setSessionError(error.message);
       }
       return false;
@@ -212,7 +276,7 @@ export function AuthProvider({
       clearTimeout(timeout);
       if (sequence === requestSequence.current) setPermissionChecking(false);
     }
-  }, []);
+  }, [acceptIdentity, clearAccess, refresh]);
 
   useEffect(() => {
     if (!IS_PRODUCTION || status !== "authenticated") return;
@@ -234,7 +298,7 @@ export function AuthProvider({
       window.removeEventListener("online", refreshVisible);
       document.removeEventListener("visibilitychange", visibility);
     };
-  }, [status, revalidatePermissions]);
+  }, [status, revalidatePermissions, realUser?.id, realUser?.account.tokenVersion]);
 
   // Mask existing content, including portals, while current permissions are checked.
   // Keep mounted state on an unchanged revision; changed revisions remount below.
@@ -259,22 +323,13 @@ export function AuthProvider({
 
   useEffect(() => {
     const onSessionExpired = () => {
-      setRealUser(null);
-      setImpersonating(null);
-      setImpersonationMode(null);
-      setImpersonationId(null);
-      setPermissionSnapshot(null);
-      snapshotRef.current = null;
-      setPermissionError(false);
-      setSessionExpiresAt(null);
-      setTokenVersion(null);
-      setStatus("unauthenticated");
+      ++identitySequence.current;
+      acceptIdentity(null);
       setSessionError("Your backend session expired. Sign in again to continue.");
-      invalidateAsyncCache();
     };
     window.addEventListener("ph:session-expired", onSessionExpired);
     return () => window.removeEventListener("ph:session-expired", onSessionExpired);
-  }, []);
+  }, [acceptIdentity]);
 
   const reloadOverrides = useCallback(async () => {
     if (IS_PRODUCTION) { await revalidatePermissions(); return; }
@@ -298,45 +353,6 @@ export function AuthProvider({
     }
   }, [revalidatePermissions]);
 
-  const refresh = useCallback(async () => {
-    setSessionError(null);
-    try {
-      const current = await authService.getCurrentUser();
-      setRealUser(current);
-      setStatus(current ? "authenticated" : "unauthenticated");
-      setDemoRoleState(authService.getDemoRole());
-      const session = authService.getSession();
-      setSessionExpiresAt(session?.expiresAt ?? null);
-      setTokenVersion(session?.tokenVersion ?? current?.account.tokenVersion ?? null);
-      if (!current) {
-        setImpersonating(null);
-        setImpersonationMode(null);
-        setImpersonationId(null);
-        setPermissionSnapshot(null);
-        snapshotRef.current = null;
-        setPermissionError(false);
-        invalidateAsyncCache();
-      }
-    } catch (error) {
-      setRealUser(null);
-      setImpersonating(null);
-      setImpersonationMode(null);
-      setImpersonationId(null);
-      setPermissionSnapshot(null);
-      snapshotRef.current = null;
-      setPermissionError(false);
-      setSessionExpiresAt(null);
-      setTokenVersion(null);
-      invalidateAsyncCache();
-      setStatus("unauthenticated");
-      if (error instanceof AuthError && (error.code === "account_disabled" || error.code === "account_terminated")) {
-        setSessionError(error.message);
-        throw error;
-      }
-      setSessionError(error instanceof Error ? error.message : "The backend session could not be checked. Try again.");
-    }
-  }, []);
-
   // All environments validate through their selected service boundary on mount.
   // Production's service checks the external HttpOnly-cookie session before rendering.
   useEffect(() => {
@@ -350,7 +366,9 @@ export function AuthProvider({
     if (!IS_PRODUCTION && status === "authenticated") void reloadOverrides();
   }, [status, reloadOverrides]);
 
-  useEffect(() => subscribeToChanges(() => void reloadOverrides()), [reloadOverrides]);
+  useEffect(() => {
+    if (status === "authenticated") return subscribeToChanges(() => void reloadOverrides());
+  }, [status, reloadOverrides]);
 
   /* Access-token countdown. At zero ask the server: a still-valid session may
    * have been renewed in another tab or transparently on a recent request. */
@@ -364,17 +382,13 @@ export function AuthProvider({
     const tick = () => {
       const left = Math.max(0, Math.ceil((new Date(sessionExpiresAt).getTime() - Date.now()) / 1000));
       setSecondsRemaining(left);
-      if (left === 0 && realUser && !expiryCheck.current) {
+      if (left === 0 && (realUser || pendingId) && !expiryCheck.current) {
         expiryCheck.current = true;
+        const sequence = identitySequence.current;
         void authService.getCurrentUser().then((current) => {
+          if (sequence !== identitySequence.current) return;
           const session = authService.getSession();
-          if (current && session && Date.parse(session.expiresAt) > Date.now()) {
-            setSessionExpiresAt(session.expiresAt);
-            setTokenVersion(session.tokenVersion);
-          } else {
-            setRealUser(null);
-            setStatus("unauthenticated");
-          }
+          acceptIdentity(current && session && Date.parse(session.expiresAt) > Date.now() ? current : null);
         }).catch(() => {
           // Transient failure: keep the warning visible; do not claim renewal.
           expiryCheck.current = false;
@@ -384,26 +398,14 @@ export function AuthProvider({
     tick();
     const t = setInterval(tick, 1000);
     return () => clearInterval(t);
-  }, [sessionExpiresAt, realUser]);
+  }, [sessionExpiresAt, realUser, pendingId, acceptIdentity]);
 
   const login = useCallback(async (identifier: string, password: string, remember: boolean) => {
     setSessionError(null);
-    const u = await authService.login(identifier, password, remember);
-    setImpersonating(null);
-    setImpersonationMode(null);
-    setImpersonationId(null);
-    setPermissionSnapshot(null);
-    snapshotRef.current = null;
-    setPermissionError(false);
-    setRealUser(u);
-    invalidateAsyncCache();
-    setStatus("authenticated");
-    setDemoRoleState(authService.getDemoRole());
-    const session = authService.getSession();
-    setSessionExpiresAt(session?.expiresAt ?? null);
-    setTokenVersion(session?.tokenVersion ?? u.account.tokenVersion);
-    return u;
-  }, []);
+    const sequence = ++identitySequence.current;
+    const identity = await authService.login(identifier, password, remember);
+    return sequence === identitySequence.current ? acceptIdentity(identity, true) : null;
+  }, [acceptIdentity]);
 
   const loginWithDiscord = useCallback(async (next?: string) => {
     await authService.loginWithDiscord(next);
@@ -414,17 +416,11 @@ export function AuthProvider({
     // immediately, before the network sign-out and before Login can render.
     deactivateAppearance();
     await authService.logout();
-    setRealUser(null);
-    setImpersonating(null);
-    setImpersonationMode(null);
-    setImpersonationId(null);
-    setDemoRoleState(null);
-    setSessionExpiresAt(null);
+    ++identitySequence.current;
+    acceptIdentity(null);
     setSessionError(null);
-    setStatus("unauthenticated");
-    setPermissionSnapshot(null); snapshotRef.current = null; invalidateAsyncCache();
     if (typeof window !== "undefined") window.localStorage.removeItem(APP_CONFIG.storage.impersonation);
-  }, [deactivateAppearance]);
+  }, [acceptIdentity, deactivateAppearance]);
 
   const setDemoRole = useCallback(
     async (role: Role | null) => {
@@ -435,7 +431,7 @@ export function AuthProvider({
   );
 
   const updateProfile = useCallback(
-    async (patch: Partial<Pick<StaffMember, "displayName" | "pronouns" | "bio" | "timezone" | "birthdayVisible" | "avatar" | "banner">>) => {
+    async (patch: Partial<Pick<StaffMember, "displayName" | "pronouns" | "bio" | "timezone" | "birthdayVisible" | "birthday" | "email" | "avatar" | "banner">>) => {
       if (!realUser) return;
       const updated = await authService.updateProfile(realUser.id, patch);
       setRealUser(updated);
@@ -546,7 +542,9 @@ export function AuthProvider({
     [user, realUser, status, sessionError, login, loginWithDiscord, logout, refresh, can, canAny, demoRole, setDemoRole, updateProfile, impersonating, impersonationMode, impersonationId, startImpersonation, stopImpersonation, sessionExpiresAt, tokenVersion, secondsRemaining, extendSession, permissionCatalog, overrides, reloadOverrides],
   );
 
-  const blocked = IS_PRODUCTION && status === "authenticated" && (!permissionSnapshot || permissionError);
+  // No portal descendants (including theme activation and notifications) while
+  // the only allowed actions are password replacement, session check and logout.
+  if (pendingId) return <PasswordChangeGate key={pendingId} userId={pendingId} logout={logout} refresh={refresh} />;
   return <AuthContext.Provider value={value}>
     {blocked ? <div role="status" className="p-8 text-center">
       <p>{permissionError ? "Access could not be verified. Protected content is hidden." : "Checking access…"}</p>

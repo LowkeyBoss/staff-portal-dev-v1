@@ -46,6 +46,7 @@ function makeLoader(env = {}, stubs = {}) {
   };
 
   const aliases = {
+    "./server-policy": () => run("../src/lib/server-policy.ts"),
     "@/config/app.config": () => run("../src/config/app.config.ts"),
     "@/config/ranks": () => run("../src/config/ranks.ts"),
     "@/server/token": () => run("../src/server/token.ts"),

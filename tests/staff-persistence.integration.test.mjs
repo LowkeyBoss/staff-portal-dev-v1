@@ -168,8 +168,9 @@ test("PostgreSQL: staff data, evaluations, standing separation, training, record
       const list = await json(endpoints.training.GET(request("junior_mod", "GET", undefined, "/api/training?staffId=junior_mod")));
       assert.ok(list.progress.some((p) => p.status === "in_progress"), "module started");
       assert.equal(await status(endpoints.training.GET(request("junior_mod", "GET", undefined, "/api/training?staffId=moderator"))), 403, "cannot view another member's progress without the permission");
-      const seniorView = await json(endpoints.training.GET(request("senior_mod", "GET", undefined, "/api/training?staffId=junior_mod")));
-      assert.ok(Array.isArray(seniorView.progress));
+      assert.equal(await status(endpoints.training.GET(request("senior_mod", "GET", undefined, "/api/training?staffId=junior_mod"))),403);
+      const adminView = await json(endpoints.training.GET(request("admin", "GET", undefined, "/api/training?staffId=junior_mod")));
+      assert.ok(adminView.progress.some(p=>p.moduleId==='junior-m1'));
 
       // Assignment requires the training grant, the ceiling and a published track — the
       // old /api/training assign action no longer exists.
@@ -234,6 +235,8 @@ test("PostgreSQL: staff data, evaluations, standing separation, training, record
       assert.equal(removed.assignment.unassignReason, "Reworking the onboarding order.");
       assert.ok(removed.assignment.events.some((event) => event.kind === "assigned") && removed.assignment.events.some((event) => event.kind === "unassigned"), "both events are on the record");
 
+      const active=await json(endpoints.assignments.POST(request("admin", "POST", {action:"assign",staffId:"moderator",trackId:"junior",moduleIds:["junior-m2"]})));
+      assert.ok(active.assignments.some(a=>a.status!=="completed"&&a.status!=="unassigned"));
       // Deleting a track with live assignments is refused; a clean draft is removable.
       assert.equal(await status(endpoints.catalog.DELETE(request("admin", "DELETE", { entity: "track", id: "junior" }))), 409, "a track with active assignments cannot be deleted");
       assert.equal(await status(endpoints.catalog.DELETE(request("admin", "DELETE", { entity: "track", id: track.track.id }))), 200);
@@ -242,20 +245,21 @@ test("PostgreSQL: staff data, evaluations, standing separation, training, record
     });
 
     await t.test("records: mentor warnings, private notes, self visibility, resolution", async () => {
-      assert.equal(await status(endpoints.records.POST(request("senior_mod", "POST", { staffId: "j2", kind: "warning", severity: "documented", title: "Missed shifts", body: "Two shifts missed without notice.", reviewAt: "2026-11-01" }))), 200, "senior holds manage:warnings");
-      assert.equal(await status(endpoints.records.POST(request("senior_mod", "POST", { staffId: "j2", kind: "note", title: "Private note", body: "Follow up next quarter." }))), 403, "notes need manage:staff_records");
-      assert.equal(await status(endpoints.records.POST(request("owner", "POST", { staffId: "j2", kind: "note", title: "Private note", body: "Follow up next quarter." }))), 200);
+      await db.insert(schema.permissionOverrides).values({id:"senior-warnings",scope:"user",target:"senior_mod",permission:"manage:warnings",effect:"allow",updatedBy:"owner"});
+      assert.equal(await status(endpoints.records.POST(request("senior_mod", "POST", { staffId: "junior_mod", kind: "warning", severity: "documented", title: "Missed shifts", body: "Two shifts missed without notice.", reviewAt: "2026-11-01" }))), 200, "senior holds manage:warnings");
+      assert.equal(await status(endpoints.records.POST(request("senior_mod", "POST", { staffId: "junior_mod", kind: "note", title: "Private note", body: "Follow up next quarter." }))), 403, "notes need manage:staff_records");
+      assert.equal(await status(endpoints.records.POST(request("owner", "POST", { staffId: "junior_mod", kind: "note", title: "Private note", body: "Follow up next quarter." }))), 200);
       assert.equal(await status(endpoints.records.POST(request("senior_mod", "POST", { staffId: "owner", kind: "warning", severity: "verbal", title: "No", body: "Ceiling test." }))), 403, "ceiling blocks warnings for the owner");
-      const selfView = await json(endpoints.records.GET(request("j2", "GET", undefined, "/api/records?staffId=j2")));
+      const selfView = await json(endpoints.records.GET(request("junior_mod", "GET", undefined, "/api/records?staffId=junior_mod")));
       assert.equal(selfView.records.length, 1, "member sees own warnings");
       assert.equal(selfView.records[0].kind, "warning", "private notes are NOT visible to the subject");
-      const ownerView = await json(endpoints.records.GET(request("owner", "GET", undefined, "/api/records?staffId=j2")));
+      const ownerView = await json(endpoints.records.GET(request("owner", "GET", undefined, "/api/records?staffId=junior_mod")));
       assert.equal(ownerView.records.length, 2, "authorized holders see everything");
-      assert.equal(await status(endpoints.records.GET(request("moderator", "GET", undefined, "/api/records?staffId=j2"))), 403, "others' records fail closed");
+      assert.equal(await status(endpoints.records.GET(request("moderator", "GET", undefined, "/api/records?staffId=junior_mod"))), 403, "others' records fail closed");
       const warning = ownerView.records.find((r) => r.kind === "warning");
       assert.equal(await status(endpoints.records.PATCH(request("senior_mod", "PATCH", { action: "resolve", id: warning.id, resolutionNote: "Shifts made up." }))), 200, "manage:warnings resolves warnings");
       assert.equal(await status(endpoints.records.PATCH(request("senior_mod", "PATCH", { action: "acknowledge", id: warning.id }))), 403, "acknowledgement belongs to the member");
-      assert.equal(await status(endpoints.records.PATCH(request("j2", "PATCH", { action: "acknowledge", id: warning.id }))), 200);
+      assert.equal(await status(endpoints.records.PATCH(request("junior_mod", "PATCH", { action: "acknowledge", id: warning.id }))), 200);
     });
 
     await t.test("settings persist per account with strict validation", async () => {
@@ -271,7 +275,7 @@ test("PostgreSQL: staff data, evaluations, standing separation, training, record
 
     await t.test("changelogs: read for everyone, drafts for managers, validation", async () => {
       assert.equal(await status(endpoints.changelogs.GET(request(null))), 401);
-      assert.equal(await status(endpoints.changelogs.POST(request("admin", "POST", { version: "2.1.0", title: "Test", sections: [{ category: "added", items: ["x"] }] }))), 403, "admins lack manage:changelog");
+      assert.equal(await status(endpoints.changelogs.POST(request("junior_mod", "POST", { version: "2.1.0", title: "Test", sections: [{ category: "added", items: ["x"] }] }))), 403, "junior lacks manage:changelog");
       const change = { version: "2.1.0", title: "Fixed sidebar overlap", description: "Corrected the navigation layout.", category: "fixed", status: "draft" };
       const draft = await json(endpoints.changelogs.POST(request("owner", "POST", change)));
       assert.equal(draft.entry.category, "fixed");

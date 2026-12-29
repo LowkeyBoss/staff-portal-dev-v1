@@ -1,4 +1,5 @@
 "use client";
+import {canonicalDate,dayKey} from "@/lib/dates";
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Archive, FileLock2, Plus, RotateCcw, Search, ShieldAlert, Trash2 } from "lucide-react";
@@ -291,7 +292,7 @@ function RecordEditor({ record, staff, onClose, onSaved }: { record: InternalSta
   const [title, setTitle] = useState(record?.title ?? "");
   const [description, setDescription] = useState(record?.description ?? "");
   const [occurredAt, setOccurredAt] = useState(localDateTime(record?.occurredAt ?? new Date().toISOString()));
-  const [followUpAt, setFollowUpAt] = useState(record?.followUpAt?.slice(0, 10) ?? "");
+  const [followUpAt, setFollowUpAt] = useState(dayKey(record?.followUpAt??""));
   const [internalNotes, setInternalNotes] = useState(record?.internalNotes ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -311,7 +312,7 @@ function RecordEditor({ record, staff, onClose, onSaved }: { record: InternalSta
     setBusy(true);
     try {
       const input: InternalRecordInput = { staffId, type, severity, title, description,
-        occurredAt: new Date(occurredAt).toISOString(), followUpAt: followUpAt || null, internalNotes };
+        occurredAt: new Date(occurredAt).toISOString(), followUpAt: canonicalDate(followUpAt,"YYYY-MM-DD"), internalNotes };
       if (record) await staffRecordsManagerService.edit(record.id, input);
       else await staffRecordsManagerService.create(input);
       onSaved();

@@ -1,3 +1,4 @@
+import { frontendPermissionCatalog } from "@/lib/server-policy";
 import type { Permission } from "@/lib/permissions";
 
 export interface PermissionInfo {
@@ -198,6 +199,11 @@ export const PERMISSION_CATALOG: PermissionGroup[] = [
   },
 ];
 
+const listed = new Set(PERMISSION_CATALOG.flatMap(g=>g.items.map(i=>i.id)));
+for(const group of frontendPermissionCatalog()) {
+ const items=group.items.filter(i=>!listed.has(i.id));
+ if(items.length) PERMISSION_CATALOG.push({...group,id:`backend-${group.id}`,items});
+}
 export const ALL_PERMISSIONS: PermissionInfo[] = PERMISSION_CATALOG.flatMap((g) => g.items);
 
 export function permissionInfo(id: Permission): PermissionInfo {

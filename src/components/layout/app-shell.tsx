@@ -22,7 +22,6 @@ import { TopBar } from "./topbar";
 import { MobileNav } from "./mobile-nav";
 import { GlobalSearch } from "./global-search";
 import { SessionGuard } from "./session-guard";
-import { PasswordChangeGate } from "./password-gate";
 import { ImpersonationViewportIndicator } from "./impersonation-viewport-indicator";
 
 /** Breadcrumb + live URL strip (off by default, toggle in Appearance settings). */
@@ -260,12 +259,6 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       </div>
     );
-  }
-
-  // First-login temporary password: block the dashboard until it's replaced. The server
-  // independently rejects every other mutation while this flag is set.
-  if (realUser?.account.mustChangePassword) {
-    return <PasswordChangeGate />;
   }
 
   return (

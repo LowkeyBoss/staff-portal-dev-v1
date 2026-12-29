@@ -67,7 +67,10 @@ test("demo applications preserve versioned snapshots, duplicate policy, notifica
   assert.ok(published);
   assert.equal(published.status, "published");
 
+  const diagnosticRow=store.getState().applicationSubmissions.find(s=>s.id==='DEMO-APP-SEED-SUB-001');
+  diagnosticRow.sourceMetadata={...diagnosticRow.sourceMetadata,privateDiagnostic:'192.0.2.19'};
   const before = await applicationsService.listSubmissions();
+  assert.ok(!JSON.stringify(before).includes('192.0.2.19'));assert.equal(diagnosticRow.sourceMetadata.privateDiagnostic,'192.0.2.19');
   assert.equal(before.length, 6);
   assert.ok(before.every((submission) => submission.isDemo), "sample responses must be marked as demo data");
   const seededCounts = Object.fromEntries(["PH-0009", "PH-0011", "PH-0015"].map((staffId) => [staffId, before.filter((submission) => submission.applicantStaffId === staffId).length]));
@@ -173,21 +176,25 @@ test("demo applications preserve versioned snapshots, duplicate policy, notifica
 
   const senior = seed.staff.find((member) => member.role === "senior_mod" && member.account.status === "active");
   assert.ok(senior);
-  login(senior.id);
-  await assert.rejects(applicationsService.getProfileHistory(owner.id), (error) => error instanceof DemoAccessError && error.code === "privacy_restricted", "a senior viewer cannot bypass disabled profile history consent");
+  const governance=load('src/services/mock/governance.ts').mockPermissionsService;
+  login(senior.id);await assert.rejects(applicationsService.getProfileHistory(owner.id),DemoAccessError);
+  login();await governance.setOverride({scope:'user',target:senior.id,permission:'view:staff_applications',effect:'allow'},owner.id);login(senior.id);
+  assert.deepEqual(await applicationsService.getProfileHistory(owner.id),[],"a history grant cannot bypass consent");
   await assert.rejects(applicationsService.get(), DemoAccessError, "form definitions are server/service-gated separately from staff-history permission");
   await assert.rejects(applicationsService.listSubmissions(), DemoAccessError, "submission contents require their own view permission");
 
   const administrator = seed.staff.find((member) => member.role === "admin" && member.account.status === "active");
   assert.ok(administrator);
   login(administrator.id);
-  await assert.rejects(applicationsService.get(), DemoAccessError, "admins do not implicitly receive application-form management access");
-  await assert.rejects(applicationsService.listSubmissions(), DemoAccessError, "admins do not implicitly receive application-submission access");
+  assert.ok(await applicationsService.get());
+  assert.ok((await applicationsService.listSubmissions()).some(row=>row.id===linkedSubmission.id));
   assert.deepEqual(await applicationsService.getPrivacy(), { showHistory: false, editable: true }, "admin privacy defaults to private");
   assert.deepEqual(await applicationsService.setPrivacy(true), { showHistory: true, editable: true });
   assert.deepEqual(await applicationsService.getPrivacy(), { showHistory: true, editable: true }, "privacy changes persist through the demo service");
   await applicationsService.getProfileHistory(administrator.id); // self access is not gated by consent
   await applicationsService.setPrivacy(false);
+  assert.deepEqual(await applicationsService.getProfileHistory(owner.id),[]);
+  login();await governance.setOverride({scope:"user",target:administrator.id,permission:"view:staff_applications_bypass",effect:"allow"},owner.id);login(administrator.id);
   await applicationsService.getProfileHistory(owner.id); // explicit administrator bypass is audited
   assert.ok(store.getState().audit.some((entry) => entry.action === "application.history_viewed_bypass" && entry.targetId === owner.id));
 
@@ -201,6 +208,6 @@ test("demo applications preserve versioned snapshots, duplicate policy, notifica
 
 test("application answer validation rejects impossible calendar dates", () => {
   const question = { id: "start-date", type: "date", prompt: "Start date", helpText: "", required: true, options: [] };
-  assert.deepEqual(validateApplicationAnswers([question], { "start-date": "2026-02-31" }), { "start-date": "Choose a valid date." });
-  assert.deepEqual(validateApplicationAnswers([question], { "start-date": "2026-02-28" }), {});
+  assert.deepEqual(validateApplicationAnswers([question], { "start-date": "02-31-2026" }), { "start-date": "Choose a valid date." });
+  assert.deepEqual(validateApplicationAnswers([question], { "start-date": "02-28-2026" }), {});
 });

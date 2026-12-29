@@ -73,7 +73,7 @@ function Audit() {
   const debounced = useDebouncedValue(query, 200);
 
   const { data, loading, error, reload } = useAsync(async () => {
-    const entries = await auditService.list({ limit: 800 });
+    const entries = await auditService.list();
     const stats = auditStats(entries);
     const staff = [...new Map(entries.filter((e) => e.actorId).map((e) => [e.actorId!, { id: e.actorId!, displayName: e.actorName, avatar: null }])).values()];
     return { entries, stats, staff };

@@ -1,4 +1,5 @@
 "use client";
+import {formatDate} from "@/lib/utils";
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { Archive, BookOpen, CheckCircle2, Clock3, GitBranch, MinusCircle, Pencil, Plus, PlusCircle, ShieldCheck, Sparkles, Trash2, Wrench } from "lucide-react";
@@ -31,12 +32,7 @@ const CATEGORY_META: Record<ChangelogCategory, Meta> = {
 
 function recordedLabel(entry: DevelopmentLogEntry): string {
   if (!entry.recordedAt || !entry.precision) return "Date not recorded";
-  const date = new Date(entry.recordedAt);
-  if (Number.isNaN(date.getTime())) return "Date not recorded";
-  // Older release dates were date-only. Never render their UTC midnight as a time.
-  return entry.precision === "date"
-    ? date.toLocaleDateString(undefined, { timeZone: "UTC", dateStyle: "medium" })
-    : date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  return formatDate(entry.recordedAt,entry.precision==="time"?"datetime":"medium");
 }
 
 export default function ChangelogPage() {
@@ -105,6 +101,7 @@ function DevelopmentLog() {
 }
 
 function ChangeCard({ entry, manage, busy, onEdit, onArchive, onDelete }: { entry: DevelopmentLogEntry; manage: boolean; busy: boolean; onEdit(): void; onArchive(): void; onDelete(): void }) {
+  const owner=useAuth().can("delete:changelog");
   const category = entry.category ? CATEGORY_META[entry.category] : null;
   const Icon = category?.icon ?? BookOpen;
   return <Card padding="sm" className="overflow-hidden">
@@ -120,7 +117,7 @@ function ChangeCard({ entry, manage, busy, onEdit, onArchive, onDelete }: { entr
       {entry.version && <span>Version {entry.version}</span>}{entry.build && <span>Build {entry.build}</span>}
       {entry.author && <span>by {entry.author}</span>}{entry.source && <span>Source: {entry.source}</span>}
     </div>
-    {manage && <div className="mt-4 flex flex-wrap gap-2 border-t border-border pt-3"><Button size="xs" variant="secondary" leftIcon={<Pencil className="h-3 w-3" />} onClick={onEdit}>Edit</Button><Button size="xs" variant="secondary" loading={busy} leftIcon={entry.status === "published" ? <Archive className="h-3 w-3" /> : <CheckCircle2 className="h-3 w-3" />} onClick={onArchive}>{entry.status === "published" ? "Archive" : "Publish"}</Button><Button size="xs" variant="danger" leftIcon={<Trash2 className="h-3 w-3" />} onClick={onDelete}>Remove</Button></div>}
+    {manage && <div className="mt-4 flex flex-wrap gap-2 border-t border-border pt-3"><Button size="xs" variant="secondary" leftIcon={<Pencil className="h-3 w-3" />} onClick={onEdit}>Edit</Button>{(owner || entry.status==="draft") && <Button size="xs" variant="secondary" loading={busy} leftIcon={entry.status === "published" ? <Archive className="h-3 w-3" /> : <CheckCircle2 className="h-3 w-3" />} onClick={onArchive}>{entry.status === "published" ? "Archive" : "Publish"}</Button>}{owner && <Button size="xs" variant="danger" leftIcon={<Trash2 className="h-3 w-3" />} onClick={onDelete}>Remove</Button>}</div>}
   </Card>;
 }
 
@@ -128,6 +125,7 @@ function ChangeCard({ entry, manage, busy, onEdit, onArchive, onDelete }: { entr
  * sections, one entry = one version. Single-category mode remains as a fallback
  * for editing legacy individual rows. */
 function ChangeEditor({ entry, onClose, onSaved }: { entry: DevelopmentLogEntry | null; onClose(): void; onSaved(): void }) {
+  const owner=useAuth().can("delete:changelog");
   const bundleMode = entry ? !!entry.sections?.length : true;
   const [title, setTitle] = useState(entry?.title ?? "");
   const [category, setCategory] = useState<ChangelogCategory>(entry?.category ?? "added");
@@ -205,7 +203,7 @@ function ChangeEditor({ entry, onClose, onSaved }: { entry: DevelopmentLogEntry 
         <Field label="Build (optional)" htmlFor="cl-build"><Input id="cl-build" value={build} maxLength={120} onChange={(e) => setBuild(e.target.value)} /></Field>
         <Field label="Source (optional)" htmlFor="cl-source"><Input id="cl-source" value={source} maxLength={120} onChange={(e) => setSource(e.target.value)} /></Field>
       </div>
-      <Field label="Visibility" htmlFor="cl-status"><Select id="cl-status" value={status} onChange={(e) => setStatus(e.target.value as DevelopmentLogEntry["status"])}><option value="published">Published</option><option value="draft">Draft (managers only)</option>{entry && <option value="archived">Archived (managers only)</option>}</Select></Field>
+      <Field label="Visibility" htmlFor="cl-status"><Select id="cl-status" value={status} onChange={(e) => setStatus(e.target.value as DevelopmentLogEntry["status"])}><option value="published">Published</option>{(owner||entry?.status!=="published")&&<option value="draft">Draft (managers only)</option>}{owner&&entry && <option value="archived">Archived (managers only)</option>}</Select></Field>
     </form>
   </Modal>;
 }

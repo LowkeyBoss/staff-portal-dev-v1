@@ -34,7 +34,7 @@ test("PostgreSQL: authoritative permissions, privacy, live sessions and concurre
     };
     const accounts = {};
     const tokens = {};
-    for (const rank of ["owner", "admin", "moderator", "junior_mod"]) {
+    for (const rank of ["owner", "admin", "senior_mod", "moderator", "junior_mod"]) {
       [accounts[rank]] = await db.insert(schema.staffAccounts).values({ id: rank, modId: `TEST-${rank}`, username: `test-${rank}`, displayName: `Test ${rank}`, rank, passwordHash: auth.hashPassword("TestOnlyPassword123") }).returning();
       tokens[rank] = (await auth.createSession(accounts[rank], { device: "Test device", location: "Unknown", ip: "192.0.2.55" })).token;
     }
@@ -51,6 +51,58 @@ test("PostgreSQL: authoritative permissions, privacy, live sessions and concurre
     }
     const grant = (permission, effect = "allow", target = "moderator") => ({ scope: "user", target, permission, effect });
 
+    await t.test("absolute assignments fail before persistence; signed-in Senior receives only individual review", async()=>{
+      const review='view:application_submissions';const before=await pool.query('SELECT count(*) FROM permission_overrides');
+      for(const entry of [{...grant(review,'allow','senior_mod'),scope:'rank'},grant(review,'allow','junior_mod'),grant('view:staff_applications_bypass'),grant('manage:staff_termination')]){
+        const denied=await edit(entry);assert.equal(denied.status,403);assert.ok((await denied.json()).error);
+      }
+      assert.deepEqual((await pool.query('SELECT count(*) FROM permission_overrides')).rows,before.rows);
+      const stampDDL=(await import('node:fs/promises')).readFile(new URL('../drizzle/0010_explicit_permission_grants.sql',import.meta.url),'utf8');
+      await pool.query(await stampDDL);await pool.query(await stampDDL);
+      const manager=load('src/app/api/applications/route.ts'),queue=load('src/app/api/applications/submissions/route.ts'),profile=load('src/app/api/staff/[id]/applications/route.ts'),pub=load('src/app/api/public/applications/route.ts');
+      const marker='internal-only-192.0.2.37',email='private@example.invalid';
+      const form={id:'form',historyKey:'history',versionLabel:'v1',title:'Form',status:'published',questions:[{id:'q',type:'short_text',prompt:'Answer',required:true,originalSnapshot:marker}],sourceMetadata:{sourceUrl:marker},settings:{confirmationMessage:'ok',introMessage:'Intro',allowMultipleSubmissions:false}};
+      await db.insert(schema.applicationForms).values(form);await db.insert(schema.staffApplicationSettings).values({id:'staff-applications',open:true,activeFormId:'form'});
+      await db.insert(schema.applicationSubmissions).values({id:'sub',formId:'form',formVersion:'v1',formSnapshot:{...form,diagnostics:marker},sourceMetadata:{importMetadata:marker},applicantName:'Private applicant',applicantEmail:email,applicantStaffId:'admin',answers:{q:'reviewable',debug:marker}});
+      const req=(r,path)=>new Request('https://portal.test/api/'+path,{headers:{Cookie:`ph_token=${tokens[r]}`}});
+      const visible=async(res,code,needle)=>{assert.equal(res.status,code);const text=await res.text();assert.ok(!text.includes(marker));if(needle)assert.ok(text.includes(needle));else assert.ok(!text.includes(email));};
+      await visible(await pub.GET(req('junior_mod','public/applications')),200,'Form');
+      const publicPost=()=>pub.POST(request(null,'POST',{applicantName:'Another synthetic applicant',applicantEmail:'second@example.invalid',answers:{q:'Response'},companyWebsite:''}));
+      const first=await publicPost(), second=await publicPost();assert.equal(first.status,200);assert.equal(second.status,200);assert.deepEqual(await first.json(),await second.json());
+      assert.equal((await pool.query("SELECT count(*)::int AS n FROM application_submissions WHERE applicant_email='second@example.invalid'")).rows[0].n,1);
+      const notices=load('src/app/api/notifications/route.ts');
+      for(const r of Object.keys(accounts)){
+        const reviewer=['admin','owner'].includes(r);
+        await visible(await manager.GET(req(r,'applications')),(await effective(r)).permissions.includes('view:application_forms')?200:403);
+        await visible(await queue.GET(req(r,'applications/submissions?q=private')),reviewer?200:403,reviewer?email:null);
+        await visible(await profile.GET(req(r,'staff/admin/applications')),reviewer?200:403,reviewer?'reviewable':null);
+        const rights=(await effective(r)).permissions;
+        await visible(await manager.POST(request(r,'POST',{...form,action:'create-form',versionLabel:'draft-'+r})),rights.includes('create:application_forms')&&rights.includes('view:application_forms')?200:403);
+        const n=await notices.GET(req(r,'notifications'));assert.equal(n.status,200);const noticesText=await n.text();assert.ok(!noticesText.includes(marker)&&!noticesText.includes(email));if(r!=='owner')assert.ok(!noticesText.includes('tools/applications?submission='));
+        const patch=await queue.PATCH(request(r,'PATCH',{id:'sub',status:'reviewing'}));await visible(patch,reviewer?200:403,reviewer?email:null);
+      }
+      assert.equal((await edit(grant(review,'allow','senior_mod'))).status,200);await visible(await queue.GET(req('senior_mod','applications/submissions')),200,email);
+      await visible(await profile.GET(req('senior_mod','staff/admin/applications')),403);
+      const privacy=load('src/app/api/applications/privacy/route.ts');
+      for(const rank of Object.keys(accounts)){
+        const permitted=(await effective(rank)).permissions.includes('manage:application_privacy');
+        const res=await privacy.GET(req(rank,'applications/privacy'));assert.equal(res.status,200);assert.equal((await res.json()).editable,permitted);
+        assert.equal((await privacy.PUT(request(rank,'PUT',{showHistory:false}))).status,permitted?200:403);
+      }
+      assert.equal((await edit(grant('view:staff_applications','allow','senior_mod'))).status,200);
+      const history=()=>profile.GET(req('senior_mod','staff/admin/applications'));
+      assert.deepEqual((await (await history()).json()).applications,[]);
+      assert.equal((await privacy.PUT(request('admin','PUT',{showHistory:true}))).status,200);await visible(await history(),200,'reviewable');
+      assert.equal((await privacy.PUT(request('admin','PUT',{showHistory:false}))).status,200);assert.deepEqual((await (await history()).json()).applications,[]);
+      assert.equal((await edit(grant('view:staff_applications_bypass','allow','senior_mod'))).status,200);await visible(await history(),200,'reviewable');
+      assert.equal((await edit(grant(review,'deny','senior_mod'))).status,200);await visible(await queue.GET(req('senior_mod','applications/submissions')),403);
+      assert.equal((await edit(grant('manage:staff_termination','allow','admin'))).status,200);assert.ok((await effective('admin')).permissions.includes('manage:staff_termination'));
+      for(const target of ['owner','admin'])assert.equal((await endpoints.sessions.PATCH(request('admin','PATCH',{staffId:target,status:'terminated',reason:'Synthetic ceiling check'}))).status,403);
+      assert.equal((await edit(grant('manage:staff_termination','deny','admin'))).status,200);assert.ok(!(await effective('admin')).permissions.includes('manage:staff_termination'));
+      assert.equal((await edit(grant('view:documents','deny','senior_mod'))).status,200);assert.equal((await edit(grant('view:handbook','allow','senior_mod'))).status,200);
+      assert.ok((await effective('senior_mod')).permissions.includes('view:documents'));
+      assert.equal((await pool.query("select source_metadata->>'importMetadata' as saved from application_submissions where id='sub'")).rows[0].saved,marker);
+    });
     await t.test("unauthenticated and forged client roles/actor IDs cannot administer permissions", async () => {
       assert.equal((await endpoints.permissions.GET(request(null))).status, 401);
       assert.equal((await endpoints.permissions.PUT(request("admin", "PUT", { ...grant("manage:permissions"), actorId: "owner", rank: "owner" }))).status, 403);
@@ -148,11 +200,11 @@ test("PostgreSQL: authoritative permissions, privacy, live sessions and concurre
       const [juniorAccount] = (await db.select().from(schema.staffAccounts)).filter((r) => r.id === "junior_mod");
       tokens.junior_mod = (await auth.createSession(juniorAccount, { device: "Test device", location: "Unknown", ip: null })).token;
       const tokenBefore = tokens.junior_mod;
-      assert.ok(!(await effective("junior_mod")).permissions.includes("manage:sessions"));
+      assert.ok(!(await effective("junior_mod")).permissions.includes("manage:staff"));
       await pool.query("update staff_accounts set rank='admin' where id='junior_mod'");
       const snapshot = await effective("junior_mod");
       assert.equal(snapshot.user.rank, "admin");
-      assert.ok(snapshot.permissions.includes("manage:sessions"));
+      assert.ok(snapshot.permissions.includes("manage:staff"));
       assert.equal(tokens.junior_mod, tokenBefore);
       await pool.query("update staff_accounts set rank='junior_mod' where id='junior_mod'");
     });

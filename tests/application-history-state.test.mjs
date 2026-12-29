@@ -49,7 +49,7 @@ test("profile tab delegates to the shared service, suppresses impersonated reads
   assert.match(source, /history\.reload\(\)/);
   assert.doesNotMatch(source, /setPrivacy|Application history privacy|<Switch/);
   const profile = readFileSync(new URL("../src/components/domain/staff-profile-view.tsx", import.meta.url), "utf8");
-  assert.match(profile, /const applicationsVisible = isSelf \|\| can\("view:staff_applications"\) \|\| can\("view:staff_applications_bypass"\)/);
+  assert.match(profile, /const applicationsVisible = isSelf \|\| can\("view:staff_applications"\);/);
 });
 
 test("history presentation is labeled, responsive, exact-versioned, and visibly synthetic", () => {

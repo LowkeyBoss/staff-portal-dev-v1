@@ -4,6 +4,7 @@ import Link from "next/link";
 import { ArrowRight, Award, BookOpen, Cake, ClipboardList, GraduationCap, Inbox, Shield, Users } from "lucide-react";
 import { standingMeta, standingScoreLabel } from "@/lib/permissions";
 import { daysUntilBirthday, formatDate, formatRelative, getGreeting, pluralize } from "@/lib/utils";
+import { LiveStaffPanel } from "@/components/dashboard/live-staff-panel";
 import { IS_DEMO } from "@/config/app.config";
 import { dashboardService } from "@/services";
 import { useAsync } from "@/hooks/use-async";
@@ -30,7 +31,7 @@ export default function DashboardPage() {
 function Dashboard() {
   const user = useCurrentUser();
   const { get } = useStaffDirectory();
-  const { data, loading, error, reload } = useAsync(() => dashboardService.getSummary(user.id), [user.id], { key: `dashboard:${user.id}` });
+  const { data, loading, error, reload } = useAsync(() => dashboardService.getSummary(user.id), [user.id], { key: `dashboard:${user.id}`, enabled: IS_DEMO });
   const standing = standingMeta(user.standing);
   const score = user.standingScore;
 
@@ -47,13 +48,13 @@ function Dashboard() {
         {IS_DEMO && <DemoBanner className="sm:max-w-sm" />}
       </header>
 
-      {loading ? (
+      {!IS_DEMO ? <LiveStaffPanel key={user.id} actorId={user.id} /> : loading ? (
         <SkeletonStats />
       ) : error || !data ? (
         <ErrorState onRetry={reload} />
       ) : (
         <div className="stagger grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
-          <StatCard label="Staff Online" value={data.staffOnline} icon={Users} tone="success" hint={`of ${data.staffTotal} staff members`} delta={{ value: 2, label: " today" }} />
+          <StatCard label="Staff Online" value={data.staffOnline} icon={Users} tone="success" hint={`of ${data.staffTotal} staff members`}  />
           <StatCard label="Evaluations" value={data.evaluationsPending} icon={ClipboardList} tone="accent" hint={`${data.evaluationsCompletedThisQuarter} completed this quarter`} />
           <StatCard label="Training Progress" value={`${data.trainingProgress}%`} icon={GraduationCap} tone="info" hint={data.trainingProgress >= 100 ? "All modules complete" : "Keep going; you're close"} />
           <StatCard label="Upcoming Birthdays" value={data.upcomingBirthdays} icon={Cake} tone="pink" hint={data.nextBirthday ? `${data.nextBirthday.displayName.split(" ")[0]} ${daysUntilBirthday(data.nextBirthday.birthday) === 0 ? "today " : `in ${pluralize(daysUntilBirthday(data.nextBirthday.birthday), "day")}`}` : "Next 30 days"} />
@@ -90,7 +91,7 @@ function Dashboard() {
                   );
                 })}
               </ul>
-            ) : null}
+            ) : <p className="text-sm text-muted">Summary unavailable.</p>}
           </Card>
 
           <section>
@@ -106,7 +107,7 @@ function Dashboard() {
                   <AnnouncementCard key={a.id} announcement={a} author={get(a.authorId)} read={a.readBy.includes(user.id)} compact />
                 ))}
               </div>
-            ) : null}
+            ) : <p className="text-sm text-muted">Summary unavailable.</p>}
           </section>
         </div>
 
@@ -148,7 +149,7 @@ function Dashboard() {
                   );
                 })}
               </ul>
-            ) : null}
+            ) : <p className="text-sm text-muted">Summary unavailable.</p>}
           </Card>
 
           <Card padding="sm" className="p-4">

@@ -1,4 +1,5 @@
 import type { AuditAction, AuditEntry, AuditSeverity, PermissionOverride, StaffWarning, WarningSeverity } from "@/lib/types";
+import {assignmentRestriction,permissionGroup,isRank} from "@/lib/server-policy";
 import { ROLE_META, STANDING_META, STANDING_ORDER, roleRank } from "@/lib/permissions";
 import { meetsRankRequirement } from "@/lib/training";
 import { average, round1, uid } from "@/lib/utils";
@@ -19,13 +20,16 @@ export const mockAuditService: AuditService = {
     await delay();
     const canSeeIp = can("view:ip_details");
     const q = params.query?.trim().toLowerCase();
-    let rows = getState().audit;
+    let rows = getState().audit.filter(row=>demoActor().role==="owner"||!(["staff.removed","permission.override_changed"].includes(row.action)));
+    if(!can("view:application_submissions")) rows=rows.filter(row=>!/^application\.(submitted|submission_|history_|privacy_)/.test(row.action));
+    if(demoActor().role!=='owner'||isDemoImpersonating())rows=rows.filter(r=>!/^application\.(history_|privacy_)/.test(r.action));
+    rows = rows.map(r=>r.action.startsWith('application.') ? {...r,ip:null,detail:null,targetName:null} : r);
     if (params.action && params.action !== "all") rows = rows.filter((r) => r.action === params.action);
     if (params.severity && params.severity !== "all") rows = rows.filter((r) => r.severity === params.severity);
     if (params.actorId) rows = rows.filter((r) => r.actorId === params.actorId);
     if (params.targetId) rows = rows.filter((r) => r.targetId === params.targetId);
     if (q) rows = rows.filter((r) => `${r.summary} ${r.actorName} ${r.targetName ?? ""} ${r.action} ${r.detail ?? ""}`.toLowerCase().includes(q));
-    return clone([...rows].sort((a, b) => b.at.localeCompare(a.at)).slice(0, params.limit ?? 500)).map((row) => {
+    return clone([...rows].sort((a, b) => b.at.localeCompare(a.at)).slice(0, params.limit ?? undefined)).map((row) => {
       // Network detail is stripped for everyone without view:ip_details — the key
       // is removed entirely (not left as null) so privacy is testable.
       if (!canSeeIp) delete (row as Partial<AuditEntry>).ip;
@@ -41,7 +45,7 @@ export const mockAuditService: AuditService = {
     // gate them exactly like the list (production stats are list-based).
     requireDemoPermission("view:audit");
     await delay(0.8);
-    const rows = getState().audit;
+    const rows = await mockAuditService.list();
     const today = new Date().toDateString();
     const byAction = new Map<string, number>();
     const bySeverity = new Map<AuditSeverity, number>();
@@ -74,9 +78,20 @@ export const mockAuditService: AuditService = {
 export const mockPermissionsService: PermissionsService = {
   async list() {
     await delay(0.4);
-    return clone(getState().overrides);
+    const me=demoActor();return clone(getState().overrides.filter(o=>me.role==="owner"&&!isDemoImpersonating()||o.target===(o.scope==="rank"?me.role:me.id)));
   },
-  async setOverride(input, actorId) {
+  async setOverride(input) {
+    requireDemoPermission('manage:permissions');const actorId=demoActor().id;
+    const rank=input.scope==='rank'?input.target:findStaff(input.target)?.role;
+    if(!rank||!isRank(rank)) throw new DemoAccessError('Unknown rank.');
+    const reason=assignmentRestriction(rank,input.scope,input.permission,input.effect);
+    if(reason)throw new DemoAccessError(reason);
+    const subject=input.scope==='user'?findStaff(input.target):null;
+    if(subject && input.effect==='allow' && (subject.account.status!=='active'||subject.account.mustChangePassword))throw new DemoAccessError('Choose an active member who has completed first login.');
+    const group=permissionGroup(input.permission);
+    getState().overrides=getState().overrides.filter(o=>o.scope!==input.scope||o.target!==input.target||o.permission===input.permission||!group.includes(o.permission));
+    if(input.scope==='rank'&&input.permission==='manage:staff_termination')getState().overrides=getState().overrides.filter(o=>o.scope!=='user'||o.permission!==input.permission);
+
     await delay();
     const s = getState();
     const existing = s.overrides.find((o) => o.scope === input.scope && o.target === input.target && o.permission === input.permission);
@@ -88,20 +103,25 @@ export const mockPermissionsService: PermissionsService = {
     } else {
       s.overrides.push({ id: uid("PO"), scope: input.scope, target: input.target, permission: input.permission, effect: input.effect, note: input.note ?? null, updatedBy: actorId, updatedAt: nowIso() });
     }
+    const row=s.overrides.find(o=>o.scope===input.scope&&o.target===input.target&&o.permission===input.permission)!;
+    if(input.effect==="allow")row.permissionGrantedAt=row.updatedAt;else row.permissionRevokedAt=row.updatedAt;
     pushAudit({ actorId, action: "permission.override_changed", targetType: "permission", targetId: input.target, severity: "critical", summary: `${input.effect === "allow" ? "Granted" : "Revoked"} \`${input.permission}\` for ${input.scope === "rank" ? ROLE_META[input.target as keyof typeof ROLE_META]?.label ?? input.target : staffName(input.target)}`, detail: input.note ?? null });
     commit();
     return clone(s.overrides);
   },
-  async removeOverride(id, actorId) {
+  async removeOverride(id) {
+    requireDemoPermission("manage:permissions");const actorId=demoActor().id;
     await delay();
     const s = getState();
     const target = s.overrides.find((o) => o.id === id);
-    s.overrides = s.overrides.filter((o) => o.id !== id);
+    if(!target)throw new DemoAccessError('Override not found.');
+    s.overrides = s.overrides.filter(o=>o.scope!==target.scope||o.target!==target.target||!permissionGroup(target.permission).includes(o.permission));
     if (target) pushAudit({ actorId, action: "permission.override_changed", targetType: "permission", targetId: target.target, severity: "warning", summary: `Removed ${target.effect} override for \`${target.permission}\`` });
     commit();
     return clone(s.overrides);
   },
-  async reset(actorId) {
+  async reset() {
+    requireDemoPermission("manage:permissions");const actorId=demoActor().id;
     await delay();
     const s = getState();
     const count = s.overrides.length;
@@ -171,20 +191,25 @@ export const mockSessionService: SessionService = {
     commit();
     return target.account.tokenVersion;
   },
-  async setAccountStatus(staffId, status, reason, actorId) {
+  async setAccountStatus(staffId, status, reason) {
     // Account-status control needs an explicit management permission, the rank
     // ceiling, and a hard self-ban: nobody disables or terminates themselves.
-    requireDemoPermission("manage:account_status");
+    const actorId=demoActor().id;
+    requireDemoPermission(status==="terminated"?"manage:staff_termination":"manage:account_status");
     assertDemoCeiling(staffId, "change the account status of");
     if (staffId === demoActor().id && status !== "active") throw new Error("You can't disable or terminate your own account.");
     await delay();
     const target = findStaff(staffId);
     if (!target) throw new Error("Staff member not found.");
+    if(status==='terminated'){
+      if(!reason.trim()||target.role==='owner'||target.role==='admin'&&demoActor().role!=='owner') throw new DemoAccessError('Cannot terminate this account.');
+      getState().sessions=getState().sessions.filter(s=>sessionOwner(s)!==staffId);
+    }
     target.account.status = status;
-    target.account.statusReason = reason || null;
+    target.account.statusReason = status==="terminated"?null:reason||null;
     target.account.statusSince = nowIso();
     if (status !== "active") target.account.tokenVersion += 1;
-    pushAudit({ actorId, action: "staff.status_changed", targetType: "staff", targetId: staffId, severity: status === "terminated" ? "critical" : "warning", summary: `Account ${status} for ${target.displayName}`, detail: reason || null });
+    pushAudit({ actorId, action: status==="terminated"?"staff.removed":"staff.status_changed", targetType: "staff", targetId: staffId, severity: status === "terminated" ? "critical" : "warning", summary: `Account ${status} for ${target.displayName}`, detail: reason || null });
     commit();
     return clone(target);
   },
@@ -217,7 +242,7 @@ export const mockMentorshipService: MentorshipService = {
       // members strictly below the reader. Owner sees everyone.
       warnings = warnings.filter((w) => {
         const target = findStaff(w.staffId);
-        return target && me.role !== "owner" && roleRank(me.role) < roleRank(target.role);
+        return target && me.role !== "owner" && roleRank(me.role) > roleRank(target.role);
       });
     }
     const projectLinks = canPrivate && !selfOnly;

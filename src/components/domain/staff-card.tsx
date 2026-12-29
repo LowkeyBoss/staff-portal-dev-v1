@@ -24,7 +24,7 @@ export function StaffCard({ staff, href, isSelf, showScore, chips }: { staff: St
                   {staff.displayName}
                   {isSelf && <span className="ml-1.5 text-xs font-medium text-accent">(you)</span>}
                 </h3>
-                <p className="truncate text-[13px] text-subtle">@{staff.username} · {staff.pronouns}</p>
+                <p className="truncate text-[13px] text-subtle">{staff.username ? `@${staff.username} · ` : ""}{staff.pronouns}</p>
               </div>
               <ArrowUpRight className="h-4 w-4 shrink-0 text-subtle opacity-0 transition group-hover:opacity-100" />
             </div>
@@ -38,9 +38,9 @@ export function StaffCard({ staff, href, isSelf, showScore, chips }: { staff: St
         <div className="mt-4 flex items-center justify-between gap-3 border-t border-border pt-3.5 text-xs text-muted">
           <span className="inline-flex items-center gap-1.5">
             <CalendarDays className="h-3.5 w-3.5" />
-            Since {formatDate(staff.staffSince, "short")} {new Date(staff.staffSince).getFullYear()}
+            {staff.staffSince?`Since ${formatDate(staff.staffSince)}`:staff.modId}
           </span>
-          <StandingBadge standing={staff.standing} score={showScore ? staff.standingScore : undefined} size="sm" />
+          {staff.standing!==undefined && <StandingBadge standing={staff.standing} score={showScore ? staff.standingScore : undefined} size="sm" />}
         </div>
       </article>
     </Link>

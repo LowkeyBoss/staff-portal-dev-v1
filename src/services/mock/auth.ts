@@ -1,6 +1,8 @@
 import { APP_CONFIG } from "@/config/app.config";
 import type { Role, Session, SessionInfo, StaffMember } from "@/lib/types";
 import { uid } from "@/lib/utils";
+import {canonicalDate,dayKey} from "@/lib/dates";
+import {requireDemoNotImpersonating,demoActor,assertDemoStrictlyAbove,requireDemoPermission} from "./security";
 import { AuthError } from "@/lib/auth-error";
 import type { AuthService } from "../types";
 import { clone, commit, delay, findStaff, getState, nowIso, pushAudit } from "./store";
@@ -133,7 +135,14 @@ export const mockAuthService: AuthService = {
     await delay();
     const user = findStaff(userId);
     if (!user) throw new Error("Staff member not found.");
-    Object.assign(user, patch, { updatedAt: nowIso() });
+    requireDemoNotImpersonating();const self=demoActor().id===userId;
+    requireDemoPermission(self?'manage:own_profile':'manage:other_profiles');if(!self)assertDemoStrictlyAbove(userId,'edit');
+    const allowed=['displayName','pronouns','bio','timezone','birthdayVisible','birthday','email','avatar','banner'];
+    const safe:Record<string,unknown>=Object.fromEntries(Object.entries(patch).filter(([key])=>allowed.includes(key)));
+    if(patch.birthday!==undefined){if(!self)requireDemoPermission('view:staff_private');if(patch.birthday&&(!canonicalDate(patch.birthday)||dayKey(patch.birthday)>dayKey(user.staffSince)))throw new Error('Invalid birthday.');safe.birthYear=patch.birthday?Number(patch.birthday.slice(-4)):null;}
+    if(patch.email!==undefined){if(!self)requireDemoPermission('view:staff_contact');if(patch.email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(patch.email))throw new Error('Invalid email.');}
+    if(!self && patch.birthdayVisible!==undefined)throw new Error('Personal setting.');
+    Object.assign(user, safe, { updatedAt: nowIso() });
     pushAudit({ actorId: userId, action: "staff.profile_updated", targetType: "staff", targetId: userId, severity: "info", summary: "Profile updated", detail: Object.keys(patch).join(", ") });
     commit();
     return withRole(user);

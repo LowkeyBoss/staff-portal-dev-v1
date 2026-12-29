@@ -24,8 +24,9 @@ import type { ApplicationForm, ApplicationFormInput, ApplicationManagerSnapshot,
 export interface NewStaffInput {
   displayName: string;
   username: string;
-  discordUsername: string;
-  discordId: string;
+  /** Omit both for a local account; a Discord link needs the pair. */
+  discordUsername?: string;
+  discordId?: string;
   email?: string;
   role: Role;
   pronouns: string;
@@ -42,13 +43,20 @@ export interface NewStaffInput {
   mentorId?: string | null;
 }
 
+/** A validated first-login session is not a usable dashboard profile. */
+export type AuthIdentity = StaffMember | {
+  kind: "password_change_required";
+  id: string;
+  tokenVersion: number;
+};
+
 export interface AuthService {
   /** Throws `AuthError` with a specific code for disabled/terminated accounts. */
-  login(identifier: string, password: string, remember: boolean): Promise<StaffMember>;
+  login(identifier: string, password: string, remember: boolean): Promise<AuthIdentity>;
   logout(): Promise<void>;
   getSession(): Session | null;
-  getCurrentUser(): Promise<StaffMember | null>;
-  updateProfile(userId: string, patch: Partial<Pick<StaffMember, "displayName" | "pronouns" | "bio" | "timezone" | "birthdayVisible" | "avatar" | "banner">>): Promise<StaffMember>;
+  getCurrentUser(): Promise<AuthIdentity | null>;
+  updateProfile(userId: string, patch: Partial<Pick<StaffMember, "displayName" | "pronouns" | "bio" | "timezone" | "birthdayVisible" | "birthday" | "email" | "avatar" | "banner">>): Promise<StaffMember>;
   changePassword(userId: string, current: string, next: string): Promise<void>;
   getDemoRole(): Role | null;
   setDemoRole(role: Role | null): Promise<void>;
@@ -97,7 +105,7 @@ export interface StaffService {
   changeStanding(staffId: string, standing: Standing, score: number, actorId: string, note: string): Promise<StaffMember>;
   setStatus(staffId: string, status: StaffStatus, actorId: string, note: string): Promise<StaffMember>;
   remove(staffId: string, actorId: string, note: string): Promise<void>;
-  add(input: NewStaffInput, actorId: string): Promise<StaffMember>;
+  add(input: NewStaffInput, actorId: string): Promise<Pick<StaffMember, "id" | "modId">>;
 }
 
 export interface EvaluationService {
@@ -563,6 +571,7 @@ export interface SettingsService {
   saveTheme(patch: Partial<Pick<UserSettings, "theme" | "accentId" | "accentCustom" | "paletteId" | "paletteCustom">>): Promise<void>;
   saveNotifications(notifications: UserPreferences["notifications"]): Promise<void>;
   /** Persists the interface language (dictionary codes from lib/i18n). */
+  saveDateFormat(format: import("@/lib/dates").DateFormat): Promise<void>;
   saveLanguage(language: string): Promise<void>;
   reset(): Promise<void>;
   listLinks(staffId: string): Promise<ProfileLink[]>;

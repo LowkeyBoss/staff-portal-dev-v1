@@ -1,3 +1,4 @@
+import * as policy from "./server-policy";
 import type { AccountStatus, PermissionOverride, Role, StaffStatus, Standing } from "./types";
 import { RANKS } from "@/config/ranks";
 import type { IconName } from "@/config/icons";
@@ -116,160 +117,8 @@ export const ACCOUNT_STATUS_META: Record<AccountStatus, { label: string; icon: I
 /* ------------------------------------------------------------------ */
 /*  Permissions                                                        */
 /* ------------------------------------------------------------------ */
-export type Permission =
-  | "view:staff_records"
-  | "create:staff_records"
-  | "edit:staff_records"
-  | "resolve:staff_records"
-  | "archive:staff_records"
-  | "delete:staff_records"
-  | "create:staff_history"
-  | "edit:staff_history"
-  | "archive:staff_history"
-  | "delete:staff_history"
-  | "manage:staff_records"
-  | "manage:standing"
-  | "manage:mentorship"
-  | "manage:changelog"
-  | "manage:animated_backgrounds"
-  | "view:ip_details"
-  | "view:sessions"
-  | "view:login_history"
-  | "manage:sessions"
-  | "manage:account_status"
-  | "view:dashboard"
-  | "view:profile"
-  | "view:directory"
-  | "view:birthdays"
-  | "view:calendar"
-  | "view:announcements"
-  | "view:handbook"
-  | "view:resources"
-  | "view:moderation"
-  | "view:handbook_manager"
-  | "manage:handbook"
-  | "publish:handbook"
-  | "restore:handbook_versions"
-  | "view:resource_manager"
-  | "create:resources"
-  | "publish:own_resources"
-  | "manage:resources"
-  | "restore:resource_versions"
-  | "view:article_manager"
-  | "manage:other_authors_articles"
-  | "view:calendar_manager"
-  | "manage:calendar_events"
-  | "view:training"
-  | "view:standing"
-  | "view:evaluations"
-  | "view:activity"
-  | "view:suggestions"
-  | "create:suggestions"
-  | "view:requests"
-  | "create:requests"
-  | "export:data"
-  | "view:notifications"
-  | "view:settings"
-  | "view:staff_history"
-  | "view:team_standings"
-  | "view:audit"
-  | "view:mentorship"
-  | "view:sensitive_info"
-  | "view:analytics"
-  | "view:management"
-  | "view:impersonation"
-  | "view:master_impersonation"
-  | "manage:requests"
-  | "manage:suggestions"
-  | "manage:warnings"
-  | "view:team_evaluations"
-  | "manage:staff"
-  | "manage:evaluations"
-  | "manage:training"
-  | "manage:announcements"
-  | "manage:admins"
-  | "manage:permissions"
-  | "manage:portal"
-  | "view:tools"
-  | "view:teams"
-  | "manage:teams"
-  | "view:application_forms"
-  | "create:application_forms"
-  | "edit:application_forms"
-  | "publish:application_forms"
-  | "manage:application_availability"
-  | "manage:application_versions"
-  | "restore:application_versions"
-  | "view:application_submissions"
-  | "manage:application_submissions"
-  | "view:staff_applications"
-  | "view:staff_applications_bypass"
-  | "team:edit_profile"
-  | "team:post_bulletin"
-  | "team:assign_training"
-  | "team:issue_warning"
-  | "team:commend"
-  | "team:change_rank"
-  | "team:schedule_evaluation"
-  | "team:publish_evaluation"
-  /* Training system (Training Builder + team training management) */
-  | "view:team_training"
-  | "view:training_builder"
-  | "create:training_tracks"
-  | "edit:training_tracks"
-  | "publish:training_tracks"
-  | "archive:training_tracks"
-  | "create:training_modules"
-  | "edit:training_modules"
-  | "publish:training_modules"
-  | "archive:training_modules"
-  | "assign:training"
-  | "unassign:training";
-
-const BASE: Permission[] = [
-  "view:teams",
-  "view:dashboard", "view:profile", "view:directory", "view:birthdays", "view:calendar", "view:announcements",
-  "view:handbook", "view:resources", "view:moderation", "view:training", "view:standing", "view:evaluations",
-  "view:activity", "view:suggestions", "create:suggestions", "view:requests", "create:requests",
-  "view:notifications", "view:settings",
-];
-const SENIOR: Permission[] = [
-  ...BASE, "view:tools", "view:staff_history", "view:team_standings", "view:mentorship", "manage:requests", "manage:warnings", "team:post_bulletin", "team:commend",
-  // Mentors read their team's training log; assigning stays an Admin grant.
-  "view:team_training",
-  // Resource authoring: Senior Moderator and above may create and publish their own resources.
-  "view:resource_manager", "create:resources", "publish:own_resources", "restore:resource_versions",
-  "view:staff_applications",
-];
-const ADMIN: Permission[] = [
-  ...SENIOR, "view:sessions", "manage:sessions", "export:data", "manage:account_status", "view:staff_records", "create:staff_records", "edit:staff_records", "resolve:staff_records", "archive:staff_records", "create:staff_history", "edit:staff_history", "archive:staff_history", "manage:standing", "manage:mentorship", "view:team_evaluations", "view:analytics", "view:management", "view:sensitive_info", "view:audit",
-  "view:impersonation", "manage:staff", "manage:evaluations", "manage:training", "manage:announcements", "manage:suggestions",
-  "view:tools", "team:edit_profile", "team:assign_training", "team:issue_warning", "team:change_rank",
-  "team:schedule_evaluation", "team:publish_evaluation",
-  // Handbook is maintained by the Admin team; Resources/Articles oversight is administrative.
-  "view:handbook_manager", "manage:handbook", "publish:handbook", "restore:handbook_versions",
-  "manage:resources", "view:article_manager", "manage:other_authors_articles",
-  "view:calendar_manager", "manage:calendar_events",
-  "view:staff_applications_bypass",
-  // Training system: start-to-finish authority over curriculum and assignments.
-  "view:training_builder", "create:training_tracks", "edit:training_tracks", "publish:training_tracks", "archive:training_tracks",
-  "create:training_modules", "edit:training_modules", "publish:training_modules", "archive:training_modules",
-  "assign:training", "unassign:training",
-];
-const OWNER: Permission[] = [
-  ...ADMIN, "view:ip_details", "view:login_history", "manage:staff_records", "delete:staff_records", "delete:staff_history", "manage:changelog", "manage:animated_backgrounds", "manage:admins", "manage:permissions", "manage:portal", "manage:teams", "view:master_impersonation",
-  "view:application_forms", "create:application_forms", "edit:application_forms", "publish:application_forms",
-  "manage:application_availability", "manage:application_versions", "restore:application_versions",
-  "view:application_submissions", "manage:application_submissions",
-];
-
-export const ROLE_PERMISSIONS: Record<Role, ReadonlySet<Permission>> = {
-  junior_mod: new Set(BASE),
-  moderator: new Set(BASE),
-  senior_mod: new Set(SENIOR),
-  admin: new Set(ADMIN),
-  owner: new Set(OWNER),
-};
+export type Permission = string;
+export const ROLE_PERMISSIONS = Object.fromEntries(ROLE_ORDER.map(role => [role,new Set(policy.BASELINE_PERMISSIONS[role])])) as unknown as Record<Role,ReadonlySet<string>>;
 
 /* ---- Runtime overrides (Global Permissions Manager) ---------------- */
 let overrides: PermissionOverride[] = [];
@@ -283,7 +132,7 @@ export function getPermissionOverrides(): PermissionOverride[] {
 }
 
 /** Registered keys only; unknown/removed keys fail closed. */
-export const PERMISSION_KEYS: readonly Permission[] = [...new Set(OWNER)];
+export const PERMISSION_KEYS: readonly Permission[] = policy.PERMISSION_CATALOG;
 /**
  * Permissions that must not even be *listed* to someone who doesn't hold them.
  * The read-only Permissions page and the effective-permissions API both filter
@@ -292,7 +141,7 @@ export const PERMISSION_KEYS: readonly Permission[] = [...new Set(OWNER)];
  */
 export const SENSITIVE_PERMISSIONS: readonly Permission[] = ["view:ip_details", "view:login_history", "view:master_impersonation"];
 
-export const OWNER_ONLY: readonly Permission[] = ["manage:permissions", "manage:admins", "manage:portal", "manage:teams"];
+export const OWNER_ONLY: readonly Permission[] = policy.OWNER_ONLY;
 export function isPermission(value: unknown): value is Permission {
   return typeof value === "string" && PERMISSION_KEYS.includes(value as Permission);
 }
@@ -310,14 +159,8 @@ export function evaluatePermission(
   list: readonly Pick<PermissionOverride, "scope" | "target" | "permission" | "effect">[],
 ): boolean {
   if (!user || !isRole(user.role) || !isPermission(permission) || (user.status !== undefined && user.status !== "active")) return false;
-  if (user.role === "owner") return true;
-  if (OWNER_ONLY.includes(permission)) return false;
-  let allowed = ROLE_PERMISSIONS[user.role].has(permission);
-  for (const scope of ["rank", "user"] as const) {
-    const matches = list.filter((o) => o.scope === scope && o.target === (scope === "rank" ? user.role : user.id) && o.permission === permission);
-    if (matches.length) allowed = matches.every((o) => o.effect === "allow");
-  }
-  return allowed;
+  const selected = list.filter(o=>o.target===(o.scope==='rank'?user.role:user.id) && (o.permission!==policy.TERMINATION||o.effect==='deny'||!!(o as PermissionOverride).permissionGrantedAt));
+  return policy.computeEffectivePermissions(user.role,selected).has(permission);
 }
 
 /** UI convenience only. Production may carry an authoritative snapshot on identity. */
@@ -332,7 +175,7 @@ export function hasAnyPermission(user: { role: Role; id?: string } | null | unde
 
 /** Effective permission set for a user, after overrides — used by the Permissions settings panel. */
 export function effectivePermissions(user: { role: Role; id?: string; effectivePermissions?: readonly Permission[] }): Permission[] {
-  const all = new Set<Permission>([...BASE, ...SENIOR, ...ADMIN, ...OWNER]);
+  const all = new Set<Permission>(PERMISSION_KEYS);
   return [...all].filter((p) => hasPermission(user, p));
 }
 

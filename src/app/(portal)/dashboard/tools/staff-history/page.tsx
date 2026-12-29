@@ -1,4 +1,5 @@
 "use client";
+import {canonicalDate,dayKey} from "@/lib/dates";
 
 import { useMemo, useState, type FormEvent } from "react";
 import { Archive, Clock3, Eye, History, Pencil, Plus, RotateCcw, Search, Trash2 } from "lucide-react";
@@ -144,7 +145,7 @@ function EventEditor({ event, staff, defaultStaffId, onClose, onSaved }: { event
   const [title, setTitle] = useState(event?.title ?? (event ? historyTitle(event.type, event.from, event.to) : ""));
   const [description, setDescription] = useState(event?.description ?? event?.note ?? "");
   const [icon, setIcon] = useState<IconName>(event?.icon ?? HISTORY_TYPES[event?.type ?? "joined_server"].icon);
-  const [date, setDate] = useState(event?.timeKnown === false ? event.date.slice(0, 10) : event ? localDateTime(event.date).slice(0, 10) : today());
+  const [date, setDate] = useState(event?.timeKnown === false ? dayKey(event.date) : event ? localDateTime(event.date).slice(0, 10) : today());
   const [time, setTime] = useState(event?.timeKnown === false ? "" : event ? localDateTime(event.date).slice(11, 16) : "");
   const [reference, setReference] = useState(event?.reference ?? "");
   const [metadata, setMetadata] = useState(event?.metadata ? JSON.stringify(event.metadata, null, 2) : "");
@@ -157,7 +158,7 @@ function EventEditor({ event, staff, defaultStaffId, onClose, onSaved }: { event
     setBusy(true);
     try {
       const parsed = metadata.trim() ? JSON.parse(metadata) as Record<string, string> : null;
-      const input: HistoryInput = { staffId, type, title, description, icon, date: time ? new Date(`${date}T${time}:00`).toISOString() : date,
+      const input: HistoryInput = { staffId, type, title, description, icon, date: time ? new Date(`${date}T${time}:00`).toISOString() : canonicalDate(date,"YYYY-MM-DD")!,
         timeKnown: !!time, reference: reference || null, metadata: parsed };
       if (event) await staffHistoryManagerService.edit(event.id, input);
       else await staffHistoryManagerService.create(input);

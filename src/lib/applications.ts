@@ -1,3 +1,4 @@
+import {canonicalDate} from "./dates";
 import type { StaffApplicationSettings } from "@/lib/types";
 
 export const APPLICATION_SOURCE_NAMES = ["dashboard_builder", "google_forms", "custom_website", "legacy"] as const;
@@ -215,8 +216,7 @@ export function validateApplicationAnswers(
         if (typeof value !== "boolean") errors[question.id] = "Choose yes or no.";
         break;
       case "date": {
-        const parsed = typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T00:00:00.000Z`) : null;
-        if (!parsed || Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== value) errors[question.id] = "Choose a valid date.";
+        if(!canonicalDate(value)) errors[question.id] = "Choose a valid date.";
         break;
       }
       case "number":

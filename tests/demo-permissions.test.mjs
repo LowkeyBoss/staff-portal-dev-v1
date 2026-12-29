@@ -34,6 +34,7 @@ test("demo governance surfaces enforce the production permission contract", asyn
   APP_CONFIG.mock.minDelayMs = 0;
   APP_CONFIG.mock.maxDelayMs = 0;
   const store = load("src/services/mock/store.ts");
+  const assign=async(target,permission,effect)=>asIdentity({},()=>load('src/services/mock/governance.ts').mockPermissionsService.setOverride({scope:'rank',target,permission,effect},'PH-0001'));
   const security = load("src/services/mock/security.ts");
   const governance = load("src/services/mock/governance.ts");
   const teamService = load("src/services/mock/teams.ts");
@@ -89,10 +90,12 @@ test("demo governance surfaces enforce the production permission contract", asyn
       const others = store.getState().warnings.find((w) => w.staffId !== "PH-0019");
       await assert.rejects(() => governance.mockMentorshipService.acknowledgeWarning(others.id, "PH-0019"), DemoAccessError, "acknowledging someone else's warning needs manage:staff_records");
     });
+    await assign('admin','manage:staff_records','deny');
     await asIdentity({ userId: "PH-0002" }, async () => {
       const others = store.getState().warnings.find((w) => w.staffId !== "PH-0002");
       await assert.rejects(() => governance.mockMentorshipService.acknowledgeWarning(others.id, "PH-0002"), DemoAccessError, "manage:staff_records is owner-level — admins cannot acknowledge others' warnings either");
     });
+    await assign('admin','manage:staff_records','allow');
     await asIdentity({}, async () => {
       const others = store.getState().warnings.find((w) => w.staffId !== "PH-0001");
       await governance.mockMentorshipService.acknowledgeWarning(others.id, "PH-0001");
@@ -111,6 +114,8 @@ test("demo governance surfaces enforce the production permission contract", asyn
     await asIdentity({ rank: "moderator" }, async () => {
       await assert.rejects(() => governance.mockMentorshipService.listWarnings("PH-0019"), DemoAccessError, "moderator holds neither records nor warnings read permission");
     });
+    await assign('senior_mod','manage:warnings','allow');
+    await assign('senior_mod','view:staff_records','deny');
     await asIdentity({ rank: "senior_mod" }, async () => {
       // manage:warnings but NOT view:staff_records: warnings-only, no recordId, rank ceiling.
       const junior = await governance.mockMentorshipService.listWarnings("PH-0019");
@@ -118,8 +123,10 @@ test("demo governance surfaces enforce the production permission contract", asyn
       assert.ok(junior.every((w) => !("recordId" in w)), "restricted record pointers stay hidden from warnings-only readers");
       await assert.rejects(() => governance.mockMentorshipService.listWarnings("PH-0005"), DemoAccessError, "same-rank reads fail the strict ceiling");
       const all = await governance.mockMentorshipService.listWarnings();
+      assert.ok(all.some(w=>w.staffId==="PH-0019"), "unfiltered read retains lower subjects");
       assert.ok(all.every((w) => { const target = store.getState().staff.find((s) => s.id === w.staffId); return target && target.role !== "owner" && target.role !== "admin" && target.role !== "senior_mod"; }), "list view only includes members strictly below the reader");
     });
+    await assign('senior_mod','view:staff_records','allow');
     await asIdentity({ rank: "admin" }, async () => {
       const junior = await governance.mockMentorshipService.listWarnings("PH-0019");
       assert.ok(junior.length >= 1);
@@ -193,6 +200,7 @@ test("demo governance surfaces enforce the production permission contract", asyn
       await assert.rejects(() => teamService.mockTeamService.create({ name: "New team" }, "PH-0001"), DemoAccessError, "manage:teams gates team creation");
       await assert.rejects(() => teamService.mockTeamService.sweepMissed("PH-0001"), DemoAccessError, "manage:evaluations gates the sweep");
     });
+    await assign('senior_mod','team:post_bulletin','allow');
     await asIdentity({ rank: "senior_mod" }, async () => {
       const c = await teamService.mockTeamService.commend({ staffId: "PH-0015", title: "Great event", body: "Calm, kind voice work." }, "PH-0001");
       assert.equal(c.staffId, "PH-0015");

@@ -29,6 +29,7 @@ type SessionResponse = (
   | { authenticated: true; user: unknown }
 ) & {
   impersonating?: unknown;
+  mustChangePassword?: boolean;
   expiresAt?: string;
   sessionExpiresAt?: string;
   tokenExpiresAt?: string;
@@ -72,7 +73,7 @@ function isStaffMember(value: unknown): value is StaffMember {
     && (value.birthYear === null || isFiniteNumber(value.birthYear))
     && typeof value.birthdayVisible === "boolean"
     && isText(value.timezone)
-    && isText(value.bio)
+    && isNullableText(value.bio)
     && (value.standing === null || (typeof value.standing === "string" && STANDINGS.includes(value.standing as (typeof STANDINGS)[number])) )
     && (value.standingScore === null || isFiniteNumber(value.standingScore))
     && Array.isArray(value.standingHistory)
@@ -92,7 +93,7 @@ function isStaffMember(value: unknown): value is StaffMember {
 }
 
 function parseApiUser(value: unknown): ApiUser {
-  if (!isRecord(value) || !isText(value.id)) {
+  if (!isRecord(value) || !isText(value.id) || !value.id.trim()) {
     throw new ApiError(502, "The service returned an incomplete session identity.", "invalid_response");
   }
   const rankValue = value.rank ?? value.role;
@@ -122,6 +123,9 @@ function parseApiUser(value: unknown): ApiUser {
 function parseSessionResponse(value: unknown): SessionResponse {
   if (!isRecord(value) || typeof value.authenticated !== "boolean") {
     throw new ApiError(502, "The session service returned an unsupported response.", "invalid_response");
+  }
+  if (value.mustChangePassword !== undefined && typeof value.mustChangePassword !== "boolean") {
+    throw new ApiError(502, "The session password state could not be verified.", "invalid_response");
   }
   if (value.authenticated === false && value.user !== null) {
     throw new ApiError(502, "The session service did not return the expected unauthenticated response.", "invalid_response");
@@ -227,12 +231,7 @@ export const apiAuthService: AuthService = {
   async login(identifier, password, remember) {
     let response: unknown;
     try {
-      // Verified live contract (2026-10-01): POST /auth/login requires
-      // `{ "username": string, "password": string, "remember"?: boolean }`.
-      // Any other field name (for example the previous `identifier`) is rejected
-      // with 400 {"error":"`username` is required.","code":"bad_request"}.
-      // Invalid credentials return 401 {"error":"Invalid username or password.","code":"unauthorized"}
-      // and set no cookie.
+      // Local staff accounts use the assigned username, not an email or Discord name.
       response = await apiCall<unknown>("/auth/login", {
         method: "POST",
         body: JSON.stringify({ username: identifier.trim(), password, remember }),
@@ -249,10 +248,15 @@ export const apiAuthService: AuthService = {
     }
     const session = apiAuthService.getSession();
     const metadata = isRecord(response) ? response : {};
+    if ((isRecord(metadata.user) && typeof metadata.user.id === "string" && metadata.user.id !== user.id)
+      || (metadata.mustChangePassword === true && !("kind" in user))) {
+      setSessionMeta(null);
+      throw new AuthError("server_error", "The sign-in and session identities did not match. Sign in again.");
+    }
     if (!session && typeof metadata.expiresAt === "string") {
       rememberSession({
         id: user.id,
-        tokenVersion: user.account.tokenVersion,
+        tokenVersion: "kind" in user ? user.tokenVersion : user.account.tokenVersion,
         tokenExpiresAt: typeof metadata.tokenExpiresAt === "string" ? metadata.tokenExpiresAt : undefined,
         sessionExpiresAt: typeof metadata.sessionExpiresAt === "string" ? metadata.sessionExpiresAt : undefined,
       }, metadata.expiresAt, remember);
@@ -307,14 +311,34 @@ export const apiAuthService: AuthService = {
     }
     const claims = sessionUser(payload);
     const fullProfile = isStaffMember(payload.user) ? payload.user : null;
-    if (fullProfile && fullProfile.id !== claims.id) throw new ApiError(502, "The service returned a mismatched staff identity.", "invalid_response");
-    const profile: StaffMember = fullProfile ?? await fetchStaffIdentity(claims.id);
-    rememberSession({
+    const timing = {
       ...claims,
       tokenExpiresAt: claims.tokenExpiresAt ?? payload.tokenExpiresAt,
       sessionExpiresAt: claims.sessionExpiresAt ?? payload.sessionExpiresAt,
-      tokenVersion: claims.tokenVersion ?? payload.tokenVersion ?? profile.account.tokenVersion,
-    }, payload.expiresAt);
+      tokenVersion: payload.tokenVersion ?? claims.tokenVersion ?? fullProfile?.account.tokenVersion,
+    };
+    // Check the session flag BEFORE the partial-identity fallback. A password-only
+    // identity is deliberately not a profile and cannot request /staff/:id.
+    const pending = payload.mustChangePassword === true || (!payload.impersonating &&
+      (claims.mustChangePassword === true || fullProfile?.account.mustChangePassword === true));
+    if (pending) {
+      const status = claims.accountStatus ?? fullProfile?.account.status;
+      if (!claims.rank || status !== "active" || !isFiniteNumber(timing.tokenVersion)) {
+        setSessionMeta(null);
+        throw new ApiError(502, "The temporary staff session could not be verified.", "invalid_response");
+      }
+      rememberSession(timing, payload.expiresAt);
+      return { kind: "password_change_required", id: claims.id, tokenVersion: timing.tokenVersion };
+    }
+    const profile = fullProfile ?? await fetchStaffIdentity(claims.id);
+    if (profile.account.status !== "active" || !profile.id.trim()) {
+      setSessionMeta(null);
+      throw new ApiError(502, "The session did not identify an active staff member.", "invalid_response");
+    }
+    rememberSession({ ...timing, tokenVersion: timing.tokenVersion ?? profile.account.tokenVersion }, payload.expiresAt);
+    if (!payload.impersonating && profile.account.mustChangePassword) {
+      return { kind: "password_change_required", id: profile.id, tokenVersion: profile.account.tokenVersion };
+    }
     return profile;
   },
 

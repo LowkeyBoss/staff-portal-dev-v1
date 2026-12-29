@@ -5,6 +5,7 @@ import type { ChangelogCategory } from "./types";
  * built-in shape); a single individual change carries one `category` instead.
  * Older release bundles may have a known date but no exact time or category. */
 export interface DevelopmentLogEntry {
+  deletedAt?:string|null;
   id: string;
   title: string;
   category: ChangelogCategory | null;

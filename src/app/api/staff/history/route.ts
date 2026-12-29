@@ -1,3 +1,4 @@
+import {dayKey,utcDay} from "@/lib/dates";
 import { and, desc, eq, ilike, isNull, or } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/db";
@@ -16,7 +17,7 @@ function project(row: Row) {
   return {
     id: row.id, staffId: row.staffId, actorId: row.actorId,
     type: (Object.hasOwn(HISTORY_TYPES, row.type) ? row.type : "milestone") as HistoryEventType,
-    from: row.fromRank, to: row.toRank, note: row.note, date: row.at.toISOString(),
+    from: row.fromRank, to: row.toRank, note: row.note, date: row.timeKnown===false?utcDay(row.at):row.at.toISOString(),
     title: row.title, description: row.description, icon: row.icon as IconName | null,
     reference: row.reference, metadata: row.metadata as Record<string, string> | null,
     timeKnown: row.timeKnown, archivedAt: row.archivedAt?.toISOString() ?? null,
@@ -67,7 +68,7 @@ export const POST = protectedEndpoint(async (request) => {
       id: newId(), staffId: value.staffId, actorId: auth.actor.id, type: value.type,
       title: value.title, note: value.description, description: value.description,
       icon: value.icon, reference: value.reference, metadata: value.metadata,
-      at: new Date(value.date), timeKnown: value.timeKnown, createdAt: now, updatedAt: now,
+      at: new Date(value.timeKnown?value.date:dayKey(value.date)+"T00:00:00Z"), timeKnown: value.timeKnown, createdAt: now, updatedAt: now,
     }).returning();
     await governanceAudit(tx, auth, "staff.history_created", "Created a staff profile history event", target);
     return saved!;
@@ -89,7 +90,7 @@ export const PATCH = protectedEndpoint(async (request) => {
     if (row.archivedAt) throw new AccessError(409, "archived", "Restore this event before editing it.");
     const value = input({ ...project(row), ...body });
     if (value.staffId !== row.staffId) target = await loadAccount(value.staffId);
-    patch = { ...patch, staffId: value.staffId, type: value.type, title: value.title, description: value.description, note: value.description, icon: value.icon, reference: value.reference, metadata: value.metadata, at: new Date(value.date), timeKnown: value.timeKnown };
+    patch = { ...patch, staffId: value.staffId, type: value.type, title: value.title, description: value.description, note: value.description, icon: value.icon, reference: value.reference, metadata: value.metadata, at: new Date(value.timeKnown?value.date:dayKey(value.date)+"T00:00:00Z"), timeKnown: value.timeKnown };
   } else if (action === "archive" || action === "restore") {
     requirePermission(auth, "archive:staff_history");
     if ((action === "archive") === !!row.archivedAt) throw new AccessError(409, "invalid_state", "Event is already in that state.");

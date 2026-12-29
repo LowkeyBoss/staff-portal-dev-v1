@@ -1,3 +1,4 @@
+import {canonicalDate,temporalKey} from "./dates";
 import { ICONS, type IconName } from "@/config/icons";
 import type { HistoryEvent, HistoryEventType } from "./types";
 
@@ -126,7 +127,7 @@ export function normalizeRecordInput(value: Record<string, unknown>): InternalRe
     severity: value.severity as InternalRecordSeverity,
     description: requiredText(value.description, "Description", 8000),
     occurredAt: requiredDateTime(value.occurredAt, "Date and time").toISOString(),
-    followUpAt: optionalDateTime(value.followUpAt, "Follow-up date")?.toISOString() ?? null,
+    followUpAt: value.followUpAt ? canonicalDate(value.followUpAt) ?? (()=>{throw new Error("Invalid follow-up date.")})() : null,
     internalNotes: optionalText(value.internalNotes, "Internal notes", 8000),
   };
 }
@@ -184,7 +185,7 @@ export const HISTORY_TYPES: Record<HistoryEventType, { label: string; icon: Icon
 
 /** Actual event date/time wins. Stable ID tie-breaker, never insertion order. */
 export function newestHistoryFirst<T extends Pick<HistoryEvent, "date" | "id">>(events: readonly T[]): T[] {
-  return [...events].sort((a, b) => Date.parse(b.date) - Date.parse(a.date) || b.id.localeCompare(a.id));
+  return [...events].sort((a, b) => temporalKey(b.date).localeCompare(temporalKey(a.date)) || b.id.localeCompare(a.id));
 }
 
 export interface HistoryInput {
@@ -210,9 +211,8 @@ export function normalizeHistoryInput(value: Record<string, unknown>): HistoryIn
   if (typeof value.timeKnown !== "boolean") throw new Error("Specify whether the event time is known.");
   const date = value.timeKnown ? requiredDateTime(value.date, "Event date").toISOString() : (() => {
     const text = value.date;
-    if (typeof text !== "string" || !/^\d{4}-\d\d-\d\d$/.test(text)) throw new Error("Provide the known event date without guessing a time.");
-    const d = optionalDateTime(text, "Event date")!;
-    return d.toISOString();
+    if(!canonicalDate(text))throw new Error("Invalid civil event day.");
+    return String(text);
   })();
   const reference = value.reference ? optionalText(value.reference, "Reference", 500) : null;
   let metadata: Record<string, string> | null = null;
