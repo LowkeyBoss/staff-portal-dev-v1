@@ -120,7 +120,8 @@ test("new permission keys are registered in the catalog and default to the right
   assert.equal(at("moderator", "create:suggestions"), true);
   assert.equal(at("moderator", "create:requests"), true);
   // …but not administer sessions, export data or read login history.
-  assert.equal(at("moderator", "view:sessions"), false);
+  assert.equal(at("moderator", "view:sessions"), true); // own sessions only
+  assert.equal(at("moderator", "view:admin_sessions"), false);
   assert.equal(at("moderator", "export:data"), false);
   assert.equal(at("moderator", "view:login_history"), false);
   assert.equal(at("admin", "view:sessions"), true);

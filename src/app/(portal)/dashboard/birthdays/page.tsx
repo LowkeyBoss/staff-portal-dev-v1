@@ -50,7 +50,7 @@ function Birthdays() {
   const todays = sorted.filter((s) => daysUntilBirthday(s.birthday) === 0);
   const weeks = monthMatrix(cursor.getFullYear(), cursor.getMonth(), appearance.weekStartsOn);
   const inMonth = (d: Date) => d.getMonth() === cursor.getMonth();
-  const birthdaysOn = (d: Date) => visible.filter((s) => s.birthday === `${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`);
+  const birthdaysOn = (d: Date) => visible.filter((s) => s.birthday?.slice(0,5) === `${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`);
 
   return (
     <div>

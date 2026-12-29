@@ -83,6 +83,8 @@ export const PATCH = protectedEndpoint(async (request) => {
   const actor = auth.actor;
   const actorRank = actor.rank as Role;
   const body = await jsonObject(request);
+  if(body.status === "terminated" && auth.impersonating) throw new AccessError(403,"forbidden","Termination is unavailable during impersonation.");
+  if (body.status === "terminated") assertPermission(auth, "manage:staff_termination");
   if (body.status !== undefined) assertPermission(auth, "manage:account_status");
   if (body.rotateToken !== undefined) {
     if (body.rotateToken !== true) throw new AccessError(400, "invalid_input", "Invalid rotation flag.");
@@ -97,6 +99,8 @@ export const PATCH = protectedEndpoint(async (request) => {
 
   const [target] = await getDb().select().from(staffAccounts).where(eq(staffAccounts.id, body.staffId)).limit(1);
   if (!target) return NextResponse.json({ error: "Staff member not found." }, { status: 404 });
+
+  if (body.status === "terminated" && target.rank === "owner") throw new AccessError(403,"forbidden","The Owner cannot be terminated.");
 
   // Rank ceiling: administrators cannot act at or above their own rank.
   if (!canManageRole(actorRank, target.rank as Role)) {

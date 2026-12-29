@@ -33,7 +33,7 @@ import { ToolPage } from "@/components/domain/tool-page";
  */
 export default function SessionsToolPage() {
   return (
-    <RequirePermission permission="view:sessions">
+    <RequirePermission permission="view:admin_sessions">
       <ToolPage
         title="Sessions & Tokens"
         description="Active sessions across every account you're permitted to administer, with revocation and token rotation."

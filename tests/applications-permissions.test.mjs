@@ -24,35 +24,35 @@ test("registered application permissions appear exactly once in Global and read-
 test("role defaults separate form access, submission PII, consented history, and bypass", () => {
   const { ROLE_PERMISSIONS } = permissions;
   assert.equal(ROLE_PERMISSIONS.junior_mod.has("view:staff_applications"), false);
-  assert.equal(ROLE_PERMISSIONS.senior_mod.has("view:staff_applications"), true);
+  assert.equal(ROLE_PERMISSIONS.senior_mod.has("view:staff_applications"), false);
   assert.equal(ROLE_PERMISSIONS.senior_mod.has("view:staff_applications_bypass"), false);
-  assert.equal(ROLE_PERMISSIONS.admin.has("view:staff_applications_bypass"), true);
-  assert.equal(ROLE_PERMISSIONS.admin.has("view:application_forms"), false);
-  assert.equal(ROLE_PERMISSIONS.admin.has("view:application_submissions"), false);
+  assert.equal(ROLE_PERMISSIONS.admin.has("view:staff_applications_bypass"), false);
+  assert.equal(ROLE_PERMISSIONS.admin.has("view:application_forms"), true);
+  assert.equal(ROLE_PERMISSIONS.admin.has("view:application_submissions"), true);
   for (const permission of APPLICATION_PERMISSIONS) assert.equal(ROLE_PERMISSIONS.owner.has(permission), true);
 });
 
 test("Global Permission Manager overrides are authoritative, scoped, and fail closed for unknown keys", () => {
   const { evaluatePermission, isPermission, OWNER_ONLY, effectivePermissions, hasPermission, setPermissionOverrides } = permissions;
   const admin = { id: "PH-0002", role: "admin", status: "active" };
-  assert.equal(isPermission("view:application_forms"), true);
+  assert.equal(isPermission("view:staff_applications_bypass"), true);
   assert.equal(isPermission("manage:imaginary_applications"), false);
   assert.equal(evaluatePermission({ id: "PH-0001", role: "owner", status: "active" }, "manage:imaginary_applications", []), false);
-  assert.equal(evaluatePermission(admin, "view:application_forms", []), false);
-  assert.equal(evaluatePermission(admin, "view:application_forms", [
-    { scope: "rank", target: "admin", permission: "view:application_forms", effect: "allow" },
+  assert.equal(evaluatePermission(admin, "view:staff_applications_bypass", []), false);
+  assert.equal(evaluatePermission(admin, "view:staff_applications_bypass", [
+    { scope: "rank", target: "admin", permission: "view:staff_applications_bypass", effect: "allow" },
   ]), true);
-  assert.equal(evaluatePermission(admin, "view:application_forms", [
-    { scope: "rank", target: "admin", permission: "view:application_forms", effect: "allow" },
-    { scope: "user", target: "PH-0002", permission: "view:application_forms", effect: "deny" },
+  assert.equal(evaluatePermission(admin, "view:staff_applications_bypass", [
+    { scope: "rank", target: "admin", permission: "view:staff_applications_bypass", effect: "allow" },
+    { scope: "user", target: "PH-0002", permission: "view:staff_applications_bypass", effect: "deny" },
   ]), false, "the existing user-level override precedence remains in force");
-  assert.equal(evaluatePermission({ ...admin, status: "disabled" }, "view:application_forms", [
-    { scope: "user", target: "PH-0002", permission: "view:application_forms", effect: "allow" },
+  assert.equal(evaluatePermission({ ...admin, status: "disabled" }, "view:staff_applications_bypass", [
+    { scope: "user", target: "PH-0002", permission: "view:staff_applications_bypass", effect: "allow" },
   ]), false);
   assert.ok(OWNER_ONLY.every((permission) => !APPLICATION_PERMISSIONS.includes(permission)));
 
-  setPermissionOverrides([{ scope: "user", target: admin.id, permission: "view:application_forms", effect: "allow" }]);
-  assert.equal(hasPermission(admin, "view:application_forms"), true);
-  assert.ok(effectivePermissions(admin).includes("view:application_forms"), "the read-only settings view must use the same override system");
+  setPermissionOverrides([{ scope: "user", target: admin.id, permission: "view:staff_applications_bypass", effect: "allow" }]);
+  assert.equal(hasPermission(admin, "view:staff_applications_bypass"), true);
+  assert.ok(effectivePermissions(admin).includes("view:staff_applications_bypass"), "the read-only settings view must use the same override system");
   setPermissionOverrides([]);
 });

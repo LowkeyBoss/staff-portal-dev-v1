@@ -1,4 +1,5 @@
 "use client";
+import {canonicalDate,utcDay} from "@/lib/dates";
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
@@ -583,7 +584,7 @@ function EvaluationSchedules({ schedules, onChanged, readOnly }: { schedules: Ev
     setEditError(null);
     setBusy(editing.id);
     try {
-      onChanged(await teamService.rescheduleSchedule(editing.id, new Date(`${date}T17:00:00`).toISOString(), me.id));
+      onChanged(await teamService.rescheduleSchedule(editing.id, canonicalDate(date,"YYYY-MM-DD")!, me.id));
       toast.success("Evaluation rescheduled");
       setEditing(null);
     } catch (e) {
@@ -692,7 +693,7 @@ function WarningModal({ staffId, onClose, onIssued }: { staffId: string | null; 
     setError(null);
     setBusy(true);
     try {
-      const created = await mentorshipService.issueWarning({ staffId, severity, reason: reason.trim(), expectations: expectations.trim(), reviewDate: reviewDays ? new Date(Date.now() + Number(reviewDays) * 86_400_000).toISOString() : null }, me.id);
+      const created = await mentorshipService.issueWarning({ staffId, severity, reason: reason.trim(), expectations: expectations.trim(), reviewDate: reviewDays ? utcDay(new Date(Date.now() + Number(reviewDays) * 86_400_000)) : null }, me.id);
       setReason("");
       setExpectations("");
       onIssued(created);
@@ -750,7 +751,7 @@ function AssignTrainingModal({ staffId, onClose, onDone }: { staffId: string | n
         staffId,
         trackId: track.id,
         moduleIds,
-        dueDate: dueDate ? new Date(`${dueDate}T23:00:00`).toISOString() : null,
+        dueDate: dueDate ? canonicalDate(dueDate,"YYYY-MM-DD")! : null,
         note: note.trim() || null,
       });
       setModuleIds([]);

@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import {dayKey} from "@/lib/dates";
 import { Users } from "lucide-react";
 import type { Role, StaffStatus } from "@/lib/types";
 import { compareStaff, ROLE_META, ROLE_ORDER, STATUS_META, STATUS_ORDER } from "@/lib/permissions";
@@ -42,7 +43,7 @@ function Directory() {
     const list = data.filter((s) => (role === "all" || s.role === role) && (status === "all" || s.status === status) && (!q || `${s.displayName} ${s.username} ${s.discordUsername} ${s.modId}`.toLowerCase().includes(q)));
     return [...list].sort((a, b) => {
       if (sort === "name") return a.displayName.localeCompare(b.displayName);
-      if (sort === "newest") return b.staffSince.localeCompare(a.staffSince);
+      if (sort === "newest") return dayKey(b.staffSince).localeCompare(dayKey(a.staffSince));
       if (sort === "standing") return (b.standingScore ?? -1) - (a.standingScore ?? -1);
       return compareStaff(a, b);
     });

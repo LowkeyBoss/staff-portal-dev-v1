@@ -1,4 +1,5 @@
 "use client";
+import { localCalendarDate } from "@/lib/utils";
 
 import { useMemo, useState } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight, Clock, MapPin } from "lucide-react";
@@ -43,7 +44,7 @@ function Calendar() {
   const { data, loading, error, reload } = useAsync(() => calendarService.listEvents(), [], { key: "calendar:events" });
 
   const events = useMemo(() => (data ?? []).filter((e) => enabled.has(e.type)), [data, enabled]);
-  const onDay = (d: Date) => events.filter((e) => isSameDay(new Date(e.start), d));
+  const onDay = (d: Date) => events.filter((e) => isSameDay(localCalendarDate(e.start), d));
   const toggleType = (t: CalendarEventType) => setEnabled((s) => {
     const n = new Set(s);
     if (n.has(t)) n.delete(t);
@@ -55,8 +56,8 @@ function Calendar() {
     const start = new Date(today);
     start.setHours(0, 0, 0, 0);
     const groups = new Map<string, CalendarEvent[]>();
-    events.filter((e) => new Date(e.start) >= start && new Date(e.start) <= addDays(start, 60)).forEach((e) => {
-      const k = new Date(e.start).toDateString();
+    events.filter((e) => localCalendarDate(e.start) >= start && localCalendarDate(e.start) <= addDays(start, 60)).forEach((e) => {
+      const k = localCalendarDate(e.start).toDateString();
       groups.set(k, [...(groups.get(k) ?? []), e]);
     });
     return [...groups.entries()];

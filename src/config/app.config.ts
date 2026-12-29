@@ -138,6 +138,7 @@ export function resolveApiBaseUrl(value: string | undefined, production: boolean
 /** Current dashboard version, surfaced on the changelog page. */
 export const DASHBOARD_VERSION = "2.1.0";
 
+let ephemeralDemoPassword: string | undefined;
 export const APP_CONFIG: AppConfig = {
   appName: "Pride Haven Staff Portal",
   shortName: "Pride Haven",
@@ -166,7 +167,10 @@ export const APP_CONFIG: AppConfig = {
     idleTimeoutMinutes: parsePolicyNumber(process.env.NEXT_PUBLIC_IDLE_TIMEOUT_MINUTES, 45),
     expiryWarningMinutes: 5,
     issuer: "pridehaven-staff-portal",
-    demoPassword: isProduction ? "" : "pridehaven",
+    get demoPassword() {
+      if (isProduction) return "";
+      return ephemeralDemoPassword ??= globalThis.crypto.randomUUID();
+    },
     discord: { redirectPath: "/api/auth/discord/callback", scope: "identify email", stateTtlSeconds: 600 },
   },
 

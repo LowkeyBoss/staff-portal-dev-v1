@@ -1,4 +1,6 @@
 import "server-only";
+import { wireAnswers } from "@/lib/application-wire";
+import { managerForm,publicSnapshotFields } from "@/lib/application-response";
 import { createHmac } from "node:crypto";
 import { and, asc, desc, eq, ilike, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { getDb } from "@/db";
@@ -78,16 +80,16 @@ function mapSubmission(row: typeof applicationSubmissions.$inferSelect): Applica
     formId: row.formId,
     formVersion: row.formVersion,
     formSnapshot: {
-      ...storedSnapshot,
+      ...publicSnapshotFields(storedSnapshot),
       source: typeof storedSnapshot.source === "string" && storedSnapshot.source.trim() ? storedSnapshot.source : "legacy",
-      sourceMetadata: cloneApplicationSourceMetadata(storedSnapshot.sourceMetadata),
+      sourceMetadata: {},
     } as ApplicationSubmission["formSnapshot"],
     source: typeof row.source === "string" && row.source.trim() ? row.source.trim() : "legacy",
-    sourceMetadata: cloneApplicationSourceMetadata(row.sourceMetadata),
+    sourceMetadata: {},
     applicantStaffId: row.applicantStaffId,
     applicantName: row.applicantName,
     applicantEmail: row.applicantEmail,
-    answers: (row.answers ?? {}) as Record<string, unknown>,
+    answers: wireAnswers(storedSnapshot.questions ?? [], (row.answers ?? {}) as Record<string, unknown>),
     status: row.status as ApplicationSubmissionStatus,
     isDemo: row.isDemo,
     submittedAt: row.submittedAt.toISOString(),
@@ -244,7 +246,7 @@ export async function getApplicationManagerSnapshot(auth: Authorization) {
     db.select().from(applicationForms).orderBy(desc(applicationForms.updatedAt), asc(applicationForms.historyKey), asc(applicationForms.versionLabel)),
     db.select().from(applicationStatusEvents).orderBy(desc(applicationStatusEvents.changedAt)).limit(100),
   ]);
-  return { settings: mapSettings(settingsRow), forms: formRows.map(mapApplicationForm), statusHistory: eventRows.map(mapStatusEvent) };
+  return { settings: mapSettings(settingsRow), forms: formRows.map(row => managerForm(mapApplicationForm(row))), statusHistory: eventRows.map(mapStatusEvent) };
 }
 
 function toPublicForm(form: ApplicationForm) {
@@ -265,12 +267,12 @@ export async function getPublicApplicationState() {
   const [active] = settings.activeFormId
     ? await db.select().from(applicationForms).where(and(eq(applicationForms.id, settings.activeFormId), eq(applicationForms.status, "published"), isNull(applicationForms.archivedAt))).limit(1)
     : [];
-  const open = settings.open && !!active;
+  const open = settings.open && (!settings.opensAt || settings.opensAt.getTime() <= Date.now()) && !!active;
   return {
     open,
     closedMessage: settings.closedMessage,
     opensAt: settings.opensAt?.toISOString() ?? null,
-    form: open && active ? toPublicForm(mapApplicationForm(active)) : null,
+    form: open && active ? toPublicForm(managerForm(mapApplicationForm(active))) : null,
   };
 }
 
@@ -476,6 +478,7 @@ export async function updateApplicationSettings(auth: Authorization, raw: Record
 }
 
 export async function updateApplicationSubmission(auth: Authorization, raw: Record<string, unknown>) {
+  if (auth.impersonating || auth.invalidImpersonation) throw new AccessError(403,"forbidden","Review requires your own session.");
   requireApplicationPermissions(auth, "view:application_submissions", "manage:application_submissions");
   const id = typeof raw.id === "string" ? raw.id.slice(0, 80) : "";
   if (!id) throw new AccessError(400, "invalid_input", "Choose an application submission.");
@@ -520,17 +523,17 @@ export async function getApplicationProfileHistory(staffId: string) {
     .orderBy(desc(applicationSubmissions.submittedAt)).limit(100);
   return rows.map((row) => {
     const snapshot = row.formSnapshot as ApplicationSubmission["formSnapshot"];
-    const questions = Array.isArray(snapshot?.questions) ? snapshot.questions : [];
-    const answers = (row.answers ?? {}) as Record<string, unknown>;
+    const questions = publicSnapshotFields(snapshot ?? {}).questions;
+    const answers = wireAnswers(questions,(row.answers ?? {}) as Record<string, unknown>);
     return {
       submissionId: row.id,
       formId: row.formId,
       formTitle: snapshot?.title ?? "Staff application",
       formVersion: row.formVersion,
       formSource: typeof snapshot?.source === "string" && snapshot.source.trim() ? snapshot.source : "legacy",
-      formSourceMetadata: cloneApplicationSourceMetadata(snapshot?.sourceMetadata),
+      formSourceMetadata: {},
       source: typeof row.source === "string" && row.source.trim() ? row.source.trim() : "legacy",
-      sourceMetadata: cloneApplicationSourceMetadata(row.sourceMetadata),
+      sourceMetadata: {},
       submittedAt: row.submittedAt.toISOString(),
       responseCount: countApplicationResponses(answers),
       status: row.status as ApplicationSubmissionStatus,
@@ -617,7 +620,7 @@ export async function submitPublicApplication(request: Request, raw: Record<stri
   const [formRow] = settings.open && settings.activeFormId
     ? await db.select().from(applicationForms).where(and(eq(applicationForms.id, settings.activeFormId), eq(applicationForms.status, "published"), isNull(applicationForms.archivedAt))).limit(1)
     : [];
-  if (!settings.open || !formRow) throw new AccessError(409, "applications_closed", settings.closedMessage || "Applications are currently closed.");
+  if (!settings.open || (settings.opensAt && settings.opensAt.getTime() > Date.now()) || !formRow) throw new AccessError(409, "applications_closed", settings.closedMessage || "Applications are currently closed.");
   const form = mapApplicationForm(formRow);
   const adapted = applicationSourceAdapterRegistry.adaptSubmission("custom_website", raw, form);
   const applicantName = cleanText(adapted.input.applicantName, 120, "Name", true);
@@ -640,7 +643,7 @@ export async function submitPublicApplication(request: Request, raw: Record<stri
     // an active-form switch/archive atomic with acceptance of a public response.
     const [lockedSettings] = await tx.select().from(staffApplicationSettings)
       .where(eq(staffApplicationSettings.id, SETTINGS_ID)).for("update").limit(1);
-    if (!lockedSettings?.open || lockedSettings.activeFormId !== form.id) {
+    if (!lockedSettings?.open || (lockedSettings.opensAt && lockedSettings.opensAt.getTime() > Date.now()) || lockedSettings.activeFormId !== form.id) {
       throw new AccessError(409, "applications_closed", lockedSettings?.closedMessage || "Applications are currently closed.");
     }
     const [lockedFormRow] = await tx.select().from(applicationForms)
@@ -681,7 +684,7 @@ export async function authorizeApplicationHistory(auth: Authorization, staffId: 
   let access: "self" | "consent" | "bypass" = self ? "self" : "consent";
   if (!self) {
     const bypass = auth.permissions.includes("view:staff_applications_bypass");
-    if (!auth.permissions.includes("view:staff_applications") && !bypass) throw new AccessError(403, "forbidden", "You do not have access to staff application history.");
+    if (!auth.permissions.includes("view:staff_profile") || !auth.permissions.includes("view:staff_applications")) throw new AccessError(403, "forbidden", "You do not have access to staff application history.");
     if (bypass) access = "bypass";
     else {
       const privacy = await getOwnApplicationPrivacy(staffId);

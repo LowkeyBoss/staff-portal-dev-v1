@@ -2,7 +2,7 @@ import type { ChangelogCategory, ChangelogEntry } from "@/lib/types";
 import { DEVELOPMENT_CATEGORIES, newestChangesFirst, type DevelopmentLogEntry, type DevelopmentLogInput, type DevelopmentLogSection } from "@/lib/development-log";
 import { uid } from "@/lib/utils";
 import type { ChangelogService } from "../types";
-import { clone, commit, delay, getState, nowIso } from "./store";
+import { clone, commit, delay, getState, nowIso,pushAudit } from "./store";
 import { demoActor, DemoAccessError, requireDemoPermission } from "./security";
 
 /** Keep old release bundles readable; a date-only release never becomes a
@@ -58,7 +58,7 @@ export const mockChangelogService: ChangelogService = {
     await delay();
     const manager = demoActor().permissions.includes("manage:changelog");
     const entries = [...(getState().developmentLog ?? []), ...(getState().changelog ?? []).map(legacy)];
-    return clone(newestChangesFirst(entries.filter((entry) => manager || entry.status === "published")));
+    return clone(newestChangesFirst(entries.filter((entry) => !entry.deletedAt && (manager || entry.status === "published"))));
   },
   async create(input) {
     requireDemoPermission("manage:changelog");
@@ -83,10 +83,11 @@ export const mockChangelogService: ChangelogService = {
   async update(id, patch) {
     requireDemoPermission("manage:changelog");
     await delay();
-    const entry = getState().developmentLog.find((row) => row.id === id);
+    const entry = getState().developmentLog.find((row) => row.id === id&&!row.deletedAt);
     // Demo legacy bundles live in developmentLog too — they ARE editable;
     // only built-ins (not stored here) and non-managers are blocked.
     if (!entry) throw new DemoAccessError("Entry not found.", "not_found");
+    if ((entry.status==="archived"||patch.status==="archived"||(entry.status==="published"&&patch.status==="draft"))&&demoActor().role!=="owner")throw new DemoAccessError("Owner required.");
     if (patch.status !== undefined && !["draft", "published", "archived"].includes(patch.status)) throw new DemoAccessError("Invalid status.", "invalid_input");
     const sections = validateSections(patch.sections);
     const next = { ...entry, ...patch, ...(sections ? { sections } : {}) } as DevelopmentLogEntry;
@@ -101,14 +102,18 @@ export const mockChangelogService: ChangelogService = {
       version: next.version?.trim() || null, build: next.build?.trim() || null, source: next.source?.trim() || null,
       status: next.status, updatedAt: nowIso(),
     });
+    if(patch.status==="archived")pushAudit({actorId:demoActor().id,action:"changelogs.archived" as import("@/lib/types").AuditAction,targetId:id,summary:"Archived changelog entry",severity:"warning"});
     commit();
     return clone(entry);
   },
   async remove(id) {
+    requireDemoPermission("delete:changelog");
     requireDemoPermission("manage:changelog");
     await delay();
     if (!getState().developmentLog.some((entry) => entry.id === id)) throw new DemoAccessError("Entry not found.", "not_found");
-    getState().developmentLog = getState().developmentLog.filter((entry) => entry.id !== id);
+    const entry=getState().developmentLog.find(e=>e.id===id&&!e.deletedAt);if(!entry)throw new DemoAccessError("Entry not found.","not_found");
+    entry.deletedAt=nowIso();entry.updatedAt=entry.deletedAt;entry.status="archived";
+    pushAudit({actorId:demoActor().id,action:"changelogs.deleted" as import("@/lib/types").AuditAction,targetId:id,summary:"Deleted changelog entry",severity:"critical"});
     commit();
   },
 };

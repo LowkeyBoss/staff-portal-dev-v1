@@ -73,3 +73,19 @@ export async function loadPermissionTargets(): Promise<{ id: string; modId: stri
   }
   return payload.accounts as { id: string; modId: string; displayName: string; role: Role }[];
 }
+
+export interface ManagerPolicy {
+  revision: string; ranks: Role[]; catalog: PermissionGroup[]; ownerOnly: string[]; adminOnly: string[];
+  aliases: Record<string,string[]>; baseline: Record<Role,string[]>; effectiveByRank: Record<Role,string[]>;
+  members: { id:string; displayName:string; role:Role; status:string; pending?:boolean; effective:string[]; assigned:string[] }[];
+  overrides: PermissionOverride[];
+  history: {id:string; action:string; actorId:string; entityId:string; createdAt:string; metadata:Record<string,unknown>}[];
+}
+export async function loadManagerPolicy(init?:RequestInit):Promise<ManagerPolicy> {
+  const row=requireApiObject(await apiRequest<unknown>('/permissions',init),'Permissions manager');
+  for(const key of ['catalog','ownerOnly','adminOnly','ranks','members','history','overrides']) {
+    if(!Array.isArray(row[key])) throw new ApiError(502,'Incomplete policy snapshot.','invalid_response');
+  }
+  if(typeof row.revision!=='string'||!row.baseline||!row.aliases||!row.effectiveByRank) throw new ApiError(502,'Incomplete policy revision.','invalid_response');
+  return row as unknown as ManagerPolicy;
+}

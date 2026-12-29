@@ -14,6 +14,7 @@ import { applicationsService, authService, sessionService, settingsService } fro
 import { useAsync } from "@/hooks/use-async";
 import { useMinuteClock } from "@/hooks/use-clock";
 import { useAuth } from "@/providers/auth-provider";
+import {canonicalDate,dayKey,DATE_FORMATS} from "@/lib/dates";
 import { useTheme, useLanguage, useT, accentVars, type ThemeMode } from "@/providers/theme-provider";
 import { useToast } from "@/components/ui/toast";
 import { Card, CardHeader, PageHeader } from "@/components/ui/card";
@@ -133,6 +134,8 @@ function AccountSection() {
 function AccountProfileSection() {
   const { user, realUser, readOnly, updateProfile } = useAuth();
   const toast = useToast();
+  const [birthday,setBirthday]=useState(dayKey(user?.birthday??""));
+  const [email,setEmail]=useState(user?.email??"");
   const [displayName, setDisplayName] = useState(user?.displayName ?? "");
   const [pronouns, setPronouns] = useState(user?.pronouns ?? "");
   const [bio, setBio] = useState(user?.bio ?? "");
@@ -142,7 +145,7 @@ function AccountProfileSection() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   if (!user) return null;
-  const dirty = displayName !== user.displayName || pronouns !== user.pronouns || bio !== user.bio || timezone !== user.timezone || (avatar || null) !== user.avatar || (banner || null) !== user.banner;
+  const dirty = birthday!==dayKey(user.birthday)|| email!==user.email || displayName !== user.displayName || pronouns !== user.pronouns || bio !== user.bio || timezone !== user.timezone || (avatar || null) !== user.avatar || (banner || null) !== user.banner;
 
   const save = async (e: FormEvent) => {
     e.preventDefault();
@@ -153,7 +156,7 @@ function AccountProfileSection() {
     setError(null);
     setBusy(true);
     try {
-      await updateProfile({ displayName: displayName.trim(), pronouns: pronouns.trim(), bio: bio.trim(), timezone, avatar: avatar.trim() || null, banner: banner.trim() || null });
+      await updateProfile({ birthday:canonicalDate(birthday,"YYYY-MM-DD")??"",email:email.trim(), displayName: displayName.trim(), pronouns: pronouns.trim(), bio: bio.trim(), timezone, avatar: avatar.trim() || null, banner: banner.trim() || null });
       toast.success("Settings saved", "Your profile has been updated.");
     } catch (err) {
       toast.error("Unable to save changes", err instanceof Error ? err.message : undefined);
@@ -182,6 +185,8 @@ function AccountProfileSection() {
             <ToneChip color="#a1a1aa" size="sm">Mod ID {user.modId}</ToneChip>
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Birthday" htmlFor="st-birthday"><Input id="st-birthday" type="date" value={birthday} onChange={e=>setBirthday(e.target.value)} disabled={readOnly}/></Field>
+            <Field label="Email" htmlFor="st-email"><Input id="st-email" type="email" value={email} onChange={e=>setEmail(e.target.value)} disabled={readOnly}/></Field>
             <Field label="Display name" htmlFor="st-name" required><Input id="st-name" value={displayName} onChange={(e) => setDisplayName(e.target.value)} disabled={readOnly} /></Field>
             <Field label="Pronouns" htmlFor="st-pronouns"><Input id="st-pronouns" value={pronouns} onChange={(e) => setPronouns(e.target.value)} disabled={readOnly} /></Field>
             <Field label="Bio" htmlFor="st-bio" hint={`${bio.length}/240`}><Textarea id="st-bio" rows={3} value={bio} onChange={(e) => setBio(e.target.value)} disabled={readOnly} /></Field>
@@ -313,7 +318,7 @@ function LanguageCard() {
 /*  Appearance                                                         */
 /* ------------------------------------------------------------------ */
 function InterfaceSection() {
-  const { appearance, setAppearance } = useTheme();
+  const { appearance, setAppearance,dateFormat,setDateFormat } = useTheme();
   const toast = useToast();
   return (
     <>
@@ -326,6 +331,7 @@ function InterfaceSection() {
           <Field label="Density">
             <SelectMenu ariaLabel="Interface density" value={appearance.density} onChange={(v) => setAppearance({ density: v })} options={[{ value: "comfortable", label: "Comfortable", description: "Default spacing" }, { value: "compact", label: "Compact", description: "Tighter spacing, more on screen" }]} />
           </Field>
+          <Field label="Date format" hint="Changes display only, never the saved dates."><SelectMenu ariaLabel="Date format" value={dateFormat} options={DATE_FORMATS.map(value=>({value,label:value}))} onChange={v=>void setDateFormat(v).catch(e=>window.dispatchEvent(new CustomEvent('ph:settings-load-error',{detail:{message:String(e)}})))} /></Field>
           <Field label="Time format" hint="Examples show your device's actual local time and update every minute.">
             <TimeFormatSelect value={appearance.timeFormat} onChange={(v) => setAppearance({ timeFormat: v })} />
           </Field>

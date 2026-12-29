@@ -1,3 +1,4 @@
+import { isDateFormat } from "@/lib/dates";
 import { DEFAULT_APPEARANCE } from "@/lib/i18n";
 import type { AppearanceSettings, ProfileLink, UserPreferences, UserSettings } from "@/lib/types";
 import type { SettingsService } from "../types";
@@ -48,6 +49,7 @@ export const apiSettingsService: SettingsService = {
       throw new ApiError(502, "The settings service returned an incomplete or unsupported response.", "invalid_response");
     }
     return {
+      dateFormat: isDateFormat(row.dateFormat) ? row.dateFormat : "MM-DD-YYYY",
       language: row.language,
       appearance: { ...DEFAULT_APPEARANCE, ...(row.appearance as Record<string, unknown>) } as AppearanceSettings,
       notifications: { ...EMPTY_NOTIFICATIONS, ...(row.notifications as Record<string, boolean>) } as UserPreferences["notifications"],
@@ -68,6 +70,7 @@ export const apiSettingsService: SettingsService = {
   async saveNotifications(notifications: UserPreferences["notifications"]) {
     await apiRequestOk("/settings", { method: "PUT", body: JSON.stringify({ notifications }) });
   },
+  async saveDateFormat(dateFormat) { await apiRequestOk("/settings",{method:"PUT",body:JSON.stringify({dateFormat})}); },
   async saveLanguage(language: string) {
     await apiRequestOk("/settings", { method: "PUT", body: JSON.stringify({ language }) });
   },

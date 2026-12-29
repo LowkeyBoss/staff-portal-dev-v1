@@ -1,4 +1,5 @@
 "use client";
+import {canonicalDate} from "@/lib/dates";
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
@@ -153,7 +154,7 @@ function RecordForm({ onClose, onSave }: { onClose(): void; onSave(input: { kind
   return (
     <Modal open onClose={onClose} title="New record" description="Warnings, concerns and private admin notes. Notes are never shown to the member." size="sm"
       footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" form="record-form" loading={busy}>Save record</Button></>}>
-      <form id="record-form" onSubmit={async (e) => { e.preventDefault(); if (title.trim().length < 4 || body.trim().length < 4) return setError("Give the record a title and details."); setError(null); setBusy(true); try { await onSave({ kind, severity: kind === "warning" ? severity : null, title: title.trim(), body: body.trim(), reviewAt: reviewAt || null }); } catch (err) { setError(err instanceof Error ? err.message : "Unable to save."); setBusy(false); } }} noValidate className="space-y-4">
+      <form id="record-form" onSubmit={async (e) => { e.preventDefault(); if (title.trim().length < 4 || body.trim().length < 4) return setError("Give the record a title and details."); setError(null); setBusy(true); try { await onSave({ kind, severity: kind === "warning" ? severity : null, title: title.trim(), body: body.trim(), reviewAt: canonicalDate(reviewAt,"YYYY-MM-DD") }); } catch (err) { setError(err instanceof Error ? err.message : "Unable to save."); setBusy(false); } }} noValidate className="space-y-4">
         {error && <p role="alert" className="rounded-xl border border-danger/30 bg-danger/8 px-3 py-2 text-sm text-danger">{error}</p>}
         <Field label="Kind" htmlFor="rec-kind">
           <SelectMenu ariaLabel="Record kind" id="rec-kind" value={kind} onChange={(v: string) => setKind(v as "warning" | "concern" | "note")} options={[{ value: "warning", label: "Warning" }, { value: "concern", label: "Concern" }, { value: "note", label: "Admin note (private)" }]} />
@@ -179,7 +180,7 @@ export function StaffProfileView({ staffId, backHref }: { staffId: string; backH
   const isSelf = me.id === staffId;
   const canSeeEvaluations = isSelf || can("view:team_evaluations");
   const canSeeScore = isSelf || can("view:team_standings");
-  const canSeeSensitive = isSelf || can("view:sensitive_info");
+  const canSeeSensitive = isSelf || can("view:staff_contact");
   const canSeeHistory = can("view:staff_history");
   const canSeePrivateRecords = can("view:staff_records");
   const [tab, setTab] = useState<Tab>("overview");
@@ -227,6 +228,7 @@ export function StaffProfileView({ staffId, backHref }: { staffId: string; backH
   if (!data) return <EmptyState emoji="" title="Staff member not found" description="They may have left the team or the link is out of date." action={<LinkButton href="/dashboard/directory" variant="primary">Back to directory</LinkButton>} />;
 
   const { staff, evaluations, progress, history, links, team, sectionErrors } = data;
+  if (!staff.statistics) return <Card><h1>{staff.displayName}</h1><RoleBadge role={staff.role}/><p>{staff.modId} · {staff.pronouns}</p><p>{staff.bio}</p>{staff.staffSince&&<p>Joined {formatDate(staff.staffSince)}</p>}{staff.birthday&&<p>Birthday {formatDate(staff.birthday)}</p>}{staff.email&&<p>{staff.email}</p>}</Card>;
   const standing = standingMeta(staff.standing);
   const role = ROLE_META[staff.role];
   const completedEvals = evaluations.filter((e) => e.status === "completed");
@@ -234,7 +236,7 @@ export function StaffProfileView({ staffId, backHref }: { staffId: string; backH
 
   const canReviewProfileRecords = canSeePrivateRecords && (me.role === "owner" || (!isSelf && roleRank(me.role) > roleRank(staff.role)));
   const recordsVisible = isSelf || canReviewProfileRecords;
-  const applicationsVisible = isSelf || can("view:staff_applications") || can("view:staff_applications_bypass");
+  const applicationsVisible = isSelf || can("view:staff_applications");
   const tabs: TabItem<Tab>[] = [
     { value: "overview", label: "Overview" },
     ...(canSeeEvaluations ? [{ value: "evaluations" as const, label: "Evaluations", count: sectionErrors.evaluations ? undefined : completedEvals.length }] : []),

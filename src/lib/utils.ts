@@ -1,3 +1,10 @@
+import {canonicalDate,dayKey,displayDate,type DateFormat} from './dates';
+let dateFormat: DateFormat='MM-DD-YYYY';
+export function setDateFormatPreference(format:DateFormat){dateFormat=format;}
+export function localCalendarDate(value:string){
+ const key=dayKey(value); if(!key) return new Date(value);
+ const [year,month,day]=key.split('-').map(Number);const local=new Date(0);local.setFullYear(year,month-1,day);local.setHours(0,0,0,0);return local;
+}
 export function cn(...inputs: Array<string | number | bigint | boolean | null | undefined>): string {
   return inputs.filter((x): x is string => typeof x === "string" && x.length > 0).join(" ");
 }
@@ -52,7 +59,7 @@ const hourOpts = (): { hour: "numeric" | "2-digit"; minute: "2-digit"; hour12?: 
 
 /** Format a time explicitly as 12h or 24h, ignoring the saved interface preference. */
 export function formatClock(input: string | Date, format: "12h" | "24h"): string {
-  const d = typeof input === "string" ? new Date(input) : input;
+  const d = typeof input === "string" ? localCalendarDate(input) : input;
   if (Number.isNaN(d.getTime())) return "—";
   return new Intl.DateTimeFormat(
     "en-US",
@@ -61,8 +68,11 @@ export function formatClock(input: string | Date, format: "12h" | "24h"): string
 }
 
 export function formatDate(input: string | Date, style: DateStyle = "medium"): string {
-  const d = typeof input === "string" ? new Date(input) : input;
+  const d = typeof input === "string" ? localCalendarDate(input) : input;
   if (Number.isNaN(d.getTime())) return "—";
+  if(typeof input==="string" && canonicalDate(input))return displayDate(input,dateFormat);
+  const local = `${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}-${d.getFullYear()}`;
+  if(style!=="time")return displayDate(local,dateFormat)+(style==="datetime"?" "+formatClock(d,timeFormat):"");
   const opts: Record<DateStyle, Intl.DateTimeFormatOptions> = {
     short: { month: "short", day: "numeric" },
     medium: { month: "short", day: "numeric", year: "numeric" },
@@ -76,7 +86,7 @@ export function formatDate(input: string | Date, style: DateStyle = "medium"): s
 }
 
 export function formatRelative(input: string | Date, now = new Date()): string {
-  const d = typeof input === "string" ? new Date(input) : input;
+  const d = typeof input === "string" ? localCalendarDate(input) : input;
   const diff = d.getTime() - now.getTime();
   const abs = Math.abs(diff);
   const future = diff > 0;
@@ -219,8 +229,9 @@ export function zonedTimeToUtc(date: string, time: string, timeZone?: string): D
 
 /** Formats an instant as wall-clock fields in an IANA zone (default: browser zone). */
 export function formatInTimeZone(input: string | Date, timeZone: string | undefined, opts: Intl.DateTimeFormatOptions): string {
-  const d = typeof input === "string" ? new Date(input) : input;
+  const d = typeof input === "string" ? localCalendarDate(input) : input;
   if (Number.isNaN(d.getTime())) return "—";
+  if(typeof input==="string" && canonicalDate(input))return displayDate(input,dateFormat);
   try {
     return new Intl.DateTimeFormat("en-US", { timeZone: timeZone && isValidTimeZone(timeZone) ? timeZone : undefined, ...opts }).format(d);
   } catch {
@@ -230,8 +241,9 @@ export function formatInTimeZone(input: string | Date, timeZone: string | undefi
 
 /** Local YYYY-MM-DD for an instant in the given zone, for <input type="date">. */
 export function dateInputValue(input: string | Date, timeZone?: string): string {
-  const d = typeof input === "string" ? new Date(input) : input;
+  const d = typeof input === "string" ? localCalendarDate(input) : input;
   if (Number.isNaN(d.getTime())) return "";
+  if(typeof input==="string" && canonicalDate(input))return dayKey(input);
   const zone = timeZone && isValidTimeZone(timeZone) ? timeZone : undefined;
   const parts = new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(d);
   const get = (type: string) => parts.find((p) => p.type === type)?.value ?? "";
@@ -240,7 +252,7 @@ export function dateInputValue(input: string | Date, timeZone?: string): string 
 
 /** Local HH:MM for an instant in the given zone, for <input type="time">. */
 export function timeInputValue(input: string | Date, timeZone?: string): string {
-  const d = typeof input === "string" ? new Date(input) : input;
+  const d = typeof input === "string" ? localCalendarDate(input) : input;
   if (Number.isNaN(d.getTime())) return "";
   const zone = timeZone && isValidTimeZone(timeZone) ? timeZone : undefined;
   return new Intl.DateTimeFormat("en-GB", { timeZone: zone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d);

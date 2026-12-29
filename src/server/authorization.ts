@@ -28,7 +28,7 @@ export interface Authorization {
 export async function authorizationFor(actor: AccountRow, cookie: string | null): Promise<Authorization> {
   if (!isRole(actor.rank) || actor.status !== "active") throw new AccessError(403, "forbidden", "Account access is unavailable.");
   const rows = await getDb().select().from(permissionOverrides);
-  const overrides = rows.map((r) => ({ ...r, updatedAt: r.updatedAt.toISOString() })) as PermissionOverride[];
+  const overrides = rows.map((r) => ({ ...r, permissionGrantedAt: r.permissionGrantedAt?.toISOString() ?? null, updatedAt: r.updatedAt.toISOString() })) as PermissionOverride[];
   const identity = (a: AccountRow) => ({ id: a.id, role: a.rank as Role, status: a.status });
   const actorCan = (p: Permission) => evaluatePermission(identity(actor), p, overrides);
 

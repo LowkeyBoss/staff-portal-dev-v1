@@ -106,6 +106,7 @@ export const PATCH = protectedEndpoint(async (request) => {
   const body = await jsonObject(request);
   noClientTime(body);
   const row = await findRow(body.id);
+  if((row.status==='archived'||body.status==='archived'||(row.status==='published'&&body.status==='draft'))&&(auth.actor.rank!=='owner'||auth.impersonationMode))throw new AccessError(403,'forbidden','Owner required.');
   const patch: Partial<typeof changelogEntries.$inferInsert> = { updatedAt: new Date() };
   if (body.title !== undefined) patch.title = safeText(body.title, "Title", 140, true)!;
   if (body.description !== undefined) patch.summary = safeText(body.description, "Description", 4000, true)!;
@@ -144,6 +145,7 @@ export const PATCH = protectedEndpoint(async (request) => {
 
 export const DELETE = protectedEndpoint(async (request) => {
   const auth = await authorize(request, "manage:changelog", { mutation: true });
+  if(auth.actor.rank!=="owner"||auth.impersonationMode)throw new AccessError(403,"forbidden","Owner required.");
   const row = await findRow(new URL(request.url).searchParams.get("id"));
   await getDb().transaction(async (tx) => {
     const [deleted] = await tx.delete(changelogEntries).where(eq(changelogEntries.id, row.id)).returning({ id: changelogEntries.id });

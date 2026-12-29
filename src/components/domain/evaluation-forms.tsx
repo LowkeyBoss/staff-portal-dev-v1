@@ -1,4 +1,5 @@
 "use client";
+import {canonicalDate} from "@/lib/dates";
 
 import { useEffect, useState, type FormEvent } from "react";
 import type { Evaluation, EvaluationScores, StaffMember } from "@/lib/types";
@@ -41,7 +42,7 @@ export function ScheduleEvaluationModal({ open, onClose, staff, initialStaffId, 
     if (period.trim().length < 3) return setError("Give the evaluation a period name.");
     setBusy(true);
     try {
-      const created = await evaluationService.schedule({ staffId, evaluatorId: me.id, date: new Date(`${date}T17:00:00`).toISOString(), period: period.trim() });
+      const created = await evaluationService.schedule({ staffId, evaluatorId: me.id, date: canonicalDate(date,"YYYY-MM-DD")!, period: period.trim() });
       toast.success("Evaluation scheduled", `${staff.find((s) => s.id === staffId)?.displayName} has been notified.`);
       onScheduled(created);
       onClose();

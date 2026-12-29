@@ -11,19 +11,20 @@
  */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { counting } from "./helpers/dom.mjs";
-import { renderPortalComponent, portalLoader } from "./helpers/portal-harness.mjs";
+import { counting, serviceRegistry } from "./helpers/dom.mjs";
+import { renderPortalComponent } from "./helpers/portal-harness.mjs";
 
 const PROFILE_FILE = "src/components/domain/staff-profile-view.tsx";
 
-async function signIn(services) {
-  await services.authService.login("carlos", "pridehaven", false);
+async function signedInServices() {
+  const {services, load} = serviceRegistry();
+  await services.authService.login("carlos", load("src/config/app.config.ts").APP_CONFIG.auth.demoPassword, false);
+  return services;
 }
 
 /** Mounts the profile view with a counting applications service and opens its Applications tab. */
 async function openProfile({ staffId, can = () => true, readOnly = false, open = true }) {
-  const base = portalLoader({}).services;
-  await signIn(base);
+  const base = await signedInServices();
   const counts = {};
   const services = { ...base, applicationsService: counting("applications", base.applicationsService, counts) };
   const rendered = await renderPortalComponent(PROFILE_FILE, "StaffProfileView", {
@@ -88,8 +89,7 @@ test("Applications tab shows the empty state for a member with no linked respons
 test("Applications tab explains a privacy refusal instead of loading forever", async () => {
   // The service refuses with the documented privacy code when the profile owner
   // has not opted in and the viewer has no audited bypass permission.
-  const base = portalLoader({}).services;
-  await base.authService.login("carlos", "pridehaven", false);
+  const base = await signedInServices();
   const counts = {};
   const refused = new Error("This staff member has not enabled application history on their profile.");
   refused.code = "privacy_restricted";

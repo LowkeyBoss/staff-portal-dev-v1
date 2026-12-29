@@ -40,6 +40,9 @@ function login(staffId) {
   else window.localStorage.setItem("ph.session", JSON.stringify({ userId: staffId }));
 }
 
+async function authorizeAuthor(){
+  login(null);for(const permission of ['publish:own_resources','restore:resource_versions'])await services.permissionsService.setOverride({scope:'user',target:'PH-0005',permission,effect:'allow'},'PH-0001');
+}
 function uniq(prefix) {
   return `${prefix}-${Math.random().toString(36).slice(2, 8)}`;
 }
@@ -108,9 +111,9 @@ test("only handbook managers work on the handbook, regardless of authorship", as
   const chapters = await handbookService.list();
   const intro = chapters[0];
   // The management get is scoped out for him, but he can still READ the chapter.
-  await denied(() => admin.saveDraft(intro.id, { description: "Nice try" }), "senior mod must not edit handbook drafts");
-  await denied(() => admin.publish(intro.id), "senior mod must not publish handbook");
-  await denied(() => admin.create({ type: "handbook", title: "Nope" }), "senior mod must not create handbook chapters");
+  await denied(() => admin.saveDraft(intro.id, { description: "Nice try" }), "reader must not edit handbook drafts");
+  await denied(() => admin.publish(intro.id), "reader must not publish handbook");
+  await denied(() => admin.create({ type: "handbook", title: "Nope" }), "reader must not create handbook chapters");
   // And a Senior Moderator cannot even open the management list for handbooks.
   await denied(() => admin.list("handbook"), "list requires the handbook manager");
   assert.equal(chapters.length, 12);
@@ -118,6 +121,7 @@ test("only handbook managers work on the handbook, regardless of authorship", as
 });
 
 test("resource lifecycle: author publishes own work; collaborators cannot", async () => {
+  await authorizeAuthor();
   login("PH-0005"); // Mora, Senior Moderator
   const created = await admin.create({
     type: "resource", title: "Mora Test Guide", description: "Behavioral test resource.",
@@ -217,6 +221,7 @@ test("chapter reordering persists and stays stable across reads", async () => {
 });
 
 test("renaming a slug keeps the old address working", async () => {
+  await authorizeAuthor();
   login("PH-0005");
   const created = await admin.create({ type: "resource", title: "Renamed Guide", description: "slug redirect test", category: "guides", content: "Body." });
   const oldSlug = created.slug;
@@ -237,6 +242,7 @@ test("renaming a slug keeps the old address working", async () => {
 });
 
 test("restoring historical content makes that existing version current without adding history", async () => {
+  await authorizeAuthor();
   login("PH-0005");
   const created = await admin.create({ type: "resource", title: "Restore Test", description: "history test", category: "guides", content: "## V1\n\nOriginal body." });
   const firstPublished = await admin.publish(created.id, { changeSummary: "v1" });
@@ -262,7 +268,7 @@ test("restoring historical content makes that existing version current without a
   login(null);
 });
 
-test("calendar management: admins create events; seniors cannot", async () => {
+test("calendar management: admins create events; readers cannot", async () => {
   login("PH-0002"); // Amai, Administrator
   const created = await calendarService.createEvent({
     title: "Behavioral Test Meeting",
@@ -282,10 +288,10 @@ test("calendar management: admins create events; seniors cannot", async () => {
   await calendarService.setEventArchived(created.id, false);
   assert.ok((await calendarService.listEvents("reader")).some((e) => e.id === created.id));
 
-  login("PH-0007"); // Bip, Senior Moderator — reader-only calendar access
-  await denied(() => calendarService.createEvent({ title: "Nope", type: "meeting", start: new Date().toISOString() }), "senior mod must not create calendar events");
-  await denied(() => calendarService.updateEvent(created.id, { title: "Nope" }), "senior mod must not edit calendar events");
-  await denied(() => calendarService.setEventArchived(created.id, true), "senior mod must not archive calendar events");
+  login("PH-0019"); // Junior Moderator — reader-only calendar access
+  await denied(() => calendarService.createEvent({ title: "Nope", type: "meeting", start: new Date().toISOString() }), "reader must not create calendar events");
+  await denied(() => calendarService.updateEvent(created.id, { title: "Nope" }), "reader must not edit calendar events");
+  await denied(() => calendarService.setEventArchived(created.id, true), "reader must not archive calendar events");
   assert.ok((await calendarService.listEvents("reader")).some((e) => e.id === created.id), "readers keep calendar access");
 
   login("PH-0002");
@@ -328,7 +334,7 @@ test("article-manager scope: oversight list shows every document with metadata",
   }
   // A Senior Moderator is not in scope for the handbook management list.
   login("PH-0008");
-  await denied(() => admin.list("handbook"), "senior mod must not list handbook manager content");
+  await denied(() => admin.list("handbook"), "reader must not list handbook manager content");
   const mine = await admin.list("resource");
   assert.ok(mine.every((r) => r.authorId === "PH-0008" || r.collaborators.some((c) => c.staffId === "PH-0008")),
     "resource list must be scoped to mine + collaborating without manage:resources");

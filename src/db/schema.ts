@@ -101,6 +101,7 @@ export const permissionOverrides = pgTable(
     /** Role key or staff id. */
     target: text("target").notNull(),
     permission: text("permission").notNull(),
+    permissionGrantedAt: timestamp("permission_granted_at", { withTimezone: true }),
     /** allow | deny */
     effect: text("effect").notNull(),
     note: text("note"),

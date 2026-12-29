@@ -97,6 +97,11 @@ export const mockSettingsService: SettingsService = {
     commit();
   },
 
+  async saveDateFormat(dateFormat) {
+    requireDemoNotImpersonating();requireDemoPermission('manage:own_profile');
+    const id=currentUserId();if(!id) throw new Error('Sign in before changing date format.');
+    const all=readAll();all[id]={...(all[id]??blank()),dateFormat,updatedAt:nowIso()};writeAll(all);
+  },
   async saveLanguage(language: string) {
     const id = currentUserId();
     if (!id) return;
@@ -238,7 +243,7 @@ export const mockBackgroundsService: BackgroundsService = {
 };
 
 function blank(): DemoSettings {
-  return { language: "en", appearance: DEFAULT_APPEARANCE, notifications: { announcements: true, evaluations: true, training: true, birthdays: true, requests: true, security: true }, theme: "dark", accentId: "pride", accentCustom: null, paletteId: "midnight", paletteCustom: null, updatedAt: nowIso() };
+  return { dateFormat:"MM-DD-YYYY", language: "en", appearance: DEFAULT_APPEARANCE, notifications: { announcements: true, evaluations: true, training: true, birthdays: true, requests: true, security: true }, theme: "dark", accentId: "pride", accentCustom: null, paletteId: "midnight", paletteCustom: null, updatedAt: nowIso() };
 }
 
 /**

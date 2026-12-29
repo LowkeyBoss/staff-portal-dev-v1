@@ -12,7 +12,7 @@ const video = "https://example.org/account-film.mp4";
 /** Run the real theme, auth, login, public backdrop and dashboard renderer
  * together; only Next routing/icons are stubbed. Route changes keep the root
  * ThemeProvider mounted, exactly as they do in the application. */
-function scenario(services, initialRoute = "/") {
+function scenario(services, config, initialRoute = "/") {
   let navigate = () => {};
   let dashboardTheme = null;
   const router = { replace: (path) => navigate(path), push: (path) => navigate(path), back() {}, refresh() {} };
@@ -21,6 +21,7 @@ function scenario(services, initialRoute = "/") {
     "next/link": ({ children, ...props }) => React.createElement("a", props, children),
     "lucide-react": iconStub(),
     "@/services": services,
+    "@/config/app.config": config,
   } });
   const theme = load("src/providers/theme-provider.tsx");
   const { AuthProvider, useAuth } = load("src/providers/auth-provider.tsx");
@@ -89,7 +90,8 @@ test("direct unauthenticated Login/Home and 404 ignore cached account background
   const rootLayout = readFileSync(new URL("../src/app/layout.tsx", import.meta.url), "utf8");
   assert.doesNotMatch(rootLayout, /K\.appearance/,
     "the all-routes pre-hydration script must not apply account appearance to public HTML");
-  const { services } = serviceRegistry();
+  const { services, load: serviceLoad } = serviceRegistry();
+  const config = serviceLoad("src/config/app.config.ts");
   for (const [mode, reduced] of [["dark", false], ["light", true]]) {
     const dom = browserDom("https://portal.test/");
     let r;
@@ -105,14 +107,14 @@ test("direct unauthenticated Login/Home and 404 ignore cached account background
       dom.window.matchMedia = (query) => ({ matches: reduced && query === "(prefers-reduced-motion: reduce)", media: query,
         addEventListener() {}, removeEventListener() {} });
       const observed = { ...services, settingsService: { ...services.settingsService, load: async () => { loads++; return null; } } };
-      const direct = scenario(observed, "/dashboard");
+      const direct = scenario(observed, config, "/dashboard");
       protectedAttempt = await mount(React.createElement(direct.App), { settleMs: 180, steps: 2 });
       assert.equal(protectedAttempt.container.querySelector("[data-dashboard]"), null, "unauthenticated portal content stays hidden");
       assert.equal(protectedAttempt.html().includes(image) || protectedAttempt.html().includes(video), false);
       assert.equal(loads, 0, "direct unauthenticated portal access never fetches appearance");
       await protectedAttempt.unmount();
       protectedAttempt = null;
-      const app = scenario(observed);
+      const app = scenario(observed, config);
       r = await mount(React.createElement(app.App), { settleMs: 300, steps: 3 });
       assertPublic(r, dom, app.LOGIN_BACKGROUND.images, [image, video]);
       assert.equal(loads, 0, "public route never loads account settings, even with a cached owner");
@@ -147,12 +149,13 @@ test("login/logout cycles keep account library, custom, GIF, video and saved pre
   const pause = prototype.pause;
   prototype.play = () => Promise.resolve();
   prototype.pause = () => {};
-  const { services } = serviceRegistry();
+  const { services, load: serviceLoad } = serviceRegistry();
+  const config = serviceLoad("src/config/app.config.ts");
   let loads = 0;
   const observed = { ...services, settingsService: { ...services.settingsService,
     load: async () => { loads++; return services.settingsService.load(); },
   } };
-  let app = scenario(observed);
+  let app = scenario(observed, config);
   let r;
   try {
     r = await mount(React.createElement(app.App), { settleMs: 180, steps: 2 });
@@ -225,7 +228,7 @@ test("login/logout cycles keep account library, custom, GIF, video and saved pre
     assert.ok(await r.waitFor(() => r.html().includes(savedUrl)));
     await r.unmount();
     r = null;
-    app = scenario(observed, "/dashboard");
+    app = scenario(observed, config, "/dashboard");
     r = await mount(React.createElement(app.App), { settleMs: 300, steps: 3 });
     assert.ok(await r.waitFor(() => r.html().includes(savedUrl)), "protected-route refresh restores the saved background");
     assert.equal(dom.window.localStorage.getItem("ph.appearance-owner"), "PH-0001");
@@ -243,7 +246,8 @@ test("login/logout cycles keep account library, custom, GIF, video and saved pre
 
 test("sign-out clears the rendered appearance before the network finishes and ignores late loads or another user's cache", async () => {
   const dom = browserDom("https://portal.test/");
-  const { services } = serviceRegistry();
+  const { services, load: serviceLoad } = serviceRegistry();
+  const config = serviceLoad("src/config/app.config.ts");
   const pendingLoads = [];
   let releaseLogout;
   const observed = { ...services,
@@ -257,7 +261,7 @@ test("sign-out clears the rendered appearance before the network finishes and ig
       },
     },
   };
-  const app = scenario(observed);
+  const app = scenario(observed, config);
   let r;
   try {
     dom.window.localStorage.setItem("ph.appearance-owner", "PH-0002");

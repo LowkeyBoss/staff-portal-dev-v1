@@ -70,10 +70,10 @@ test("profile history checks impersonation, permission, and consent before query
   const historyAt = profileRoute.indexOf("await getApplicationProfileHistory(id)");
   const auditAt = profileRoute.indexOf("await recordApplicationHistoryRead(auth, id, access)");
   assert.ok(authorizeAt >= 0 && historyAt > authorizeAt && auditAt > historyAt, "authorization must precede response reads, which must be audited");
-  assert.match(profileRoute, /if \(auth\.actor\.id !== id\) assertPermission\(auth, "view:directory"\)/);
+  assert.ok(profileRoute.indexOf("await loadAccount(id)") > authorizeAt, "do not disclose even target existence before authorizing history access");
   assert.match(service, /authorizeApplicationHistory[\s\S]*?if \(auth\.impersonating\) throw new AccessError\(403, "impersonation_read_only"/);
   assert.match(service, /const bypass = auth\.permissions\.includes\("view:staff_applications_bypass"\)/);
-  assert.match(service, /!auth\.permissions\.includes\("view:staff_applications"\) && !bypass/);
+  assert.match(service, /!auth\.permissions\.includes\("view:staff_profile"\) \|\| !auth\.permissions\.includes\("view:staff_applications"\)/);
   assert.match(service, /if \(!privacy\.showHistory\) throw new AccessError\(403, "privacy_restricted"/);
   assert.match(service, /const action = access === "bypass" \? "application\.history_viewed_bypass"/);
   assert.match(service, /Reads are audited but never include names, emails or answers/);
@@ -82,11 +82,12 @@ test("profile history checks impersonation, permission, and consent before query
   assert.match(mockService, /formId: submission\.formId/);
   assert.match(mockService, /presentApplicationAnswer\(question, submission\.answers\[question\.id\]\)/);
 
-  assert.match(privacyRoute, /authorize\(request, "view:profile"\)/);
-  // Privacy route now supports master impersonation: normal hides, master shows subject's setting.
+  assert.match(privacyRoute, /authorize\(request, "view:settings"\)/);
+  // A permission to impersonate is never consent to change the subject's privacy.
   assert.match(privacyRoute, /getOwnApplicationPrivacy/);
   assert.match(privacyRoute, /setOwnApplicationPrivacy/);
-  assert.match(privacyRoute, /impersonationMode/);
+  assert.match(privacyRoute, /auth\.impersonating \|\| auth\.invalidImpersonation/);
+  assert.match(privacyRoute, /authorize\(request, "manage:application_privacy", \{ mutation: true/);
   assert.match(privacyRoute, /showHistory: false/);
   assert.doesNotMatch(privacyRoute, /body\.staffId|body\.targetId|query.*staffId/i);
 });
@@ -101,7 +102,10 @@ test("Global Permissions Manager and read-only permission views share the regist
   assert.match(managerRoute, /authorize\(request, "manage:permissions"\)/);
   assert.match(managerRoute, /!isPermission\(permission\)/);
   assert.match(effectiveRoute, /PERMISSION_CATALOG/);
-  assert.match(managerPage, /PERMISSION_CATALOG\.map/);
+  assert.match(managerPage,/ManagerPolicyPanel/);
+  const panel=await read('src/components/domain/manager-policy.tsx');
+  assert.match(panel,/policy.catalog.map/);
+  assert.match(await read('src/services/api/permissions.ts'),/apiRequest<unknown>\('\/permissions',init\)/);
   assert.match(settingsPage, /permissionCatalog\.map/);
   for (const permission of [
     "view:application_forms", "create:application_forms", "edit:application_forms", "publish:application_forms",

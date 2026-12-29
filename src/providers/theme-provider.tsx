@@ -12,6 +12,8 @@ import { setSessionMedia } from "@/lib/media-session";
 import { translate } from "@/lib/i18n";
 import { darken, isHex, lighten, readableAccent, shiftHue } from "@/lib/color";
 import { setTimeFormatPreference } from "@/lib/utils";
+import {setDateFormatPreference} from "@/lib/utils";
+import {type DateFormat} from "@/lib/dates";
 import { settingsService } from "@/services";
 
 export type ThemeMode = "dark" | "light" | "system";
@@ -44,6 +46,7 @@ export interface ThemeContextValue {
   reduceMotion: boolean;
   setReduceMotion(v: boolean): void;
 
+  dateFormat:DateFormat; setDateFormat(value:DateFormat):Promise<void>;
   language: string;
   setLanguage(code: string): void;
 }
@@ -140,6 +143,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const saveQueue = useRef<Promise<void>>(Promise.resolve());
   // Language always starts as English so server rendered markup and the first
   // client render match exactly; the saved preference applies right after mount.
+  const [dateFormat,setFormatState]=useState<DateFormat>("MM-DD-YYYY");
+  const adoptFormat=(format:DateFormat)=>{setDateFormatPreference(format);setFormatState(format);};
   const [language, setLanguageState] = useState<string>("en");
 
   const accent = useMemo<AccentDef>(() => {
@@ -168,6 +173,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       setAccentCustom(remote.accentCustom ?? null);
       if (remote.paletteId) setPaletteId(remote.paletteId);
       setPaletteCustom(remote.paletteCustom ?? null);
+      adoptFormat(remote.dateFormat??"MM-DD-YYYY");
       if (remote.language) setLanguageState(remote.language);
     }).catch((cause: unknown) => {
       if (activeAppearanceAccount.current !== accountId || request !== loadSequence.current) return;
@@ -181,6 +187,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   const activateAppearance = useCallback((accountId: string) => {
     if (!accountId || activeAppearanceAccount.current === accountId) return;
+    adoptFormat("MM-DD-YYYY");
     activeAppearanceAccount.current = accountId;
     ++appearanceSession.current;
     ++loadSequence.current;
@@ -197,6 +204,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   const deactivateAppearance = useCallback(() => {
     if (activeAppearanceAccount.current === null) return;
+    adoptFormat("MM-DD-YYYY");
     activeAppearanceAccount.current = null;
     ++appearanceSession.current;
     ++loadSequence.current;
@@ -332,6 +340,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     if (accountId === activeAppearanceAccount.current && version === appearanceVersion.current) adoptAppearance(next);
   }, [adoptAppearance, persistAppearance]);
   const setReduceMotion = useCallback((v: boolean) => setAppearance({ reduceMotion: v }), [setAppearance]);
+  const setDateFormat=useCallback(async(value:DateFormat)=>{const id=activeAppearanceAccount.current;if(!id)return;await settingsService.saveDateFormat(value);if(id===activeAppearanceAccount.current)adoptFormat(value);},[]);
   const setLanguage = useCallback((code: string) => {
     write(APP_CONFIG.storage.language, code);
     setLanguageState(code);
@@ -339,8 +348,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo<ThemeContextValue>(
-    () => ({ theme, resolvedTheme, setTheme, accentId, accentCustom, accent, setAccent, paletteId, paletteCustom, setPalette, appearance, activateAppearance, deactivateAppearance, setAppearance, saveAppearance, adoptAppearance, reduceMotion: appearance.reduceMotion, setReduceMotion, language, setLanguage }),
-    [theme, resolvedTheme, setTheme, accentId, accentCustom, accent, setAccent, paletteId, paletteCustom, setPalette, appearance, activateAppearance, deactivateAppearance, setAppearance, saveAppearance, adoptAppearance, setReduceMotion, language, setLanguage],
+    () => ({ theme, resolvedTheme, setTheme, accentId, accentCustom, accent, setAccent, paletteId, paletteCustom, setPalette, appearance, activateAppearance, deactivateAppearance, setAppearance, saveAppearance, adoptAppearance, reduceMotion: appearance.reduceMotion, setReduceMotion, dateFormat, setDateFormat, language, setLanguage }),
+    [theme, resolvedTheme, setTheme, accentId, accentCustom, accent, setAccent, paletteId, paletteCustom, setPalette, appearance, activateAppearance, deactivateAppearance, setAppearance, saveAppearance, adoptAppearance, setReduceMotion, dateFormat, setDateFormat, language, setLanguage],
   );
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }

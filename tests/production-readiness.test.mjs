@@ -293,7 +293,7 @@ test("Owner is protected from accidental lockout via impersonation", async () =>
   assert.match(impersonationRoute, /Owner accounts cannot be impersonated/);
   // Owner-only permissions are non-delegable
   assert.match(perms, /OWNER_ONLY/);
-  assert.ok(perms.includes("manage:permissions"));
+  assert.ok(load("src/lib/permissions.ts").OWNER_ONLY.includes("manage:permissions"));
 });
 
 test("production readiness: no demo data in production paths, proper persistence", async () => {

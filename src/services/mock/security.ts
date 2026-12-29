@@ -160,7 +160,7 @@ function stripIp<T extends Record<string, unknown>>(row: T): T {
 export const mockAdminSessions = {
   async listAll(): Promise<AdminSessionsSnapshot> {
     await delay(0.5);
-    requireDemoPermission("view:sessions");
+    requireDemoPermission("view:admin_sessions");
     const state = getState();
     const accounts = permittedAccounts();
     const me = actor();
@@ -200,14 +200,14 @@ export const mockAdminSessions = {
         }),
       ),
       sessions: clone(sessions),
-      canManage: can("manage:sessions"),
+      canManage: can("manage:admin_sessions"),
       canViewIp: can("view:ip_details"),
     };
   },
 
   async revokeForAccount(sessionId: string): Promise<void> {
     await delay();
-    requireDemoPermission("manage:sessions");
+    requireDemoPermission("manage:admin_sessions");
     const state = getState();
     const target = state.sessions.find((s) => s.id === sessionId);
     if (!target) throw new DemoAccessError("Session not found.");
@@ -228,7 +228,7 @@ export const mockAdminSessions = {
 
   async revokeAccountSessions(staffId: string): Promise<number> {
     await delay();
-    requireDemoPermission("manage:sessions");
+    requireDemoPermission("manage:admin_sessions");
     assertCeiling(staffId);
     const state = getState();
     const doomed = state.sessions.filter((s) => ownerOf(s) === staffId && !s.current);

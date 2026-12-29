@@ -1,5 +1,6 @@
 import { newestHistoryFirst } from "@/lib/staff-governance";
-import { assertDemoCeiling, demoActor, requireDemoPermission } from "./security";
+import { mockSessionService } from "./governance";
+import { can, DemoAccessError, assertDemoCeiling, demoActor, requireDemoPermission } from "./security";
 import type { Role, StaffMember } from "@/lib/types";
 import { assignableRoles, compareStaff, ROLE_META, ROLE_ORDER, STANDING_META, STANDING_ORDER, roleRank } from "@/lib/permissions";
 import { meetsRankRequirement } from "@/lib/training";
@@ -11,8 +12,21 @@ import { clone, commit, delay, findStaff, getState, nowIso, pushActivity, pushHi
 const bannerUrl = (seed: string) => `https://api.dicebear.com/9.x/shapes/svg?seed=${encodeURIComponent(seed)}&backgroundColor=c0aede,b6e3f4,ffd5dc,d1d4f9,ffdfbf,ffedb8`;
 const avatarUrl = (seed: string) => `https://api.dicebear.com/9.x/notionists-neutral/svg?seed=${encodeURIComponent(seed)}&backgroundType=gradientLinear&backgroundColor=c0aede,b6e3f4,ffd5dc,d1d4f9,ffdfbf`;
 
+function roster(s:StaffMember,directory:boolean) {
+ const self=s.id===demoActor().id;
+ if(!directory&&self)return clone(s);
+ if(!directory&&!can('view:staff_profile'))throw new DemoAccessError('Staff profile is restricted.');
+ const {id,displayName,modId,avatar,role,status,pronouns}=s;
+ const v:Partial<StaffMember>={id,displayName,modId,avatar,role,status,pronouns};
+ if(can('view:staff_profile')) Object.assign(v,{bio:s.bio,staffSince:s.staffSince,banner:s.banner,createdAt:s.createdAt,updatedAt:s.updatedAt});
+ if(can('view:staff_contact'))Object.assign(v,{email:s.email,discordUsername:s.discordUsername,discordId:s.discordId});
+ if(can('view:staff_private'))Object.assign(v,{timezone:s.timezone,username:s.username,standing:s.standing,standingHistory:s.standingHistory,standingScore:s.standingScore,statistics:s.statistics,trainingProgress:s.trainingProgress,account:{status:s.account.status,statusSince:s.account.statusSince}});
+ if(self||demoActor().role==='owner'||can('view:birthdays')&&s.birthdayVisible)Object.assign(v,{birthday:s.birthday,birthYear:s.birthYear,birthdayVisible:s.birthdayVisible});
+ return clone(v) as StaffMember;
+}
 export const mockStaffService: StaffService = {
   async list(filters = {}) {
+    requireDemoPermission("view:staff_directory");
     await delay();
     const q = filters.query?.trim().toLowerCase();
     return clone(
@@ -22,14 +36,14 @@ export const mockStaffService: StaffService = {
         if (filters.status && filters.status !== "all" && s.status !== filters.status) return false;
         if (q && !`${s.displayName} ${s.username} ${s.id} ${ROLE_META[s.role].label}`.toLowerCase().includes(q)) return false;
         return true;
-      }),
+      }).map(s=>roster(s,true)),
     ).sort(compareStaff);
   },
 
   async getById(id) {
     await delay(0.8);
     const s = findStaff(id);
-    return s ? clone(s) : null;
+    return s ? roster(s,false) : null;
   },
 
   async getHistory(staffId) {
@@ -130,18 +144,7 @@ export const mockStaffService: StaffService = {
     return clone(s);
   },
 
-  async remove(staffId, actorId, note) {
-    requireDemoPermission("manage:staff");
-    assertDemoCeiling(staffId, "remove");
-    await delay();
-    const state = getState();
-    const s = findStaff(staffId);
-    if (!s) throw new Error("Staff member not found.");
-    state.staff = state.staff.filter((m) => m.id !== staffId);
-    pushHistory({ staffId, actorId, type: "removed", from: s.role, to: null, note: note || "Removed from the staff team." });
-    pushActivity(staffId, "leave", `${s.displayName} was removed from the staff team`, "/dashboard/history");
-    commit();
-  },
+  async remove(staffId,actorId,note){await mockSessionService.setAccountStatus(staffId,'terminated',note,actorId);},
 
   async add(input, actorId) {
     // New members must be strictly below the actor's own rank.
@@ -151,28 +154,31 @@ export const mockStaffService: StaffService = {
     const state = getState();
     const username = input.username.trim().toLowerCase();
     if (state.staff.some((s) => s.username === username)) throw new Error("A staff member with that website username already exists.");
-    if (state.staff.some((s) => s.discordUsername.toLowerCase() === input.discordUsername.trim().toLowerCase())) throw new Error("A staff member with that Discord username already exists.");
-    if (!/^\d{15,20}$/.test(input.discordId.trim())) throw new Error("Discord ID must be the 15–20 digit snowflake from the member's profile.");
+    const discordUsername = input.discordUsername?.trim() || null;
+    const discordId = input.discordId?.trim() || null;
+    if (!!discordUsername !== !!discordId) throw new Error("Provide both Discord fields or neither.");
+    if (discordId && !/^\d{15,20}$/.test(discordId)) throw new Error("Discord ID must be a 15–20 digit snowflake.");
+    if (discordId && state.staff.some((s) => s.discordId === discordId)) throw new Error("That Discord ID is already linked.");
     if (input.tempPassword.length < 10) throw new Error("Temporary password must be at least 10 characters.");
     const nextNumber = Math.max(...state.staff.map((s) => Number(s.id.replace("PH-", "")) || 0), 19) + 1;
     const id = `PH-${String(nextNumber).padStart(4, "0")}`;
     const member: StaffMember = {
       id,
       modId: id,
-      discordId: input.discordId.trim(),
-      discordUsername: input.discordUsername.trim(),
+      discordId,
+      discordUsername,
       username,
       displayName: input.displayName.trim(),
-      email: input.email?.trim() || `${username}@pridehaven.gg`,
+      email: input.email?.trim() || "",
       avatar: input.avatar?.trim() || avatarUrl(input.displayName),
       banner: input.banner?.trim() || bannerUrl(input.displayName),
       account: { status: "active", statusReason: null, statusSince: null, tokenVersion: 1, mustChangePassword: true },
       pronouns: input.pronouns,
       role: input.role as Role,
       status: "active",
-      staffSince: nowIso(),
-      birthday: "01-01",
-      birthYear: null,
+      staffSince: input.staffSince,
+      birthday: input.birthday,
+      birthYear: input.birthYear ?? null,
       birthdayVisible: false,
       timezone: input.timezone,
       bio: "New to the team; bio coming soon.",

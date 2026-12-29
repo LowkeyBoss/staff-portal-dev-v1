@@ -1,4 +1,5 @@
 "use client";
+import {canonicalDate,dayKey,utcDay} from "@/lib/dates";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CalendarCog, CalendarPlus, CalendarX2, Clock, Copy, MapPin, Pencil, Trash2 } from "lucide-react";
@@ -106,14 +107,14 @@ function CalendarManager() {
       event: null,
     });
     // Pre-fill the create form with the event's values one week later.
-    const week = new Date(new Date(event.start).getTime() + 7 * 86_400_000);
+    const plusWeek=(value:string)=>{const next=new Date(Date.parse(event.allDay?dayKey(value)+"T12:00:00Z":value)+7*86400000);return event.allDay?utcDay(next):next.toISOString()};
     setEditor({
       event: {
         ...event,
         id: "",
         title: `${event.title} (copy)`,
-        start: week.toISOString(),
-        end: event.end ? new Date(new Date(event.end).getTime() + 7 * 86_400_000).toISOString() : null,
+        start: plusWeek(event.start),
+        end: event.end ? plusWeek(event.end) : null,
         archivedAt: null,
       },
     });
@@ -301,13 +302,14 @@ function EventEditorModal({
       setError("Choose a date.");
       return;
     }
-    const start = zonedTimeToUtc(date, allDay ? "09:00" : startTime, timezone);
-    if (!start) {
+    const day=canonicalDate(date,"YYYY-MM-DD");
+    const start = allDay?null:zonedTimeToUtc(date,startTime,timezone);
+    if (allDay?!day:!start) {
       setError("That date or time is not valid.");
       return;
     }
     const end = !allDay && endTime ? zonedTimeToUtc(date, endTime, timezone) : null;
-    if (end && end.getTime() < start.getTime()) {
+    if (end && start && end.getTime() < start.getTime()) {
       setError("The end time cannot be before the start time.");
       return;
     }
@@ -315,7 +317,7 @@ function EventEditorModal({
       title: title.trim(),
       type,
       description,
-      start: start.toISOString(),
+      start: allDay?day!:start!.toISOString(),
       end: end ? end.toISOString() : null,
       allDay,
       location: location.trim() || null,

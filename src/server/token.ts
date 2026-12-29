@@ -1,5 +1,5 @@
 import "server-only";
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { randomBytes, createHmac, timingSafeEqual } from "node:crypto";
 import { APP_CONFIG } from "@/config/app.config";
 import type { AuthTokenClaims, LoginErrorCode } from "@/lib/types";
 
@@ -10,13 +10,14 @@ import type { AuthTokenClaims, LoginErrorCode } from "@/lib/types";
  * In production AUTH_SECRET must be provided (Vercel env var). It is never exposed to
  * the client bundle — this module is server-only.
  */
+let ephemeralDevKey: string | undefined;
 export function getSecret(): string {
   const secret = process.env.AUTH_SECRET;
   if (secret && secret.length >= 32) return secret;
   if (APP_CONFIG.environment === "production") {
     throw new Error("AUTH_SECRET (min 32 chars) must be set in production.");
   }
-  return "pridehaven-development-secret-do-not-use-in-production";
+  return ephemeralDevKey ??= randomBytes(32).toString("base64url");
 }
 
 /* ------------------------------------------------------------------ */

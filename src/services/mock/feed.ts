@@ -1,9 +1,10 @@
 import type { Announcement, CalendarEvent, CalendarEventType } from "@/lib/types";
-import { daysUntilBirthday, nextBirthday, uid } from "@/lib/utils";
+import {canonicalDate,parseInstant,temporalKey} from "@/lib/dates";
+import {localCalendarDate, uid } from "@/lib/utils";
 import { EVENT_TYPE_META } from "@/config/event-meta";
 import type { AnnouncementService, CalendarEventInput, CalendarService, DashboardService, NotificationService } from "../types";
 import { clone, commit, delay, findStaff, getState, nowIso, pushActivity, pushAudit, pushNotification } from "./store";
-import { demoActor, requireDemoPermission } from "./security";
+import { requireDemoNotImpersonating,demoActor, requireDemoPermission } from "./security";
 
 export const mockAnnouncementService: AnnouncementService = {
   async list() {
@@ -60,22 +61,9 @@ export const mockNotificationService: NotificationService = {
   },
 };
 
-/** Birthdays become calendar events for the current and next year.
- *  Members without a shared birthday (empty value) are skipped. */
-function birthdayEvents(): CalendarEvent[] {
-  const year = new Date().getFullYear();
-  return getState().staff.filter((s) => s.birthdayVisible && s.birthday).flatMap((s) => {
-    const [m, d] = s.birthday.split("-").map(Number);
-    return [year - 1, year, year + 1].map((y) => {
-      const date = new Date(y, (m ?? 1) - 1, d ?? 1, 0, 0, 0, 0);
-      return { id: `BD-${s.id}-${y}`, title: `${s.displayName}'s birthday `, type: "birthday" as const, start: date.toISOString(), end: null, allDay: true, description: s.birthYear ? `Turning ${y - s.birthYear}` : "Happy birthday!", location: null, relatedStaffId: s.id };
-    });
-  });
-}
-
 function allEvents(): CalendarEvent[] {
-  // Reader scope never includes archived events; birthdays are synthesized.
-  return [...clone(getState().calendar).filter((e) => !e.archivedAt), ...birthdayEvents()].sort((a, b) => a.start.localeCompare(b.start));
+  requireDemoPermission('view:calendar');
+  return clone(getState().calendar.filter(e=>!e.archivedAt)).sort((a,b)=>temporalKey(a.start).localeCompare(temporalKey(b.start))||a.id.localeCompare(b.id));
 }
 
 /** Categories are validated against the same EVENT_TYPE_META the calendar renders. */
@@ -97,20 +85,12 @@ function readEventInput(input: Partial<CalendarEventInput>, partial: boolean): P
   if (input.location !== undefined) patch.location = input.location?.trim() ? input.location.trim().slice(0, 160) : null;
   if (input.allDay !== undefined) patch.allDay = Boolean(input.allDay);
   if (input.start !== undefined || !partial) {
-    const start = new Date(input.start ?? "");
-    if (Number.isNaN(start.getTime())) throw new Error("Start date is not valid.");
-    patch.start = start.toISOString();
+    const start=input.allDay?canonicalDate(input.start):parseInstant(input.start)?.toISOString();
+    if(!start)throw new Error('Invalid event start.');patch.start=start;
   }
-  if (input.end !== undefined) {
-    if (input.end === null || input.end === "") patch.end = null;
-    else {
-      const end = new Date(input.end);
-      if (Number.isNaN(end.getTime())) throw new Error("End time is not valid.");
-      patch.end = end.toISOString();
-    }
-  }
+  if(input.end!==undefined){const end=input.allDay?canonicalDate(input.end):parseInstant(input.end)?.toISOString();if(input.end&&!end)throw new Error('Invalid event end.');patch.end=end??null;}
   if (input.relatedStaffId !== undefined) patch.relatedStaffId = input.relatedStaffId?.trim() ? input.relatedStaffId.trim() : null;
-  if (patch.start && patch.end && new Date(patch.end).getTime() < new Date(patch.start).getTime()) {
+  if (patch.start && patch.end && temporalKey(patch.end) < temporalKey(patch.start)) {
     throw new Error("The end time cannot be before the start time.");
   }
   return patch;
@@ -122,7 +102,7 @@ export const mockCalendarService: CalendarService = {
     if (scope === "manage") {
       requireDemoPermission("manage:calendar_events");
       // Management reads include archived events but still exclude synthesized birthdays.
-      return clone(getState().calendar).sort((a, b) => a.start.localeCompare(b.start));
+      return clone(getState().calendar).sort((a, b) => temporalKey(a.start).localeCompare(temporalKey(b.start)));
     }
     return allEvents();
   },
@@ -130,14 +110,14 @@ export const mockCalendarService: CalendarService = {
     await delay(0.5);
     const today = new Date();
     today.setHours(0, 0, 0, 0);
-    return allEvents().filter((e) => new Date(e.start) >= today).slice(0, limit);
+    return allEvents().filter((e) => localCalendarDate(e.start) >= today).slice(0, limit);
   },
   async createEvent(input) {
-    requireDemoPermission("manage:calendar_events");
+    requireDemoPermission("create:calendar");
     await delay(0.8);
     const values = readEventInput(input, false);
     const event: CalendarEvent = {
-      id: uid("EV"),
+      id: uid("EV"), createdBy:demoActor().id,
       title: values.title!,
       type: values.type!,
       description: values.description ?? "",
@@ -154,27 +134,32 @@ export const mockCalendarService: CalendarService = {
     return clone(event);
   },
   async updateEvent(id, patch) {
-    requireDemoPermission("manage:calendar_events");
+    requireDemoNotImpersonating();
     await delay(0.6);
     const event = getState().calendar.find((e) => e.id === id);
     if (!event) throw new Error("Event not found.");
-    Object.assign(event, readEventInput(patch, true));
+    requireDemoPermission(event.createdBy===demoActor().id?'create:calendar':'manage:calendar');
+    if(patch.allDay!==undefined && patch.allDay!==event.allDay && (!patch.start||event.end&&patch.end===undefined))throw new Error('Supply new event boundaries when changing precision.');
+    const values=readEventInput({...patch,allDay:patch.allDay??event.allDay},true);
+    const next={...event,...values};if(next.end&&temporalKey(next.end)<temporalKey(next.start))throw new Error('Event ends before it starts.');
+    Object.assign(event,values);
     pushAudit({ actorId: demoActor().id, action: "calendar.event_updated", targetType: "calendar", targetId: id, severity: "info", summary: `Updated calendar event “${event.title}”` });
     commit();
     return clone(event);
   },
   async setEventArchived(id, archived) {
-    requireDemoPermission("manage:calendar_events");
+    requireDemoNotImpersonating();
     await delay(0.4);
     const event = getState().calendar.find((e) => e.id === id);
     if (!event) throw new Error("Event not found.");
+    requireDemoPermission(archived&&event.createdBy===demoActor().id?"create:calendar":"manage:calendar");
     event.archivedAt = archived ? nowIso() : null;
     pushAudit({ actorId: demoActor().id, action: "calendar.event_updated", targetType: "calendar", targetId: id, severity: "warning", summary: `${archived ? "Archived" : "Restored"} calendar event “${event.title}”` });
     commit();
     return clone(event);
   },
   async deleteEvent(id) {
-    requireDemoPermission("manage:calendar_events");
+    requireDemoPermission("delete:calendar");
     await delay(0.4);
     const state = getState();
     const event = state.calendar.find((e) => e.id === id);
@@ -186,26 +171,7 @@ export const mockCalendarService: CalendarService = {
 };
 
 export const mockDashboardService: DashboardService = {
-  async getSummary(userId) {
-    await delay(1.1);
-    const state = getState();
-    const user = findStaff(userId);
-    const quarterStart = new Date();
-    quarterStart.setMonth(Math.floor(quarterStart.getMonth() / 3) * 3, 1);
-    const visibleBirthdays = state.staff.filter((s) => s.birthday && s.birthdayVisible && daysUntilBirthday(s.birthday) <= 30);
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    return {
-      staffOnline: state.staff.filter((s) => s.status === "active").length,
-      staffTotal: state.staff.length,
-      evaluationsPending: state.evaluations.filter((e) => e.status !== "completed").length,
-      evaluationsCompletedThisQuarter: state.evaluations.filter((e) => e.status === "completed" && new Date(e.evaluationDate) >= quarterStart).length,
-      trainingProgress: user?.trainingProgress ?? 0,
-      upcomingBirthdays: visibleBirthdays.length,
-      nextBirthday: clone([...visibleBirthdays].sort((a, b) => nextBirthday(a.birthday).getTime() - nextBirthday(b.birthday).getTime())[0] ?? null),
-      activity: clone(state.activity).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 8),
-      announcements: clone(state.announcements).sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.createdAt.localeCompare(a.createdAt)).slice(0, 3),
-      upcoming: allEvents().filter((e) => new Date(e.start) >= today).slice(0, 7),
-    };
+  async getSummary() {
+    throw new Error('Dashboard summary is unavailable: online presence and personal panel statistics are not provided by the summary adapter.');
   },
 };

@@ -1,3 +1,4 @@
+import {dayKey,utcDay} from "@/lib/dates";
 import { and, desc, eq, ilike, inArray, or } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { getDb } from "@/db";
@@ -18,7 +19,7 @@ function project(row: Row) {
     severity: row.severity, description: row.description, occurredAt: row.occurredAt.toISOString(),
     createdBy: row.createdBy, status: row.status as InternalRecordStatus,
     resolution: row.resolution, resolvedBy: row.resolvedBy, resolvedAt: row.resolvedAt?.toISOString() ?? null,
-    archivedAt: row.archivedAt?.toISOString() ?? null, followUpAt: row.followUpAt?.toISOString() ?? null,
+    archivedAt: row.archivedAt?.toISOString() ?? null, followUpAt: row.followUpAt ? utcDay(row.followUpAt) : null,
     internalNotes: row.internalNotes, sourceWarningId: row.sourceWarningId ?? null,
     createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString(),
   };
@@ -83,7 +84,7 @@ export const POST = protectedEndpoint(async (request) => {
   const target = await targetFor(auth, value.staffId);
   const row = await getDb().transaction(async (tx) => {
     const [saved] = await tx.insert(privateStaffRecords).values({
-      id: newId(), ...value, occurredAt: new Date(value.occurredAt), followUpAt: value.followUpAt ? new Date(value.followUpAt) : null,
+      id: newId(), ...value, occurredAt: new Date(value.occurredAt), followUpAt: value.followUpAt ? new Date(dayKey(value.followUpAt)+"T00:00:00Z") : null,
       createdBy: auth.actor.id,
     }).returning();
     await governanceAudit(tx, auth, "staff.internal_record_created", "Created a restricted staff record", target);
@@ -106,7 +107,7 @@ export const PATCH = protectedEndpoint(async (request) => {
     if (row.status === "archived") throw new AccessError(409, "archived", "Restore this record before editing it.");
     const value = input({ ...project(row), ...body });
     if (value.staffId !== row.staffId) target = await targetFor(auth, value.staffId);
-    patch = { ...patch, ...value, occurredAt: new Date(value.occurredAt), followUpAt: value.followUpAt ? new Date(value.followUpAt) : null };
+    patch = { ...patch, ...value, occurredAt: new Date(value.occurredAt), followUpAt: value.followUpAt ? new Date(dayKey(value.followUpAt)+"T00:00:00Z") : null };
   } else if (action === "resolve") {
     requirePermission(auth, "resolve:staff_records");
     if (row.status !== "open") throw new AccessError(409, "invalid_state", "Only open records can be resolved.");
