@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 import type { PermissionOverride, Role, StaffMember } from "@/lib/types";
 import { APP_CONFIG, IS_PRODUCTION } from "@/config/app.config";
 import { PERMISSION_CATALOG, type PermissionGroup } from "@/config/permissions.catalog";
-import { ApiError, loadPermissionSnapshot, type PermissionSnapshot } from "@/services/api/permissions";
+import { ApiError, isDefinitiveAccessFailure, loadPermissionSnapshot, type PermissionSnapshot } from "@/services/api/permissions";
 import { invalidateAsyncCache } from "@/hooks/use-async";
 import { SENSITIVE_PERMISSIONS, evaluatePermission, hasPermission, setPermissionOverrides, type Permission } from "@/lib/permissions";
 import { AuthError } from "@/lib/auth-error";
@@ -265,6 +265,24 @@ export function AuthProvider({
       return !next.invalidImpersonation;
     } catch (error) {
       if (sequence !== requestSequence.current) return false;
+      if (!isDefinitiveAccessFailure(error)) {
+        if (snapshotRef.current) {
+          // A blip (transport failure, timeout, 5xx, an unreadable envelope, an aborted poll)
+          // must not mask the whole portal and must not invalidate healthy data. Keep the last
+          // known-good snapshot — the backend still enforces every permission server-side, so the
+          // hidden-UI risk is cosmetic — and let the next scheduled poll (≤60 s) or any
+          // focus/visibility event re-synchronize. Silent by design: this is a background
+          // freshness check, not a user-initiated action.
+          if (!IS_PRODUCTION) console.warn("[auth] permission poll failed; keeping last known-good snapshot", error);
+          return false;
+        }
+        // No snapshot staged — there is nothing known-good to fall back to, so this is not a
+        // harmless blip: the portal has never verified this session. Block with an actionable
+        // error instead of hanging on "Checking access…" forever.
+        setPermissionError(true);
+        invalidateAsyncCache();
+        return false;
+      }
       masked = true;
       setPermissionChecking(true);
       setPermissionError(true);

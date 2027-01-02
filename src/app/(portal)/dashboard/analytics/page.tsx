@@ -18,6 +18,7 @@ import { Avatar } from "@/components/ui/avatar";
 import { LinkButton } from "@/components/ui/button";
 import { RoleBadge, StandingBadge } from "@/components/domain/badges";
 import { Can, RequirePermission } from "@/components/domain/require-permission";
+import { useAuth } from "@/providers/auth-provider";
 
 export default function AnalyticsPage() {
   return (
@@ -45,9 +46,25 @@ function rankMeta(rank: string): { label: string; hex: string } {
 
 function Analytics() {
   const toast = useToast();
+  const { can } = useAuth();
+  // GET /evaluations is caller-scoped without the team-wide grant (FE alias of view:evaluations_all).
+  // Fetching it anyway would render the viewer's own schedule as portal-wide; when the grant is
+  // missing we skip the request and say so, instead of presenting partial data as complete.
+  const canSeeAllEvaluations = can("view:team_evaluations");
+  // Standings/activity scores ride on the private-staff projection (FE alias of view:staff_private).
+  // Without the grant the backend omits them entirely, so the section must not claim "everyone is
+  // satisfactory" — it must say the data is not visible.
+  const canSeePrivateStaff = can("view:sensitive_info");
   const { data, loading, error, reload } = useAsync(async () => {
-    const [metrics, staff, evaluations] = await Promise.all([analyticsService.getMetrics(), staffService.list(), evaluationService.listAll()]);
-    return { metrics, staff, scheduled: evaluations.filter((e) => e.status !== "completed").sort((a, b) => (a.evaluationDate ?? a.nextEvaluationDate ?? "").localeCompare(b.evaluationDate ?? b.nextEvaluationDate ?? "")) };
+    const [metrics, staff, evaluations] = await Promise.all([
+      analyticsService.getMetrics(),
+      staffService.list(),
+      canSeeAllEvaluations ? evaluationService.listAll() : Promise.resolve(null),
+    ]);
+    const scheduled = evaluations === null ? null : evaluations
+      .filter((e) => e.status !== "completed")
+      .sort((a, b) => (a.evaluationDate ?? a.nextEvaluationDate ?? "").localeCompare(b.evaluationDate ?? b.nextEvaluationDate ?? ""));
+    return { metrics, staff, scheduled };
   }, [], { key: "analytics:metrics" });
 
   if (loading) return <ToolPage title="Analytics & Overview" icon={Gauge}><SkeletonStats count={4} /><div className="grid gap-6 xl:grid-cols-2"><SkeletonCard lines={6} /><SkeletonCard lines={6} /></div></ToolPage>;
@@ -55,6 +72,7 @@ function Analytics() {
   const m = data.metrics;
   const rankRows = Object.entries(m.staff.byRank).map(([rank, value]) => ({ rank, label: rankMeta(rank).label, value, hex: rankMeta(rank).hex })).sort((a, b) => b.value - a.value);
   const attention = [...data.staff].filter((s) => ["needs_improvement", "probation", "unsatisfactory"].includes(s.standing ?? "")).sort((a, b) => (a.standingScore ?? 0) - (b.standingScore ?? 0));
+  const scheduled = data.scheduled;
   const trainingPercent = m.training.assignments > 0 ? Math.round((m.training.completed / m.training.assignments) * 100) : 0;
 
   const exportJson = () => {
@@ -160,7 +178,7 @@ function Analytics() {
       <div className="mt-6 grid gap-6 xl:grid-cols-2">
         <Card>
           <CardHeader title="Staff needing support" description="Standing below satisfactory" action={<LinkButton href="/dashboard/management" size="xs" variant="ghost">Manage</LinkButton>} />
-          {attention.length === 0 ? <p className="text-sm text-muted">Everyone is at Satisfactory or above.</p> : (
+          {!canSeePrivateStaff ? <p className="text-sm text-muted">Standings and activity scores are visible to Admin ranks and above.</p> : attention.length === 0 ? <p className="text-sm text-muted">Everyone is at Satisfactory or above.</p> : (
             <ul className="space-y-2">
               {attention.map((s) => (
                 <li key={s.id}>
@@ -177,9 +195,9 @@ function Analytics() {
         </Card>
         <Card>
           <CardHeader title="Upcoming evaluations" action={<LinkButton href="/dashboard/evaluations" size="xs" variant="ghost">All</LinkButton>} />
-          {data.scheduled.length === 0 ? <p className="text-sm text-muted">No evaluations scheduled.</p> : (
+          {scheduled === null ? <p className="text-sm text-muted">The team-wide evaluation schedule is visible to Senior Moderators and above.</p> : scheduled.length === 0 ? <p className="text-sm text-muted">No evaluations scheduled.</p> : (
             <ul className="space-y-2">
-              {data.scheduled.slice(0, 6).map((e) => {
+              {scheduled.slice(0, 6).map((e) => {
                 const s = data.staff.find((x) => x.id === e.staffId);
                 return (
                   <li key={e.id} className="flex items-center gap-3 rounded-xl border border-border p-3">

@@ -77,16 +77,15 @@ function bulletinRow(row: Record<string, unknown>, service = "Team bulletins"): 
   };
 }
 
-async function teamWithExtras(row: TeamRow): Promise<Team> {
-  const [membersPayload, bulletinsPayload] = await Promise.all([
-    apiRequest<unknown>(`/teams/${encodeURIComponent(row.id)}/members`),
-    apiRequest<unknown>(`/teams/${encodeURIComponent(row.id)}/bulletins`),
-  ]);
-  const memberIds = items(membersPayload, "Team members").flatMap((m) => {
+function memberIdsFrom(payload: unknown): string[] {
+  return items(payload, "Team members").flatMap((m) => {
     const staffId = str(m.staffId);
     return staffId ? [staffId] : [];
   });
-  const bulletins = items(bulletinsPayload, "Team bulletins").flatMap((b) => {
+}
+
+function bulletinsFrom(payload: unknown): Team["bulletins"] {
+  return items(payload, "Team bulletins").flatMap((b) => {
     try {
       const parsed = bulletinRow(b);
       return [{ id: parsed.id, authorId: parsed.createdBy, title: parsed.title, body: parsed.body, pinned: parsed.pinned, createdAt: parsed.createdAt }];
@@ -94,6 +93,9 @@ async function teamWithExtras(row: TeamRow): Promise<Team> {
       return [];
     }
   });
+}
+
+function assembleTeam(row: TeamRow, memberIds: string[], bulletins: Team["bulletins"]): Team {
   return {
     id: row.id,
     name: row.name,
@@ -109,9 +111,30 @@ async function teamWithExtras(row: TeamRow): Promise<Team> {
   };
 }
 
-async function listTeams(includeArchived: boolean): Promise<Team[]> {
+async function teamWithExtras(row: TeamRow): Promise<Team> {
+  const [membersPayload, bulletinsPayload] = await Promise.all([
+    apiRequest<unknown>(`/teams/${encodeURIComponent(row.id)}/members`),
+    apiRequest<unknown>(`/teams/${encodeURIComponent(row.id)}/bulletins`),
+  ]);
+  return assembleTeam(row, memberIdsFrom(membersPayload), bulletinsFrom(bulletinsPayload));
+}
+
+async function teamRows(includeArchived: boolean): Promise<TeamRow[]> {
   const payload = await apiRequest<unknown>(`/teams${includeArchived ? "?includeArchived=true" : ""}`);
-  const rows = items(payload, "Teams service").map((r) => teamRow(r));
+  return items(payload, "Teams service").map((r) => teamRow(r));
+}
+
+/**
+ * Eager list: 1 (teams) + 2N requests (members + bulletins per team). The Teams
+ * and Team Manager pages need roster counts and bulletins for every card, so the
+ * requests stay parallel and the payload is acceptable at the portal's team
+ * counts. If the number of teams grows past ~10, split the service into
+ * `list()` (bare rows) and `getById()`/`listMembers()` (on-demand extras) — no
+ * backend endpoint would be needed, only a lazier call pattern. Until then this
+ * matches what the pages render.
+ */
+async function listTeams(includeArchived: boolean): Promise<Team[]> {
+  const rows = await teamRows(includeArchived);
   return Promise.all(rows.map((row) => teamWithExtras(row)));
 }
 
@@ -120,12 +143,19 @@ export const apiTeamService: TeamService = {
     return listTeams(includeArchived);
   },
   async getById(id) {
-    const teams = await listTeams(true);
-    return teams.find((t) => t.id === id) ?? null;
+    // 3 requests total: the team list (rows are cheap) + one team's members and bulletins.
+    const rows = await teamRows(true);
+    const row = rows.find((t) => t.id === id);
+    return row ? teamWithExtras(row) : null;
   },
   async getForStaff(staffId) {
-    const teams = await listTeams(false);
-    return teams.find((t) => t.memberIds.includes(staffId) || t.mentorId === staffId) ?? null;
+    // 1 (rows) + N (members only, no bulletins) — used for the profile chip.
+    const rows = await teamRows(false);
+    const withMembers = await Promise.all(rows.map(async (row) => {
+      const payload = await apiRequest<unknown>(`/teams/${encodeURIComponent(row.id)}/members`);
+      return assembleTeam(row, memberIdsFrom(payload), []);
+    }));
+    return withMembers.find((t) => t.memberIds.includes(staffId) || t.mentorId === staffId) ?? null;
   },
   async create(input) {
     // The backend requires a slug; the UI derives one from the name and lets the Owner edit it.
@@ -160,10 +190,13 @@ export const apiTeamService: TeamService = {
     await apiRequestOk(`/teams/${encodeURIComponent(teamId)}`, { method: "DELETE" });
   },
   async setMembers(teamId, memberIds, _actorId) {
-    const teams = await listTeams(true);
-    const current = teams.find((t) => t.id === teamId);
-    if (!current) throw new ApiError(404, "Team not found.", "not_found");
-    const before = new Set(current.memberIds);
+    // Read only this team's roster first (2 requests), apply the diff, then
+    // rebuild the team from one targeted re-read (2 requests) — never a full re-list.
+    const rows = await teamRows(true);
+    const row = rows.find((t) => t.id === teamId);
+    if (!row) throw new ApiError(404, "Team not found.", "not_found");
+    const membersPayload = await apiRequest<unknown>(`/teams/${encodeURIComponent(teamId)}/members`);
+    const before = new Set(memberIdsFrom(membersPayload));
     const after = new Set(memberIds);
     const toAdd = [...after].filter((id) => !before.has(id));
     const toRemove = [...before].filter((id) => !after.has(id));
@@ -173,18 +206,18 @@ export const apiTeamService: TeamService = {
     for (const staffId of toRemove) {
       await apiRequestOk(`/teams/${encodeURIComponent(teamId)}/members?staffId=${encodeURIComponent(staffId)}`, { method: "DELETE" });
     }
-    const updated = (await listTeams(true)).find((t) => t.id === teamId);
-    if (!updated) throw new ApiError(502, "The team could not be reloaded after the roster change.", "invalid_response");
-    return updated;
+    return teamWithExtras(row);
   },
   async postBulletin(teamId, input) {
     requireApiObject(await governanceRequest<unknown>(`/teams/${encodeURIComponent(teamId)}/bulletins`, {
       method: "POST",
       body: JSON.stringify({ title: input.title, body: input.body, pinned: input.pinned }),
     }), "Team bulletins");
-    const updated = (await listTeams(true)).find((t) => t.id === teamId);
-    if (!updated) throw new ApiError(502, "The team could not be reloaded after posting.", "invalid_response");
-    return updated;
+    // Re-read just this team (rows + members + bulletins), never the whole directory.
+    const rows = await teamRows(true);
+    const row = rows.find((t) => t.id === teamId);
+    if (!row) throw new ApiError(502, "The team could not be reloaded after posting.", "invalid_response");
+    return teamWithExtras(row);
   },
   async listCommendations(staffId) {
     const payload = await apiRequest<unknown>(`/commendations${staffId ? `?staffId=${encodeURIComponent(staffId)}` : ""}`);
