@@ -154,29 +154,32 @@ export interface LoginFailure {
 /* ------------------------------------------------------------------ */
 /*  Performance                                                        */
 /* ------------------------------------------------------------------ */
+/** Score values are null until the evaluation is completed (backend sends nulls for scheduled rows). */
 export interface EvaluationScores {
-  moderation: number;
-  communication: number;
-  teamwork: number;
-  activity: number;
-  judgment: number;
+  moderation: number | null;
+  communication: number | null;
+  teamwork: number | null;
+  activity: number | null;
+  judgment: number | null;
 }
 export type EvaluationStatus = "completed" | "scheduled" | "in_progress";
 export interface Evaluation {
   id: string;
   staffId: string;
-  evaluatorId: string;
-  evaluationDate: string;
+  /** The backend nulls attribution for rows created by system flows. */
+  evaluatorId: string | null;
+  /** Null until the evaluation is completed. */
+  evaluationDate: string | null;
   period: string;
   status: EvaluationStatus;
   scores: EvaluationScores;
-  overallScore: number;
+  overallScore: number | null;
   /** Informational only: standing is a separate manual decision, never derived from the score. */
   standing: Standing | null;
   strengths: string[];
   improvements: string[];
   notes: string;
-  nextEvaluationDate: string;
+  nextEvaluationDate: string | null;
   acknowledged: boolean;
   createdAt: string;
   updatedAt: string;
@@ -374,17 +377,27 @@ export interface TrainingAssignmentLogRow {
 /* ------------------------------------------------------------------ */
 /*  Feed                                                               */
 /* ------------------------------------------------------------------ */
-export type AnnouncementPriority = "info" | "important" | "urgent";
+/**
+ * Announcements mirror the backend `announcements` collection. The backend has no
+ * priority field and no client-visible author name — `authorId` is the creating
+ * staff id (nullable for system rows). `read` is resolved per signed-in viewer
+ * from the per-user `announcementReads` join done by the backend.
+ */
+export type AnnouncementStatus = "draft" | "published" | "archived";
 export interface Announcement {
   id: string;
   title: string;
-  authorId: string;
-  priority: AnnouncementPriority;
-  content: string;
+  /** Markdown body. */
+  body: string;
+  authorId: string | null;
+  status: AnnouncementStatus;
   pinned: boolean;
-  readBy: string[];
+  audience: string;
+  publishedAt: string | null;
   createdAt: string;
   updatedAt: string;
+  /** True when the signed-in viewer has read this announcement. */
+  read: boolean;
 }
 
 export type CalendarEventType = "meeting" | "evaluation" | "birthday" | "training" | "server_event" | "important" | "maintenance";
@@ -402,8 +415,10 @@ export interface CalendarEvent {
   archivedAt?: string | null;
 }
 
-export type RequestType = "leave" | "schedule" | "promotion" | "concern" | "suggestion" | "technical" | "other";
-export type RequestStatus = "pending" | "under_review" | "approved" | "denied" | "resolved";
+/** Backend request types: the backend exposes exactly these four. */
+export type RequestType = "leave" | "resource" | "access" | "general";
+/** Backend request statuses. "resolved" and "pending"/"under_review" do not exist server-side. */
+export type RequestStatus = "open" | "in_review" | "approved" | "denied" | "cancelled";
 export interface StaffRequest {
   id: string;
   staffId: string;
@@ -411,23 +426,27 @@ export interface StaffRequest {
   title: string;
   description: string;
   status: RequestStatus;
-  startDate: string | null;
-  endDate: string | null;
+  /** Managers' answer. There is no start/end date on the backend. */
   reviewerId: string | null;
   reviewerNote: string | null;
   createdAt: string;
   updatedAt: string;
 }
 
-export type SuggestionStatus = "considering" | "under_review" | "in_development" | "approved" | "implemented" | "declined";
+/** Backend-suggestion statuses. Any other value fails closed to "open" in the adapter. */
+export type SuggestionStatus = "open" | "planned" | "implemented" | "declined";
 export interface Suggestion {
   id: string;
   title: string;
   description: string;
   authorId: string;
-  category: string;
   status: SuggestionStatus;
-  votes: string[];
+  /** Total vote count maintained by the backend (voters are not exposed). */
+  votes: number;
+  /** Whether the signed-in viewer has an upvote on record. */
+  votedByMe: boolean;
+  /** Optional note left when a manager sets the status. */
+  statusNote: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -455,7 +474,8 @@ export interface HistoryEvent {
   updatedAt?: string | null;
 }
 
-export type ActivityType = "promotion" | "training" | "evaluation" | "suggestion" | "request" | "announcement" | "join" | "leave" | "standing" | "moderation";
+/** The backend stores a free-form `kind` (e.g. "request", "evaluation", "staff_remove"). */
+export type ActivityType = string;
 export interface ActivityItem {
   id: string;
   staffId: string;
@@ -609,7 +629,12 @@ export interface Session {
   remember: boolean | null;
 }
 
-export type SearchResultType = "staff" | "handbook" | "resource" | "announcement" | "training" | "evaluation";
+/**
+ * The backend global search can return `documents`, `staff`, `changelog` and
+ * `calendar`. The legacy demo search also produced handbook/resource/announcement/
+ * training/evaluation rows, so those remain in the union for the fixtures.
+ */
+export type SearchResultType = "staff" | "handbook" | "resource" | "announcement" | "training" | "evaluation" | "documents" | "changelog" | "calendar";
 export interface SearchResult {
   type: SearchResultType;
   id: string;
@@ -736,74 +761,57 @@ export interface ProfileLink {
 /* ------------------------------------------------------------------ */
 /*  Teams & mentorship                                                 */
 /* ------------------------------------------------------------------ */
-/** A team's specialism. "training" is the default remit every team shares. */
-export type TeamFocus = "training" | "partnerships" | "confessions" | "support" | "events" | "appeals" | "recruitment" | "media";
-
+/**
+ * Teams mirror the backend `teams` collection: slug, name, description, an
+ * optional accent colour and exactly one optional lead. There is deliberately no
+ * focus/banner/avatar on the backend — the portal does not show them.
+ */
 export interface Team {
   id: string;
   name: string;
   slug: string;
   description: string;
-  focus: TeamFocus;
-  avatar: string | null;
-  banner: string | null;
-  /** Vertical framing of the banner image, 0–100 (like Discord's banner positioning). */
-  bannerPosition: number;
-  /** Accent hex used for the team's cards and leaderboard row. */
-  color: string;
-  /** One or more mentors lead a team. */
-  mentorIds: string[];
+  /** Accent hex, or null when unset (the UI falls back to the brand gradient). */
+  color: string | null;
+  /** The one lead of the team (nullable). The backend stores exactly one `leadId`. */
+  mentorId: string | null;
+  /** Member staff ids, joined from /teams/:id/members at list time. */
   memberIds: string[];
   createdAt: string;
-  createdBy: string;
+  createdBy: string | null;
   archived: boolean;
-  /** Short notes pinned to the team page by a mentor. */
-  bulletins: Array<{ id: string; authorId: string; body: string; createdAt: string; pinned: boolean }>;
+  /** Short notes pinned to the team page by a mentor (backend requires a title). */
+  bulletins: Array<{ id: string; authorId: string | null; title: string; body: string; createdAt: string; pinned: boolean }>;
 }
 
-export interface TeamStats {
-  teamId: string;
-  reports: number;
-  tickets: number;
-  moderations: number;
-  avgStanding: number;
-  trainingCompletion: number;
-  activity: number;
-  points: number;
-}
-
-/** Commendations are the positive counterpart to warnings. */
+/** Commendations are the positive counterpart to warnings. The backend stores a single free-text message. */
 export interface Commendation {
   id: string;
   staffId: string;
-  issuedBy: string;
-  title: string;
-  body: string;
+  teamId: string | null;
+  message: string;
   createdAt: string;
+  createdBy: string | null;
 }
 
-export type Quarter = 1 | 2 | 3 | 4;
-/** Auto-generated evaluation slot for a quarter; the mentor publishes it. */
+/**
+ * Evaluation schedules mirror the backend `evaluationSchedules` collection: a
+ * rolling per-staff cadence. There is no quarter/publish/sweep model on the
+ * backend; those flows are reported as unavailable in the UI.
+ */
 export interface EvaluationSchedule {
   id: string;
   staffId: string;
-  /**
-   * Derived owner of the slot: the lead mentor of the member's team at the time
-   * the row was written. It is never authored by hand — there is no individual
-   * mentor pairing in the portal.
-   */
-  mentorId: string | null;
-  year: number;
-  quarter: Quarter;
-  /** Auto-assigned, editable by the mentor but only inside the quarter window. */
-  scheduledFor: string;
-  /** Unpublished slots are invisible to the staff member. */
-  published: boolean;
-  completed: boolean;
-  evaluationId: string | null;
-  /** Set when the quarter closed without the evaluation being completed. */
-  missed: boolean;
+  /** Days between expected evaluations; 7–365. */
+  cadenceDays: number;
+  /** Calendar day (YYYY-MM-DD) on which the next evaluation is due. */
+  nextDueAt: string;
+  /** Set when the backend marks the last completed evaluation. */
+  lastCompletedAt: string | null;
+  /** Staff member assigned to run the evaluation (usually the lead mentor). */
+  assigneeId: string | null;
   createdAt: string;
+  updatedAt: string;
 }
 
 export interface StaffApplicationSettings {

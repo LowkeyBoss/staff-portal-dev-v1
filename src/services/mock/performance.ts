@@ -6,7 +6,7 @@ import type { EvaluationService } from "../types";
 import { clone, commit, delay, findStaff, getState, nowIso, pushActivity, pushHistory, pushNotification, staffName } from "./store";
 import { assertDemoCeiling, demoActor, requireDemoPermission } from "./security";
 
-const byDateDesc = (a: Evaluation, b: Evaluation) => b.evaluationDate.localeCompare(a.evaluationDate);
+const byDateDesc = (a: Evaluation, b: Evaluation) => (b.evaluationDate ?? "").localeCompare(a.evaluationDate ?? "");
 
 export const mockEvaluationService: EvaluationService = {
   async listForStaff(staffId) {

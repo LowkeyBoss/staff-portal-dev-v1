@@ -277,7 +277,7 @@ export function StaffProfileView({ staffId, backHref }: { staffId: string; backH
             <RoleBadge role={staff.role} />
             {team && (
               <Link href="/dashboard/teams" className="transition hover:opacity-80">
-                <ToneChip color={team.color} icon="rankModerator" size="md">{team.name}{team.mentorIds.includes(staff.id) ? " · Mentor" : ""}</ToneChip>
+                <ToneChip color={team.color ?? "#a78bfa"} icon="rankModerator" size="md">{team.name}{team.mentorId === staff.id ? " · Lead" : ""}</ToneChip>
               </Link>
             )}
             <StatusBadge status={staff.status} />

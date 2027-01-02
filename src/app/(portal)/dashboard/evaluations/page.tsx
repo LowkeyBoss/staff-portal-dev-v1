@@ -97,10 +97,10 @@ function Evaluations() {
 
       {!loading && !error && tab === "mine" && (
         <div className="mb-6 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
-          <StatCard label="Latest score" value={latest ? latest.overallScore.toFixed(1) : "—"} icon={Award} tone="accent" hint={latest ? latest.period : "No evaluations yet"} />
+          <StatCard label="Latest score" value={latest && latest.overallScore !== null ? latest.overallScore.toFixed(1) : "—"} icon={Award} tone="accent" hint={latest ? latest.period : "No evaluations yet"} />
           <StatCard label="Completed" value={mine.filter((e) => e.status === "completed").length} icon={ClipboardList} tone="info" hint="All time" />
           <StatCard label="Awaiting your read" value={unread} icon={ClipboardList} tone={unread ? "warning" : "success"} hint={unread ? "Open to acknowledge" : "All acknowledged"} />
-          <StatCard label="Next evaluation" value={latest ? new Date(latest.nextEvaluationDate).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "TBD"} icon={CalendarClock} tone="pink" hint="Scheduled by your evaluator" />
+          <StatCard label="Next evaluation" value={latest?.nextEvaluationDate ? new Date(latest.nextEvaluationDate).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "TBD"} icon={CalendarClock} tone="pink" hint="Scheduled by your evaluator" />
         </div>
       )}
 

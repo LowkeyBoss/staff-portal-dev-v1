@@ -3,13 +3,12 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import {
-  ArrowLeft, CalendarDays, ChevronDown, ClipboardList, Crown, GraduationCap, Lock, MessageSquarePlus, Network, PlayCircle,
-  RotateCcw, Send, Sparkles, Trash2, Users,
+  ArrowLeft, ChevronDown, ClipboardList, Crown, GraduationCap, Lock, MessageSquarePlus, Network, PlayCircle,
+  RotateCcw, Send, Pin, Sparkles, Users,
 } from "lucide-react";
 import type { Team, TrainingProgressRecord, TrainingTrack } from "@/lib/types";
-import { ROLE_META, compareStaff, roleRank } from "@/lib/permissions";
-import { meetsRankRequirement, requiredRank, requirementLabel, trackAccentVars } from "@/lib/training";
-import { TEAM_FOCUS_META } from "@/config/team-focus";
+import { ROLE_META, compareStaff } from "@/lib/permissions";
+import { meetsRankRequirement, requirementLabel, trackAccentVars } from "@/lib/training";
 import { cn, formatDate, formatRelative, pluralize } from "@/lib/utils";
 import { teamService, trainingService } from "@/services";
 import { useAsync } from "@/hooks/use-async";
@@ -20,15 +19,16 @@ import { Card, CardHeader, PageHeader, StatCard } from "@/components/ui/card";
 import { Tabs } from "@/components/ui/tabs";
 import { Button, LinkButton } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Textarea } from "@/components/ui/form";
+import { Input, Textarea } from "@/components/ui/form";
 import { Avatar } from "@/components/ui/avatar";
 import { ProgressBar } from "@/components/ui/progress";
 import { EmptyState, ErrorState, SkeletonCard, SkeletonGrid } from "@/components/ui/feedback";
 import { MetaIcon } from "@/components/ui/icon";
-import { RoleBadge, StandingBadge, StatusBadge, ToneChip } from "@/components/domain/badges";
+import { RoleBadge, ToneChip } from "@/components/domain/badges";
 import { StaffCard } from "@/components/domain/staff-card";
 import { RequirePermission } from "@/components/domain/require-permission";
-import { BannerImage, CoverImage } from "@/components/ui/media";
+
+const teamColor = (t: Team) => t.color ?? "#a78bfa";
 
 type Tab = "overview" | "training" | "roster" | "directory";
 
@@ -53,10 +53,10 @@ function Teams() {
     return { teams, tracks, progress };
   }, [me.id], { key: `teams:${me.id}` });
 
-  const myTeam = useMemo(() => data?.teams.find((t) => t.memberIds.includes(me.id) || t.mentorIds.includes(me.id)) ?? null, [data, me.id]);
+  const myTeam = useMemo(() => data?.teams.find((t) => t.memberIds.includes(me.id) || t.mentorId === me.id) ?? null, [data, me.id]);
   const active = useMemo(() => data?.teams.find((t) => t.id === (viewing ?? myTeam?.id)) ?? null, [data, viewing, myTeam]);
   const isOtherTeam = !!active && active.id !== myTeam?.id;
-  const isMentorHere = !!active && active.mentorIds.includes(me.id);
+  const isMentorHere = !!active && active.mentorId === me.id;
 
   if (loading && !data) return <div className="space-y-6"><PageHeader eyebrow="Staff" title="Teams" /><SkeletonCard lines={4} /><SkeletonGrid count={3} /></div>;
   if (error || !data) return <ErrorState onRetry={reload} />;
@@ -88,7 +88,7 @@ function Teams() {
             </button>
           )}
 
-          <TeamBanner team={active} isMine={!isOtherTeam} memberCount={active.memberIds.length + active.mentorIds.length} />
+          <TeamBanner team={active} isMine={!isOtherTeam} memberCount={active.memberIds.length + (active.mentorId ? 1 : 0)} />
 
           <Tabs<Tab>
             variant="pills"
@@ -99,7 +99,7 @@ function Teams() {
             items={[
               { value: "overview", label: "Overview" },
               ...(!isOtherTeam ? [{ value: "training" as const, label: "My training", icon: GraduationCap }] : []),
-              { value: "roster", label: "Roster", count: active.memberIds.length + active.mentorIds.length },
+              { value: "roster", label: "Roster", count: active.memberIds.length + (active.mentorId ? 1 : 0) },
               { value: "directory", label: "All teams", count: data.teams.length },
             ]}
           />
@@ -118,27 +118,16 @@ function Teams() {
 /*  Banner — shown in full, never cropped awkwardly                     */
 /* ------------------------------------------------------------------ */
 function TeamBanner({ team, isMine, memberCount }: { team: Team; isMine: boolean; memberCount: number }) {
-  const focus = TEAM_FOCUS_META[team.focus] ?? TEAM_FOCUS_META.training;
+  const color = teamColor(team);
   return (
     <Card padding="none" className="overflow-hidden">
-      {/* Full-width cover at the canonical banner ratio, with configurable
-          vertical framing so nothing important is cut off. */}
-      <BannerImage
-        src={team.banner}
-        alt={team.banner ? `${team.name} banner` : ""}
-        position={team.bannerPosition ?? 50}
-        style={{ background: `linear-gradient(135deg, ${team.color}, color-mix(in oklab, ${team.color} 35%, #0b0a12))` }}
-      >
-        <div className="absolute inset-0 bg-gradient-to-t from-surface via-surface/35 to-transparent" aria-hidden />
-      </BannerImage>
+      {/* The backend stores no banner image for teams — a colour treatment derived from the team colour. */}
+      <div className="relative h-32 sm:h-36" style={{ background: `linear-gradient(135deg, ${color}, color-mix(in oklab, ${color} 35%, #0b0a12))` }} aria-hidden />
       <div className="px-5 pb-5 sm:px-7 sm:pb-6">
-        {/* `relative` lifts this overlap row above the banner: the banner image
-           is absolutely positioned, so without positioning here it would paint
-           on top of the team picture that intentionally overlaps it. */}
         <div className="relative z-10 -mt-10 flex flex-wrap items-end justify-between gap-4 sm:-mt-12">
           <div className="flex items-end gap-4">
-            <span className="relative z-10 grid h-20 w-20 shrink-0 place-items-center overflow-hidden rounded-3xl text-2xl font-bold text-white ring-[3px] ring-bg" style={{ background: team.color }}>
-              {team.avatar ? <CoverImage src={team.avatar} /> : team.name.slice(0, 1)}
+            <span className="relative z-10 grid h-20 w-20 shrink-0 place-items-center overflow-hidden rounded-3xl text-2xl font-bold text-white ring-[3px] ring-bg" style={{ background: color }}>
+              {team.name.slice(0, 1)}
             </span>
             <div className="pb-1">
               <h2 className="font-display text-2xl font-semibold tracking-tight text-fg sm:text-3xl">{team.name}</h2>
@@ -147,7 +136,6 @@ function TeamBanner({ team, isMine, memberCount }: { team: Team; isMine: boolean
           </div>
           <div className="flex flex-wrap items-center gap-2 pb-1">
             {isMine && <Badge tone="accent">Your team</Badge>}
-            <ToneChip color={focus.hex} icon={focus.icon} size="sm">{focus.label}</ToneChip>
             <ToneChip color="#a1a1aa" icon="eventMeeting" size="sm">Established {formatDate(team.createdAt, "medium")}</ToneChip>
             <ToneChip color="#a1a1aa" size="sm">{pluralize(memberCount, "member")}</ToneChip>
           </div>
@@ -165,22 +153,25 @@ function TeamOverview({ team, isMentorHere, onUpdated }: { team: Team; isMentorH
   const { can } = useAuth();
   const toast = useToast();
   const { get } = useStaffDirectory();
+  const [title, setTitle] = useState("");
   const [bulletin, setBulletin] = useState("");
+  const [pinned, setPinned] = useState(false);
   const [posting, setPosting] = useState(false);
   // Mentorship role AND the explicit bulletin permission — both required
   // (the service enforces team:post_bulletin the same way).
   const canPostBulletins = isMentorHere && can("team:post_bulletin");
-  const focus = TEAM_FOCUS_META[team.focus] ?? TEAM_FOCUS_META.training;
+  const lead = team.mentorId ? get(team.mentorId) : null;
 
-  const mentors = team.mentorIds.map(get).filter(Boolean).sort((a, b) => compareStaff(a!, b!));
   const members = team.memberIds.map(get).filter(Boolean).sort((a, b) => compareStaff(a!, b!));
 
   const post = async () => {
-    if (bulletin.trim().length < 3) return;
+    if (title.trim().length < 3) return;
     setPosting(true);
     try {
-      onUpdated(await teamService.postBulletin(team.id, bulletin, me.id));
+      onUpdated(await teamService.postBulletin(team.id, { title: title.trim(), body: bulletin.trim(), pinned }, me.id));
       setBulletin("");
+      setTitle("");
+      setPinned(false);
       toast.success("Posted to the bulletin board");
     } catch (e) {
       toast.error("Unable to post", e instanceof Error ? e.message : undefined);
@@ -193,22 +184,22 @@ function TeamOverview({ team, isMentorHere, onUpdated }: { team: Team; isMentorH
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
       <div className="space-y-6">
         <Card>
-          <CardHeader title="Team hierarchy" description="Mentors lead the team; members are ordered by rank, then by staff ID." icon={Users} />
+          <CardHeader title="Team hierarchy" description="The team lead sets direction; members are ordered by rank, then by staff ID." icon={Users} />
           <div className="space-y-4">
             <div>
-              <p className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-subtle"><Crown className="h-3 w-3 text-amber-400" />Mentors</p>
+              <p className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-subtle"><Crown className="h-3 w-3 text-amber-400" />Team lead</p>
               <div className="space-y-2">
-                {mentors.length === 0 && <p className="text-sm text-muted">No mentor assigned yet.</p>}
-                {mentors.map((m) => (
-                  <Link key={m!.id} href={`/dashboard/directory/${m!.id}`} className="rank-card flex items-center gap-3 rounded-2xl border border-border bg-surface-2/50 p-3" style={{ "--rank": ROLE_META[m!.role].hex, "--rank-2": ROLE_META[m!.role].hex2 } as React.CSSProperties}>
-                    <Avatar name={m!.displayName} src={m!.avatar} size="md" rank={m!.role} status={m!.status} />
+                {!lead && <p className="text-sm text-muted">No lead assigned yet.</p>}
+                {lead && (
+                  <Link href={`/dashboard/directory/${lead.id}`} className="rank-card flex items-center gap-3 rounded-2xl border border-border bg-surface-2/50 p-3" style={{ "--rank": ROLE_META[lead.role].hex, "--rank-2": ROLE_META[lead.role].hex2 } as React.CSSProperties}>
+                    <Avatar name={lead.displayName} src={lead.avatar} size="md" rank={lead.role} status={lead.status} />
                     <span className="min-w-0 flex-1">
-                      <span className="flex flex-wrap items-center gap-2"><span className="truncate font-semibold text-fg">{m!.displayName}</span><ToneChip color="#fbbf24" size="xs">Mentor</ToneChip></span>
-                      <span className="block truncate text-xs text-muted">{m!.modId} · {m!.timezone.split("/").pop()?.replace(/_/g, " ")}</span>
+                      <span className="flex flex-wrap items-center gap-2"><span className="truncate font-semibold text-fg">{lead.displayName}</span><ToneChip color="#fbbf24" size="xs">Lead</ToneChip></span>
+                      <span className="block truncate text-xs text-muted">{lead.modId} · {lead.timezone.split("/").pop()?.replace(/_/g, " ")}</span>
                     </span>
-                    <RoleBadge role={m!.role} size="xs" short />
+                    <RoleBadge role={lead.role} size="xs" short />
                   </Link>
-                ))}
+                )}
               </div>
             </div>
             <div>
@@ -229,27 +220,18 @@ function TeamOverview({ team, isMentorHere, onUpdated }: { team: Team; isMentorH
           </div>
         </Card>
 
-        <Card>
-          <CardHeader title="What this team does" icon={Sparkles} />
-          <div className="flex items-start gap-3 rounded-2xl border border-border bg-surface-2/50 p-4">
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl" style={{ background: `color-mix(in oklab, ${focus.hex} 16%, transparent)`, color: focus.hex }}>
-              <MetaIcon name={focus.icon} className="h-5 w-5" />
-            </span>
-            <div>
-              <p className="text-sm font-semibold text-fg">{focus.label}</p>
-              <p className="mt-0.5 text-sm leading-6 text-muted">{focus.description}</p>
-              {team.focus !== "training" && <p className="mt-2 text-xs text-subtle">Every team also trains and evaluates its own members; this is the team&apos;s additional specialism.</p>}
-            </div>
-          </div>
-        </Card>
       </div>
 
       <Card className="h-fit">
         <CardHeader title="Bulletin board" description={canPostBulletins ? "Post updates for your team." : "Updates from your mentors."} icon={MessageSquarePlus} />
         {canPostBulletins && (
-          <div className="mb-4">
+          <div className="mb-4 space-y-2">
+            <Input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Bulletin title" aria-label="Bulletin title" maxLength={160} />
             <Textarea rows={3} value={bulletin} onChange={(e) => setBulletin(e.target.value)} placeholder="Share an update, a reminder or a win…" aria-label="New bulletin" />
-            <Button size="sm" className="mt-2" loading={posting} leftIcon={<Send className="h-3.5 w-3.5" />} onClick={() => void post()} disabled={bulletin.trim().length < 3}>Post to board</Button>
+            <div className="flex items-center justify-between gap-2">
+              <button type="button" onClick={() => setPinned((v) => !v)} aria-pressed={pinned} className={cn("inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition", pinned ? "border-accent/50 bg-accent/10 text-accent" : "border-border text-muted hover:text-fg")}><Pin className="h-3.5 w-3.5" />{pinned ? "Pinned" : "Pin to top"}</button>
+              <Button size="sm" loading={posting} leftIcon={<Send className="h-3.5 w-3.5" />} onClick={() => void post()} disabled={title.trim().length < 3}>Post to board</Button>
+            </div>
           </div>
         )}
         {team.bulletins.length === 0 ? (
@@ -259,18 +241,16 @@ function TeamOverview({ team, isMentorHere, onUpdated }: { team: Team; isMentorH
             {team.bulletins.map((b) => {
               const author = get(b.authorId);
               return (
-                <li key={b.id} className="group relative rounded-2xl border border-border bg-surface-2/50 p-3.5">
-                  {b.pinned && <Badge tone="accent" size="sm" className="mb-2">Pinned</Badge>}
-                  <p className="text-sm leading-6 text-fg">{b.body}</p>
+                <li key={b.id} className="rounded-2xl border border-border bg-surface-2/50 p-3.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {b.pinned && <Badge tone="accent" size="sm">Pinned</Badge>}
+                    <p className="text-sm font-semibold text-fg">{b.title}</p>
+                  </div>
+                  {b.body && <p className="mt-1.5 text-sm leading-6 text-muted">{b.body}</p>}
                   <p className="mt-2 flex items-center gap-1.5 text-xs text-subtle">
                     {author && <Avatar name={author.displayName} src={author.avatar} size="xs" rank={author.role} />}
-                    {author?.displayName ?? "Mentor"} · {formatRelative(b.createdAt)}
+                    {author?.displayName ?? "Team lead"} · {formatRelative(b.createdAt)}
                   </p>
-                  {canPostBulletins && (
-                    <button type="button" aria-label="Delete bulletin" onClick={async () => { onUpdated(await teamService.removeBulletin(team.id, b.id)); toast.success("Bulletin removed"); }} className="absolute right-2 top-2 rounded-lg p-1.5 text-subtle opacity-0 transition hover:bg-surface-3 hover:text-danger group-hover:opacity-100">
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  )}
                 </li>
               );
             })}
@@ -305,7 +285,7 @@ function MyTraining({ tracks, progress, team }: { tracks: TrainingTrack[]; progr
         <StatCard label="Overall progress" value={`${totalRelevant ? Math.round((completed / totalRelevant) * 100) : 0}%`} icon={GraduationCap} tone="accent" hint={`${completed} of ${totalRelevant} modules`} />
         <StatCard label="Assigned to you" value={assigned.length} icon={ClipboardList} tone={assigned.length ? "warning" : "success"} hint={assigned.length ? "Awaiting completion" : "Nothing outstanding"} />
         <StatCard label="Unlocked tracks" value={relevant.length} icon={Sparkles} tone="info" hint={`of ${tracks.length} total`} />
-        <StatCard label="Your mentor" value={get(team.mentorIds[0] ?? "")?.displayName.split(" ")[0] ?? "—"} icon={Crown} tone="pink" hint="Assigns your training" />
+        <StatCard label="Your team lead" value={team.mentorId ? get(team.mentorId)?.displayName.split(" ")[0] ?? "—" : "—"} icon={Crown} tone="pink" hint="Assigns your training" />
       </div>
 
       {assigned.length > 0 && (
@@ -411,7 +391,8 @@ function TeamRoster({ team }: { team: Team }) {
   const { get } = useStaffDirectory();
   const { can } = useAuth();
   const me = useCurrentUser();
-  const everyone = [...team.mentorIds, ...team.memberIds].map(get).filter(Boolean).sort((a, b) => compareStaff(a!, b!));
+  const rosterIds = [...new Set([...(team.mentorId ? [team.mentorId] : []), ...team.memberIds])];
+  const everyone = rosterIds.map(get).filter(Boolean).sort((a, b) => compareStaff(a!, b!));
   // Same card layout as the directory, with team context chips.
   return (
     <div className="stagger grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
@@ -423,7 +404,7 @@ function TeamRoster({ team }: { team: Team }) {
           showScore={can("view:team_standings") || m!.id === me.id}
           chips={
             <>
-              {team.mentorIds.includes(m!.id) && <ToneChip color="#fbbf24" size="sm">Mentor</ToneChip>}
+              {team.mentorId === m!.id && <ToneChip color="#fbbf24" size="sm">Lead</ToneChip>}
               {m!.id === me.id && <Badge tone="accent" size="sm">You</Badge>}
             </>
           }
@@ -442,17 +423,14 @@ function TeamDirectory({ teams, myTeamId, onOpen }: { teams: Team[]; myTeamId: s
   return (
     <div className="stagger grid gap-4 md:grid-cols-2 xl:grid-cols-3">
       {teams.map((t) => {
-        const focus = TEAM_FOCUS_META[t.focus] ?? TEAM_FOCUS_META.training;
-        const people = [...t.mentorIds, ...t.memberIds].map(get).filter(Boolean);
+        const color = teamColor(t);
+        const people = [...new Set([...(t.mentorId ? [t.mentorId] : []), ...t.memberIds])].map(get).filter(Boolean);
         return (
           <button key={t.id} type="button" onClick={() => onOpen(t.id)} className="card-hover overflow-hidden rounded-2xl border border-border bg-surface text-left shadow-card">
-            <div className="relative h-24 overflow-hidden" style={{ background: `linear-gradient(135deg, ${t.color}, color-mix(in oklab, ${t.color} 35%, #0b0a12))` }}>
-              {t.banner && <CoverImage src={t.banner} position={`50% ${t.bannerPosition ?? 50}%`} className="absolute inset-0" />}
-              <div className="absolute inset-0 bg-gradient-to-t from-surface/90 to-transparent" />
-            </div>
+            <div className="relative h-24 overflow-hidden" style={{ background: `linear-gradient(135deg, ${color}, color-mix(in oklab, ${color} 35%, #0b0a12))` }} />
             <div className="relative z-10 -mt-6 px-5 pb-5">
-              <span className="relative z-10 grid h-12 w-12 place-items-center overflow-hidden rounded-2xl text-lg font-bold text-white ring-[3px] ring-surface" style={{ background: t.color }}>
-                {t.avatar ? <CoverImage src={t.avatar} /> : t.name.slice(0, 1)}
+              <span className="relative z-10 grid h-12 w-12 place-items-center overflow-hidden rounded-2xl text-lg font-bold text-white ring-[3px] ring-surface" style={{ background: color }}>
+                {t.name.slice(0, 1)}
               </span>
               <p className="mt-2.5 flex flex-wrap items-center gap-2 font-display text-base font-semibold text-fg">
                 {t.name}
@@ -460,7 +438,7 @@ function TeamDirectory({ teams, myTeamId, onOpen }: { teams: Team[]; myTeamId: s
               </p>
               <p className="mt-1 line-clamp-2 text-sm text-muted">{t.description}</p>
               <div className="mt-3 flex items-center gap-2">
-                <ToneChip color={focus.hex} icon={focus.icon} size="xs">{focus.label}</ToneChip>
+                <ToneChip color={color} size="xs">#{t.slug}</ToneChip>
                 <span className="ml-auto flex -space-x-2">
                   {people.slice(0, 4).map((m) => <Avatar key={m!.id} name={m!.displayName} src={m!.avatar} size="xs" rank={m!.role} ring />)}
                   {people.length > 4 && <span className="grid h-6 w-6 place-items-center rounded-full bg-surface-3 text-[10px] font-medium text-muted ring-[3px] ring-bg">+{people.length - 4}</span>}

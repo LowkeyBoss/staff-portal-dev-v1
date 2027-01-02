@@ -184,36 +184,28 @@ test("demo governance surfaces enforce the production permission contract", asyn
     });
   });
 
-  await t.test("team operations: commend, bulletins and the missed-evaluation sweep", async () => {
+  await t.test("team operations: commend, bulletins and the evaluation cadences", async () => {
     store.resetState();
     await asIdentity({ rank: "junior_mod" }, async () => {
-      await assert.rejects(() => teamService.mockTeamService.commend({ staffId: "PH-0015", title: "Nice", body: "Well done." }, "PH-0001"), DemoAccessError, "team:commend gates commendations");
-      await assert.rejects(() => teamService.mockTeamService.postBulletin(store.getState().teams[0].id, "Update", "PH-0001"), DemoAccessError, "team:post_bulletin gates the board");
-      await assert.rejects(() => teamService.mockTeamService.removeBulletin(store.getState().teams[0].id, store.getState().teams[0].bulletins[0]?.id ?? "BL-x"), DemoAccessError, "deleting bulletins needs the same grant");
-      await assert.rejects(() => teamService.mockTeamService.create({ name: "New team" }, "PH-0001"), DemoAccessError, "manage:teams gates team creation");
-      await assert.rejects(() => teamService.mockTeamService.sweepMissed("PH-0001"), DemoAccessError, "manage:evaluations gates the sweep");
+      await assert.rejects(() => teamService.mockTeamService.commend({ staffId: "PH-0015", message: "Well done on the event." }, "PH-0001"), DemoAccessError, "team:commend gates commendations");
+      await assert.rejects(() => teamService.mockTeamService.postBulletin(store.getState().teams[0].id, { title: "Update", body: "Body", pinned: false }, "PH-0001"), DemoAccessError, "team:post_bulletin gates the board");
+      await assert.rejects(() => teamService.mockTeamService.create({ name: "New team", slug: "new-team" }, "PH-0001"), DemoAccessError, "manage:teams gates team creation");
+      await assert.rejects(() => teamService.mockTeamService.upsertSchedule({ staffId: "PH-0015", cadenceDays: 30 }, "PH-0001"), DemoAccessError, "team:schedule_evaluation gates cadence writes");
     });
     await asIdentity({ rank: "senior_mod" }, async () => {
-      const c = await teamService.mockTeamService.commend({ staffId: "PH-0015", title: "Great event", body: "Calm, kind voice work." }, "PH-0001");
+      const c = await teamService.mockTeamService.commend({ staffId: "PH-0015", message: "Great event — calm, kind voice work." }, "PH-0001");
       assert.equal(c.staffId, "PH-0015");
       const teamId = store.getState().teams[0].id;
-      await teamService.mockTeamService.postBulletin(teamId, "Review week reminder", "PH-0001");
-      assert.ok(store.getState().teams[0].bulletins.some((b) => b.body === "Review week reminder"));
+      await teamService.mockTeamService.postBulletin(teamId, { title: "Review week reminder", body: "Reminders go out Friday.", pinned: true }, "PH-0001");
+      assert.ok(store.getState().teams[0].bulletins.some((b) => b.title === "Review week reminder" && b.pinned));
     });
     await asIdentity({ rank: "admin" }, async () => {
-      // A closed, missed quarter slot so the sweep deterministically files warnings.
-      store.getState().schedules.push({
-        id: "ES-SWEEP-TEST", staffId: "PH-0015", mentorId: "PH-0005", year: 2026, quarter: 1,
-        scheduledFor: new Date("2026-03-15T12:00:00.000Z").toISOString(), published: true, completed: false,
-        evaluationId: null, missed: false, createdAt: new Date().toISOString(),
-      });
-      const flagged = await teamService.mockTeamService.sweepMissed("PH-0001");
-      assert.equal(flagged, 1, "admin holds manage:evaluations and the sweep runs");
-      const created = store.getState().warnings.find((w) => w.staffId === "PH-0005" && w.reason.includes("Q1 2026"));
-      assert.ok(created, "the sweep records the documented warning");
-      const mirror = store.getState().privateRecords.find((r) => r.sourceWarningId === created.id);
-      assert.ok(mirror && created.recordId === mirror.id, "sweep warnings file the same restricted mirror as the Team Manager flow");
-      assert.equal(mirror.severity, "moderate");
+      const upserted = await teamService.mockTeamService.upsertSchedule({ staffId: "PH-0015", cadenceDays: 60, assigneeId: "PH-0005" }, "PH-0001");
+      assert.equal(upserted.cadenceDays, 60);
+      assert.equal(upserted.assigneeId, "PH-0005");
+      const patched = await teamService.mockTeamService.updateSchedule(upserted.id, { nextDueAt: "2027-03-01" }, "PH-0001");
+      assert.equal(patched.nextDueAt, "2027-03-01");
+      await assert.rejects(() => teamService.mockTeamService.updateSchedule(upserted.id, { cadenceDays: 3 }, "PH-0001"), /7 and 365/, "cadences below the backend minimum are rejected");
     });
   });
 
@@ -250,10 +242,10 @@ test("demo governance surfaces enforce the production permission contract", asyn
       await assert.rejects(() => staffService.mockStaffService.changeStanding("PH-0015", "good", 8, "PH-0001", null), DemoAccessError, "senior lacks manage:standing");
       await assert.rejects(() => staffService.mockStaffService.setStatus("PH-0015", "on_leave", "PH-0001", null), DemoAccessError, "manage:staff gates leave");
       await assert.rejects(() => staffService.mockStaffService.remove("PH-0015", "PH-0001", null), DemoAccessError, "manage:staff gates removal");
-      await assert.rejects(() => announcementService.mockAnnouncementService.create({ title: "Test", content: "Body", priority: "normal", pinned: false }, "PH-0001"), DemoAccessError, "manage:announcements gates announcements");
+      await assert.rejects(() => announcementService.mockAnnouncementService.create({ title: "Test", body: "Body", pinned: false }, "PH-0001"), DemoAccessError, "manage:announcements gates announcements");
       const approved = await community.mockRequestService.updateStatus(store.getState().requests[0].id, "approved", "PH-0001", null);
       assert.equal(approved.status, "approved", "manage:requests allows senior triage");
-      await assert.rejects(() => community.mockSuggestionService.updateStatus(store.getState().suggestions[0].id, "in_development"), DemoAccessError, "manage:suggestions is admin-level");
+      await assert.rejects(() => community.mockSuggestionService.updateStatus(store.getState().suggestions[0].id, "planned"), DemoAccessError, "manage:suggestions is admin-level");
     });
     await asIdentity({ rank: "admin" }, async () => {
       await trainingService.mockTrainingService.assign(probeAssign);
@@ -265,10 +257,10 @@ test("demo governance surfaces enforce the production permission contract", asyn
       await assert.rejects(() => staffService.mockStaffService.changeRole("PH-0015", "owner", "PH-0002", null), /rank you can assign/, "role assignment respects assignableRoles");
       await staffService.mockStaffService.changeStanding("PH-0015", "good", 8.4, "PH-0002", null);
       assert.equal(store.getState().staff.find((s) => s.id === "PH-0015").standing, "good");
-      await announcementService.mockAnnouncementService.create({ title: "Test", content: "Body", priority: "normal", pinned: false }, "PH-0002");
+      await announcementService.mockAnnouncementService.create({ title: "Test", body: "Body", pinned: false }, "PH-0002");
       assert.ok(store.getState().announcements.some((a) => a.title === "Test" && a.authorId === "PH-0002"));
-      await community.mockSuggestionService.updateStatus(store.getState().suggestions[0].id, "in_development");
-      assert.equal(store.getState().suggestions[0].status, "in_development");
+      await community.mockSuggestionService.updateStatus(store.getState().suggestions[0].id, "planned");
+      assert.equal(store.getState().suggestions[0].status, "planned");
     });
   });
 

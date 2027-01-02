@@ -1,8 +1,7 @@
-import type { AccountStatus, AnnouncementPriority, CalendarEventType, RequestStatus, Role, StaffStatus, Standing, SuggestionStatus } from "@/lib/types";
+import type { AccountStatus, CalendarEventType, RequestStatus, Role, StaffStatus, Standing, SuggestionStatus } from "@/lib/types";
 import { ACCOUNT_STATUS_META, ROLE_META, STATUS_META, standingMeta } from "@/lib/permissions";
 import { REQUEST_STATUS_META, SUGGESTION_STATUS_META } from "@/data/community";
 import { EVENT_TYPE_META } from "@/config/event-meta";
-import { PRIORITY_META } from "@/config/announcement-meta";
 import { cn } from "@/lib/utils";
 import { MetaIcon } from "@/components/ui/icon";
 
@@ -64,15 +63,6 @@ export function AccountStatusBadge({ status, size = "sm", className }: { status:
   const m = ACCOUNT_STATUS_META[status];
   return (
     <ToneChip color={m.hex} icon={m.icon} size={size} className={className}>
-      {m.label}
-    </ToneChip>
-  );
-}
-
-export function PriorityBadge({ priority, size = "sm" }: { priority: AnnouncementPriority; size?: "xs" | "sm" | "md" }) {
-  const m = PRIORITY_META[priority];
-  return (
-    <ToneChip color={m.hex} icon={m.icon} size={size}>
       {m.label}
     </ToneChip>
   );

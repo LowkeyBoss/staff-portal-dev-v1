@@ -4,6 +4,7 @@ import type { PermissionOverride, Role } from "@/lib/types";
 import type { ApiUser } from "./auth";
 import type { PermissionsService } from "../types";
 import { apiRequest, ApiError, requireApiEntityArray, requireApiObject } from "./client";
+import { AuthError } from "@/lib/auth-error";
 
 export { ApiError };
 export const governanceRequest = apiRequest;
@@ -55,6 +56,23 @@ function parsePermissionSnapshot(payload: unknown): PermissionSnapshot {
     throw new ApiError(502, "The effective-permissions service returned an unexpected response.", "invalid_response");
   }
   return data as unknown as PermissionSnapshot;
+}
+
+/**
+ * True only for a backend's clear "not allowed" answer for THIS session: HTTP 401/403, a
+ * password-change restriction, or a disabled/terminated account. Anything else (transport
+ * failure, timeout, 5xx, an unreadable envelope, an aborted poll) is indistinguishable from a
+ * blip and must not hide the portal.
+ */
+export function isDefinitiveAccessFailure(error: unknown): boolean {
+  if (error instanceof AuthError) {
+    return error.code === "account_disabled" || error.code === "account_terminated" || error.code === "password_change_required";
+  }
+  if (error instanceof ApiError) {
+    if (error.code === "password_change_required") return true;
+    return error.status === 401 || error.status === 403;
+  }
+  return false;
 }
 
 export async function loadPermissionSnapshot(signal?: AbortSignal): Promise<PermissionSnapshot> {

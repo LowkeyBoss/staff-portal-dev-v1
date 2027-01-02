@@ -174,7 +174,7 @@ function seedDevelopmentLog(): DevelopmentLogEntry[] {
 /**
  * The restricted Staff Record that mirrors a member-visible warning — same
  * mapping as migration 0006 and the production POST transaction. Shared by the
- * demo seed, load-time backfill, issueWarning and the missed-evaluation sweep.
+ * demo seed, load-time backfill, issueWarning and the warning mirror it files.
  */
 export function makeWarningMirror(warning: StaffWarning): InternalStaffRecord {
   const title = warning.reason.slice(0, 140);
@@ -255,8 +255,8 @@ function seed(): MockState {
     counters: { failedLogins: 1, impersonations: 1, searches: 0 },
     teams,
     commendations: [
-      { id: "CM-1", staffId: "PH-0010", issuedBy: "PH-0006", title: "Outstanding event moderation", body: "Ran voice moderation for Drag Trivia Night single-handedly and kept it joyful.", createdAt: new Date(Date.now() - 86_400_000 * 5).toISOString() },
-      { id: "CM-2", staffId: "PH-0015", issuedBy: "PH-0005", title: "Fastest Academy completion", body: "Finished the Junior Moderator Academy with a 95% assessment score.", createdAt: new Date(Date.now() - 86_400_000 * 11).toISOString() },
+      { id: "CM-1", staffId: "PH-0010", teamId: "TM-1", message: "Outstanding event moderation — ran voice moderation for Drag Trivia Night single-handedly and kept it joyful.", createdAt: new Date(Date.now() - 86_400_000 * 5).toISOString(), createdBy: "PH-0006" },
+      { id: "CM-2", staffId: "PH-0015", teamId: "TM-4", message: "Fastest Academy completion — finished the Junior Moderator Academy with a 95% assessment score.", createdAt: new Date(Date.now() - 86_400_000 * 11).toISOString(), createdBy: "PH-0005" },
     ],
     schedules: seedSchedules(staff, teams),
     profileLinks: {},
@@ -402,76 +402,54 @@ const TEAM_COLORS = ["#a78bfa", "#60a5fa", "#34d399", "#f472b6", "#fbbf24"];
 
 function seedTeams(): Team[] {
   const base = [
-    { name: "Aurora Team", slug: "aurora", focus: "support" as const, mentors: ["PH-0002"], members: ["PH-0006", "PH-0010", "PH-0011"], description: "EU and Africa daytime coverage. Owns the ticket queue and member support." },
-    { name: "Nova Team", slug: "nova", focus: "appeals" as const, mentors: ["PH-0004"], members: ["PH-0005", "PH-0008", "PH-0014"], description: "Policy stewardship and the punishment appeals process." },
-    { name: "Zenith Team", slug: "zenith", focus: "partnerships" as const, mentors: ["PH-0003"], members: ["PH-0007", "PH-0009"], description: "Server partnerships, events and APAC coverage." },
-    { name: "Dawn Team", slug: "dawn", focus: "training" as const, mentors: ["PH-0005"], members: ["PH-0015", "PH-0019"], description: "The Academy cohort — onboarding and developing our newest moderators." },
+    { name: "Aurora Team", slug: "aurora", lead: "PH-0002" as string | null, members: ["PH-0006", "PH-0010", "PH-0011"], description: "EU and Africa daytime coverage. Owns the ticket queue and member support." },
+    { name: "Nova Team", slug: "nova", lead: "PH-0004" as string | null, members: ["PH-0005", "PH-0008", "PH-0014"], description: "Policy stewardship and the punishment appeals process." },
+    { name: "Zenith Team", slug: "zenith", lead: "PH-0003" as string | null, members: ["PH-0007", "PH-0009"], description: "Server partnerships, events and APAC coverage." },
+    { name: "Dawn Team", slug: "dawn", lead: "PH-0005" as string | null, members: ["PH-0015", "PH-0019"], description: "The Academy cohort — onboarding and developing our newest moderators." },
   ];
   return base.map((t, i) => ({
     id: `TM-${i + 1}`,
     name: t.name,
     slug: t.slug,
     description: t.description,
-    focus: t.focus,
-    avatar: null,
-    banner: null,
-    bannerPosition: 50,
     color: TEAM_COLORS[i % TEAM_COLORS.length]!,
-    mentorIds: t.mentors,
+    mentorId: t.lead,
     memberIds: t.members,
     createdAt: new Date(Date.now() - 86_400_000 * (200 - i * 20)).toISOString(),
     createdBy: "PH-0001",
     archived: false,
     bulletins: i === 3
-      ? [{ id: "BL-1", authorId: "PH-0005", body: "Academy cohort: module 4 is due Friday. Ping me if anything is unclear.", createdAt: new Date(Date.now() - 86_400_000 * 2).toISOString(), pinned: true }]
+      ? [{ id: "BL-1", authorId: "PH-0005", title: "Module 4 due Friday", body: "Academy cohort: module 4 is due Friday. Ping me if anything is unclear.", createdAt: new Date(Date.now() - 86_400_000 * 2).toISOString(), pinned: true }]
       : i === 0
-        ? [{ id: "BL-2", authorId: "PH-0002", body: "Great work clearing the weekend report backlog — 312 reports handled.", createdAt: new Date(Date.now() - 86_400_000 * 4).toISOString(), pinned: false }]
+        ? [{ id: "BL-2", authorId: "PH-0002", title: "Weekend backlog cleared", body: "Great work clearing the weekend report backlog — 312 reports handled.", createdAt: new Date(Date.now() - 86_400_000 * 4).toISOString(), pinned: false }]
         : [],
   }));
 }
 
-/** Quarter helpers: the year is split into four equal windows. */
-export const quarterOf = (d: Date): 1 | 2 | 3 | 4 => (Math.floor(d.getMonth() / 3) + 1) as 1 | 2 | 3 | 4;
-export const quarterStart = (year: number, q: number) => new Date(year, (q - 1) * 3, 1, 0, 0, 0, 0);
-export const quarterEnd = (year: number, q: number) => new Date(year, q * 3, 0, 23, 59, 59, 999);
-
-/**
- * Auto-schedules one evaluation per remaining quarter from the member's join date.
- * Someone who joins in Q2 gets three slots, not four.
- */
-/** The lead mentor of the team a member belongs to (derived; never stored on the member). */
+/** The lead of the team a member belongs to (derived; never stored on the member). */
 function leadMentorOf(staffId: string, teams: Team[]): string | null {
   const team = teams.find((t) => t.memberIds.includes(staffId));
-  return team?.mentorIds[0] ?? null;
+  return team?.mentorId ?? null;
 }
+const isoDate = (offsetDays: number) => new Date(Date.now() + offsetDays * 86_400_000).toISOString().slice(0, 10);
 
+/**
+ * One rolling evaluation-cadence row per member, mirroring the backend's
+ * per-staff `evaluation-schedules` collection.
+ */
 function seedSchedules(staff: StaffMember[], teams: Team[]): EvaluationSchedule[] {
-  const year = new Date().getFullYear();
-  const nowQ = quarterOf(new Date());
-  const out: EvaluationSchedule[] = [];
-  staff.forEach((m) => {
-    if (m.account.status === "terminated") return;
-    const joined = new Date(m.staffSince);
-    const firstQ = joined.getFullYear() < year ? 1 : quarterOf(joined);
-    for (let q = firstQ; q <= 4; q++) {
-      const start = quarterStart(year, q);
-      const mid = new Date(start.getFullYear(), start.getMonth() + 1, 15, 17, 0, 0, 0);
-      out.push({
-        id: `ES-${m.id}-${year}Q${q}`,
-        staffId: m.id,
-        mentorId: leadMentorOf(m.id, teams),
-        year,
-        quarter: q as 1 | 2 | 3 | 4,
-        scheduledFor: mid.toISOString(),
-        published: q < nowQ || (q === nowQ && Math.random() > 0.45),
-        completed: q < nowQ,
-        evaluationId: null,
-        missed: false,
-        createdAt: m.staffSince,
-      });
-    }
-  });
-  return out;
+  return staff
+    .filter((m) => m.account.status !== "terminated")
+    .map((m, i) => ({
+      id: `ES-${m.id}`,
+      staffId: m.id,
+      cadenceDays: 90,
+      nextDueAt: isoDate((i % 6) * 21 - 15),
+      lastCompletedAt: i % 2 === 0 ? new Date(Date.now() - 86_400_000 * (30 + i * 7)).toISOString() : null,
+      assigneeId: leadMentorOf(m.id, teams),
+      createdAt: m.staffSince,
+      updatedAt: nowIso(),
+    }));
 }
 
 let state: MockState | null = null;

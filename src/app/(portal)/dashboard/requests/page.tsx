@@ -52,7 +52,7 @@ function Requests() {
   const mine = useMemo(() => (data ?? []).filter((r) => r.staffId === user.id), [data, user.id]);
   const queue = useMemo(() => (data ?? []).filter((r) => r.staffId !== user.id), [data, user.id]);
   const shown = (tab === "mine" ? mine : queue).filter((r) => status === "all" || r.status === status);
-  const pendingCount = queue.filter((r) => r.status === "pending" || r.status === "under_review").length;
+  const pendingCount = queue.filter((r) => r.status === "open" || r.status === "in_review").length;
 
   const decide = async () => {
     if (!decision) return;
@@ -97,7 +97,7 @@ function Requests() {
             const t = REQUEST_TYPE_META[r.type];
             const requester = get(r.staffId);
             const reviewer = get(r.reviewerId);
-            const actionable = tab === "queue" && canReview && (r.status === "pending" || r.status === "under_review");
+            const actionable = tab === "queue" && canReview && (r.status === "open" || r.status === "in_review");
             return (
               <li key={r.id} className="rounded-2xl border border-border bg-surface p-4 shadow-card sm:p-5">
                 <div className="flex items-start gap-4">
@@ -110,7 +110,6 @@ function Requests() {
                     </div>
                     <h3 className="mt-1.5 text-base font-semibold text-fg">{r.title}</h3>
                     <p className="mt-1 text-sm leading-6 text-muted">{r.description}</p>
-                    {(r.startDate || r.endDate) && <p className="mt-2 text-xs text-muted">{r.startDate ? formatDate(r.startDate, "medium") : "—"} → {r.endDate ? formatDate(r.endDate, "medium") : "—"}</p>}
                     {tab === "queue" && requester && (
                       <div className="mt-3 flex items-center gap-2 text-xs text-muted"><Avatar name={requester.displayName} src={requester.avatar} size="xs" />{requester.displayName}<RoleBadge role={requester.role} size="sm" short /></div>
                     )}
@@ -122,10 +121,9 @@ function Requests() {
                     )}
                     {actionable && (
                       <div className="mt-3 flex flex-wrap gap-2">
-                        {r.status === "pending" && <Button size="xs" variant="secondary" leftIcon={<Search className="h-3.5 w-3.5" />} onClick={() => setDecision({ request: r, status: "under_review" })}>Mark under review</Button>}
+                        {r.status === "open" && <Button size="xs" variant="secondary" leftIcon={<Search className="h-3.5 w-3.5" />} onClick={() => setDecision({ request: r, status: "in_review" })}>Mark in review</Button>}
                         <Button size="xs" variant="subtle" leftIcon={<Check className="h-3.5 w-3.5" />} onClick={() => setDecision({ request: r, status: "approved" })}>Approve</Button>
                         <Button size="xs" variant="ghost" className="text-danger hover:bg-danger/10" leftIcon={<X className="h-3.5 w-3.5" />} onClick={() => setDecision({ request: r, status: "denied" })}>Deny</Button>
-                        <Button size="xs" variant="ghost" onClick={() => setDecision({ request: r, status: "resolved" })}>Resolve</Button>
                       </div>
                     )}
                   </div>
@@ -162,29 +160,21 @@ function ComposeRequest({ open, onClose, onCreated }: { open: boolean; onClose()
   const [type, setType] = useState<RequestType>("leave");
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
-  const [startDate, setStartDate] = useState("");
-  const [endDate, setEndDate] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
-  const needsDates = type === "leave" || type === "schedule";
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     const errs: Record<string, string> = {};
     if (title.trim().length < 5) errs.title = "Give your request a clear title (5+ characters).";
     if (description.trim().length < 20) errs.description = "Add a little more detail (20+ characters).";
-    if (needsDates) {
-      if (!startDate) errs.startDate = "Choose a start date.";
-      if (type === "leave" && !endDate) errs.endDate = "Choose an expected return date.";
-      if (startDate && endDate && endDate < startDate) errs.endDate = "Return date must be after the start date.";
-    }
     setErrors(errs);
     if (Object.keys(errs).length) return;
     setBusy(true);
     try {
-      const created = await requestService.create({ staffId: user.id, type, title: title.trim(), description: description.trim(), startDate: needsDates && startDate ? new Date(startDate).toISOString() : null, endDate: needsDates && endDate ? new Date(endDate).toISOString() : null });
+      const created = await requestService.create({ staffId: user.id, type, title: title.trim(), description: description.trim() });
       toast.success("Request submitted", "Administration has been notified. You'll get an update here.");
-      setTitle(""); setDescription(""); setStartDate(""); setEndDate(""); setType("leave");
+      setTitle(""); setDescription(""); setType("leave");
       onCreated(created);
     } catch (err) {
       toast.error("Unable to submit request", err instanceof Error ? err.message : undefined);
@@ -213,12 +203,6 @@ function ComposeRequest({ open, onClose, onCreated }: { open: boolean; onClose()
           </div>
         </fieldset>
         <Field label="Title" htmlFor="rq-title" required error={errors.title}><Input id="rq-title" value={title} onChange={(e) => setTitle(e.target.value)} invalid={!!errors.title} placeholder={type === "leave" ? "e.g. Exam leave, two weeks" : "Summarise your request"} /></Field>
-        {needsDates && (
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label={type === "leave" ? "Start date" : "Effective from"} htmlFor="rq-start" required error={errors.startDate}><Input id="rq-start" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} invalid={!!errors.startDate} /></Field>
-            <Field label={type === "leave" ? "Expected return" : "Until (optional)"} htmlFor="rq-end" required={type === "leave"} error={errors.endDate}><Input id="rq-end" type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} invalid={!!errors.endDate} /></Field>
-          </div>
-        )}
         <Field label="Details" htmlFor="rq-desc" required error={errors.description} hint={type === "leave" ? "Mention whether you can be pinged for emergencies and anything that needs cover." : undefined}><Textarea id="rq-desc" rows={5} value={description} onChange={(e) => setDescription(e.target.value)} invalid={!!errors.description} /></Field>
       </form>
     </Modal>

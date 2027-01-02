@@ -88,7 +88,7 @@ function MyActivity() {
           {loading ? <SkeletonCard /> : error ? <ErrorState onRetry={reload} /> : (
             <ul className="space-y-2">
               {data!.evals.filter((e) => e.status === "completed").slice(0, 4).map((e) => (
-                <li key={e.id} className="flex items-center justify-between gap-3 text-sm"><span className="text-muted">{e.period}</span><span className="font-semibold tabular-nums text-fg">{e.overallScore.toFixed(1)}</span></li>
+                <li key={e.id} className="flex items-center justify-between gap-3 text-sm"><span className="text-muted">{e.period}</span><span className="font-semibold tabular-nums text-fg">{e.overallScore === null ? "—" : e.overallScore.toFixed(1)}</span></li>
               ))}
               {data!.evals.length === 0 && <li className="text-sm text-muted">No evaluations yet.</li>}
             </ul>

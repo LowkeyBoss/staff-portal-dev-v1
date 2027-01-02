@@ -1,7 +1,7 @@
 import type { SavedBackground, SavedBackgroundInput } from "@/lib/background-presets";
 import type {
-  AppearanceSettings, Commendation, EvaluationSchedule, ProfileLink, StaffApplicationSettings, Team, TeamFocus, TeamStats, UserSettings,
-  AccountStatus, ActivityItem, Announcement, AnnouncementPriority, AuditAction, AuditEntry, AuditSeverity, CalendarEvent, CalendarEventType,
+  AppearanceSettings, Commendation, EvaluationSchedule, ProfileLink, StaffApplicationSettings, Team, UserSettings,
+  AccountStatus, ActivityItem, Announcement, AuditAction, AuditEntry, AuditSeverity, CalendarEvent, CalendarEventType,
   Evaluation, EvaluationScores, HandbookArticle, HistoryEvent, ModerationProcedure, Notification, PermissionOverride,
   PunishmentGuideline, RequestStatus, RequestType, Resource, Role, SearchResult, Session, SessionInfo, StaffMember, StaffRequest,
   StaffStatus, StaffWarning, Standing, Suggestion, SuggestionStatus, TrainingModule, TrainingProgressRecord, TrainingTrack, UserPreferences,
@@ -264,8 +264,11 @@ export interface TrainingService {
 
 export interface AnnouncementService {
   list(): Promise<Announcement[]>;
-  create(input: { title: string; content: string; priority: AnnouncementPriority; pinned: boolean }, authorId: string): Promise<Announcement>;
+  /** Publishes a new announcement. The backend notifies staff; no priority exists server-side. */
+  create(input: { title: string; body: string; pinned: boolean }, authorId: string): Promise<Announcement>;
+  /** Idempotent per-announcement read; backends dedupe double clicks. */
   markRead(id: string, userId: string): Promise<void>;
+  /** Backends without a bulk endpoint receive one idempotent POST per unread id. */
   markAllRead(userId: string): Promise<void>;
 }
 
@@ -303,10 +306,12 @@ export interface DashboardSummary {
   staffOnline: number;
   staffTotal: number;
   evaluationsPending: number;
-  evaluationsCompletedThisQuarter: number;
+  /** All-time completed evaluations (the backend does not scope this to a quarter). */
+  evaluationsCompleted: number;
   trainingProgress: number;
   upcomingBirthdays: number;
-  nextBirthday: StaffMember | null;
+  /** Narrow shape: the widget only renders a first name and MM-DD. */
+  nextBirthday: { displayName: string; birthday: string } | null;
   activity: ActivityItem[];
   announcements: Announcement[];
   upcoming: CalendarEvent[];
@@ -319,15 +324,17 @@ export interface DashboardService {
 export interface RequestService {
   listMine(staffId: string): Promise<StaffRequest[]>;
   listAll(): Promise<StaffRequest[]>;
-  create(input: { staffId: string; type: RequestType; title: string; description: string; startDate: string | null; endDate: string | null }): Promise<StaffRequest>;
+  create(input: { staffId: string; type: RequestType; title: string; description: string }): Promise<StaffRequest>;
+  /** reviewerId is accepted for symmetry with the demo; the backend attributes the manager from the session. */
   updateStatus(id: string, status: RequestStatus, reviewerId: string, note: string): Promise<StaffRequest>;
 }
 
 export interface SuggestionService {
   list(): Promise<Suggestion[]>;
-  create(input: { title: string; description: string; category: string; authorId: string }): Promise<Suggestion>;
-  toggleVote(id: string, userId: string): Promise<Suggestion>;
-  updateStatus(id: string, status: SuggestionStatus): Promise<Suggestion>;
+  create(input: { title: string; description: string; authorId: string }): Promise<Suggestion>;
+  /** Vote-on is unique server-side (duplicate ⇒ 409); the transport treats that as a no-op and resolves to the current vote state. */
+  setVote(id: string, voted: boolean): Promise<Suggestion>;
+  updateStatus(id: string, status: SuggestionStatus, statusNote?: string | null): Promise<Suggestion>;
 }
 
 /* ------------------------------------------------------------------ */
@@ -481,42 +488,24 @@ export interface MentorshipService {
   acknowledgeWarning(id: string, staffId: string): Promise<StaffWarning>;
 }
 
+/**
+ * Wire contract for the backend's /analytics endpoint (view:analytics;
+ * the `sensitive` block additionally requires view:analytics_sensitive).
+ * The page renders only what the backend computes.
+ */
 export interface PortalMetrics {
   generatedAt: string;
-  team: {
-    total: number; active: number; away: number; onLeave: number; inactive: number; newThisQuarter: number; avgTenureMonths: number;
-    byRole: Array<{ label: string; value: number; hex: string }>;
-    byTimezone: Array<{ label: string; value: number }>;
-  };
-  standing: {
-    average: number;
-    distribution: Array<{ label: string; value: number; hex: string }>;
-    migrations: Array<{ from: string; to: string; count: number }>;
-    trend: number[];
-  };
-  moderation: {
-    reports: number; tickets: number; actions: number;
-    mix: Array<{ label: string; value: number; hex: string }>;
-    avgResponseMinutes: number;
-    hourly: number[];
-    weekly: number[];
-    perMember: Array<{ label: string; value: number }>;
-  };
-  training: {
-    completion: number; quizAverage: number; overdue: number; assigned: number;
-    byTrack: Array<{ label: string; value: number }>;
-    funnel: Array<{ label: string; started: number; completed: number; total: number }>;
-  };
-  evaluations: {
-    completed: number; scheduled: number; avgScore: number; acknowledgementRate: number;
-    scoreDistribution: number[];
-    byCategory: Array<{ label: string; value: number }>;
-  };
-  requests: { total: number; avgResolutionHours: number; slaBreaches: number; byType: Array<{ label: string; value: number }>; byStatus: Array<{ label: string; value: number }> };
-  suggestions: { total: number; implementationRate: number; totalVotes: number; byStatus: Array<{ label: string; value: number }>; topVoted: Array<{ label: string; value: number }> };
-  engagement: { messages: number; voiceHours: number; activityByRole: Array<{ label: string; value: number }>; busiest: Array<{ label: string; value: number }> };
-  security: { sessionsActive: number; sessionsExpired: number; failedLogins: number; impersonations: number; accountsDisabled: number; accountsTerminated: number; auditEvents: number; criticalEvents: number; permissionOverrides: number; warnings: number };
-  portal: { pageViews: Array<{ label: string; value: number }>; searchQueries: Array<{ label: string; value: number }>; featureAdoption: Array<{ label: string; value: number }>; deviceMix: Array<{ label: string; value: number }> };
+  staff: { total: number; active: number; suspended: number; goodStanding: number; joinedLast30: number; byRank: Record<string, number> };
+  documents: { total: number; published: number; drafts: number };
+  training: { assignments: number; completed: number };
+  evaluations: { total: number; completedLast90: number; averageScore: number | null };
+  applications: { total: number; last30: number; accepted: number };
+  suggestions: { total: number; open: number; implemented: number };
+  sensitive: {
+    logins: { last7: number; failedLast7: number };
+    audit: { last7: number; critical: number };
+    records: { warnings: number; last30: number };
+  } | null;
 }
 
 export interface AnalyticsService {
@@ -604,24 +593,26 @@ export interface UploadService {
 /*  Teams                                                              */
 /* ------------------------------------------------------------------ */
 export interface TeamService {
+  /** Joins /teams with /teams/:id/members for each visible team. */
   list(includeArchived?: boolean): Promise<Team[]>;
   getById(id: string): Promise<Team | null>;
   getForStaff(staffId: string): Promise<Team | null>;
-  create(input: { name: string; description?: string; focus?: TeamFocus; color?: string; avatar?: string | null; banner?: string | null; bannerPosition?: number; mentorIds?: string[]; memberIds?: string[] }, actorId: string): Promise<Team>;
-  update(teamId: string, patch: Partial<Pick<Team, "name" | "description" | "focus" | "color" | "avatar" | "banner" | "bannerPosition">>, actorId: string): Promise<Team>;
-  setArchived(teamId: string, archived: boolean, actorId: string): Promise<Team>;
-  remove(teamId: string, actorId: string): Promise<void>;
+  /** `slug` is required by the backend and must be unique. */
+  create(input: { name: string; slug: string; description?: string; color?: string | null; mentorId?: string | null }, actorId: string): Promise<Team>;
+  /** The backend stores a single lead (`leadId`); null clears it. */
+  update(teamId: string, patch: { name?: string; description?: string; color?: string | null; mentorId?: string | null }, actorId: string): Promise<Team>;
+  /** The backend only archives (soft delete); there is no restore. */
+  archive(teamId: string, actorId: string): Promise<void>;
   setMembers(teamId: string, memberIds: string[], actorId: string): Promise<Team>;
-  setMentors(teamId: string, mentorIds: string[], actorId: string): Promise<Team>;
-  postBulletin(teamId: string, body: string, authorId: string): Promise<Team>;
-  removeBulletin(teamId: string, bulletinId: string): Promise<Team>;
-  getStats(): Promise<TeamStats[]>;
+  /** The backend requires a title (max 160 chars) and a body for every bulletin. */
+  postBulletin(teamId: string, input: { title: string; body: string; pinned: boolean }, authorId: string): Promise<Team>;
   listCommendations(staffId?: string): Promise<Commendation[]>;
-  commend(input: { staffId: string; title: string; body: string }, actorId: string): Promise<Commendation>;
-  listSchedules(filter?: { staffId?: string; mentorId?: string; publishedOnly?: boolean }): Promise<EvaluationSchedule[]>;
-  publishSchedule(id: string, actorId: string): Promise<EvaluationSchedule>;
-  rescheduleSchedule(id: string, date: string, actorId: string): Promise<EvaluationSchedule>;
-  sweepMissed(actorId: string | null): Promise<number>;
+  /** The backend stores a single free-text message; compose it in the UI before calling. */
+  commend(input: { staffId: string; message: string; teamId?: string | null }, actorId: string): Promise<Commendation>;
+  listSchedules(filter?: { staffId?: string }): Promise<EvaluationSchedule[]>;
+  /** Creates or replaces the cadence row for a staff member (backend upsert). */
+  upsertSchedule(input: { staffId: string; cadenceDays?: number; nextDueAt?: string | null; assigneeId?: string | null }, actorId: string): Promise<EvaluationSchedule>;
+  updateSchedule(id: string, patch: { cadenceDays?: number; nextDueAt?: string; assigneeId?: string | null }, actorId: string): Promise<EvaluationSchedule>;
 }
 
 export interface ApplicationsService {

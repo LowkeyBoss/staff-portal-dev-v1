@@ -7,11 +7,10 @@ import {
   Send, ShieldAlert, TriangleAlert, UserRoundCog, Users,
 } from "lucide-react";
 import type {
-  EvaluationSchedule, Quarter, Role, StaffMember, StaffWarning, Team, TrainingAssignment, TrainingAssignmentLogRow,
+  EvaluationSchedule, Role, StaffMember, StaffWarning, Team, TrainingAssignment, TrainingAssignmentLogRow,
   TrainingProgressSummaryRow, WarningSeverity,
 } from "@/lib/types";
 import { ROLE_META, STANDING_META, canManageRole, compareStaff, roleRank, standingMeta, standingScoreLabel } from "@/lib/permissions";
-import { TEAM_FOCUS_META } from "@/config/team-focus";
 import { cn, formatDate, formatRelative, pluralize } from "@/lib/utils";
 import { mentorshipService, staffService, teamService, trainingService } from "@/services";
 import { useAsync } from "@/hooks/use-async";
@@ -35,14 +34,13 @@ import { MetaIcon } from "@/components/ui/icon";
 import { RoleBadge, StandingBadge, StatusBadge, ToneChip } from "@/components/domain/badges";
 import { RequirePermission } from "@/components/domain/require-permission";
 import { BackToToolsLink } from "@/components/domain/tool-page";
-import { BannerImage, CoverImage } from "@/components/ui/media";
 
 const SEVERITY_META: Record<WarningSeverity, { label: string; hex: string; description: string }> = {
   verbal: { label: "Verbal", hex: "#fbbf24", description: "A quiet word, recorded for context, not disciplinary." },
   documented: { label: "Documented", hex: "#fb923c", description: "A formal written warning with clear expectations." },
   final: { label: "Final", hex: "#f87171", description: "Final warning before demotion or removal is considered." },
 };
-const QUARTER_LABEL: Record<Quarter, string> = { 1: "Q1 · Jan–Mar", 2: "Q2 · Apr–Jun", 3: "Q3 · Jul–Sep", 4: "Q4 · Oct–Dec" };
+const teamColor = (t: Team) => t.color ?? "#a78bfa";
 
 type Tab = "team" | "program" | "evaluations" | "warnings";
 
@@ -88,11 +86,12 @@ function Mentorship() {
     const seen = new Set(warnings.map((w) => w.id));
     const own = await mentorshipService.listWarnings(me.id);
     for (const warning of own) if (!seen.has(warning.id)) warnings.push(warning);
-    const [teams, schedules] = await Promise.all([teamService.list(), teamService.listSchedules({ mentorId: me.id })]);
+    // The backend lists every cadence; scope to this mentor's team roster after load.
+    const [teams, schedules] = await Promise.all([teamService.list(), teamService.listSchedules()]);
     return { staff, warnings, assignments: log, completions, teams, schedules, now: loadedAt };
   }, [me.id], { key: `mentorship:${me.id}` });
 
-  const myTeams = useMemo(() => (data?.teams ?? []).filter((t) => t.mentorIds.includes(me.id)), [data, me.id]);
+  const myTeams = useMemo(() => (data?.teams ?? []).filter((t) => t.mentorId === me.id), [data, me.id]);
   const isMentor = myTeams.length > 0 || can("manage:staff") || can("manage:mentorship") || can("view:team_training") || can("view:training_builder");
   const team = data?.teams ? myTeams[0] ?? null : null;
 
@@ -109,9 +108,11 @@ function Mentorship() {
 
   const myWarnings = (data?.warnings ?? []).filter((w) => w.staffId === me.id);
   const teamWarnings = (data?.warnings ?? []).filter((w) => roster.some((r) => r.id === w.staffId));
-  const schedules = data?.schedules ?? [];
-  const pendingPublish = schedules.filter((s) => !s.published && !s.completed);
-  const overdue = schedules.filter((s) => s.missed);
+  // Cadences for people in the teams I lead (plus any whose assignee is me).
+  const rosterIds = useMemo(() => new Set(myTeams.flatMap((t) => t.memberIds)), [myTeams]);
+  const schedules = useMemo(() => (data?.schedules ?? []).filter((s) => rosterIds.has(s.staffId) || s.assigneeId === me.id), [data, rosterIds, me.id]);
+  const todayKey = useMemo(() => new Date(data?.now ?? 0).toISOString().slice(0, 10), [data?.now]);
+  const dueSoon = schedules.filter((s) => s.nextDueAt <= todayKey);
 
   if (loading && !data) return <div className="space-y-6"><PageHeader eyebrow="Management" title="Academy & Assignments" /><SkeletonCard lines={4} /><SkeletonList rows={4} /></div>;
   if (error || !data) return <ErrorState description={error ?? "The mentorship data could not be loaded."} onRetry={reload} />;
@@ -119,7 +120,7 @@ function Mentorship() {
   /* ---------- non-mentor view ---------- */
   if (!isMentor) {
     const myTeam = (data.teams ?? []).find((t) => t.memberIds.includes(me.id)) ?? null;
-    const lead = myTeam?.mentorIds[0] ? get(myTeam.mentorIds[0]) : null;
+    const lead = myTeam?.mentorId ? get(myTeam.mentorId) : null;
     const myTraining = data.assignments.filter((a) => a.assignment.staffId === me.id);
     return (
       <div>
@@ -159,8 +160,6 @@ function Mentorship() {
   }
 
   /* ---------- mentor console ---------- */
-  const focus = team ? TEAM_FOCUS_META[team.focus] ?? TEAM_FOCUS_META.training : null;
-
   return (
     <div>
       <PageHeader
@@ -170,23 +169,15 @@ function Mentorship() {
         actions={team ? <LinkButton href="/dashboard/teams" variant="secondary" leftIcon={<Network className="h-4 w-4" />}>View team page</LinkButton> : undefined}
       />
 
-      {/* Team card mirrors the Teams page design exactly: full-width banner with the
-          picture, name and description overlapping it from below. */}
+      {/* Team card mirrors the Teams page design: colour band + overlapping identity. */}
       {team && (
         <Card padding="none" className="mb-6 overflow-hidden">
-          <BannerImage
-            src={team.banner}
-            alt={team.banner ? `${team.name} banner` : ""}
-            position={team.bannerPosition ?? 50}
-            style={{ background: `linear-gradient(135deg, ${team.color}, color-mix(in oklab, ${team.color} 35%, #0b0a12))` }}
-          >
-            <div className="absolute inset-0 bg-gradient-to-t from-surface via-surface/35 to-transparent" aria-hidden />
-          </BannerImage>
+          <div className="relative h-32 sm:h-36" style={{ background: `linear-gradient(135deg, ${teamColor(team)}, color-mix(in oklab, ${teamColor(team)} 35%, #0b0a12))` }} aria-hidden />
           <div className="px-5 pb-5 sm:px-7 sm:pb-6">
             <div className="relative -mt-10 flex flex-wrap items-end justify-between gap-4 sm:-mt-12">
               <div className="flex items-end gap-4">
-                <span className="grid h-20 w-20 shrink-0 place-items-center overflow-hidden rounded-3xl text-2xl font-bold text-white ring-[3px] ring-bg" style={{ background: team.color }}>
-                  {team.avatar ? <CoverImage src={team.avatar} /> : team.name.slice(0, 1)}
+                <span className="grid h-20 w-20 shrink-0 place-items-center overflow-hidden rounded-3xl text-2xl font-bold text-white ring-[3px] ring-bg" style={{ background: teamColor(team) }}>
+                  {team.name.slice(0, 1)}
                 </span>
                 <div className="pb-1">
                   <h2 className="font-display text-2xl font-semibold tracking-tight text-fg sm:text-3xl">{team.name}</h2>
@@ -194,7 +185,6 @@ function Mentorship() {
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-2 pb-1">
-                {focus && <ToneChip color={focus.hex} icon={focus.icon} size="sm">{focus.label}</ToneChip>}
                 <ToneChip color="#a1a1aa" size="sm">{pluralize(roster.length, "member")}</ToneChip>
               </div>
             </div>
@@ -212,7 +202,7 @@ function Mentorship() {
       <div className="stagger mb-6 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
         <StatCard label="Team members" value={roster.length} icon={Users} tone="accent" hint={team ? team.name : "Members in your care"} />
         <StatCard label="Needs support" value={roster.filter((t) => ["needs_improvement", "probation", "unsatisfactory"].includes(t.standing ?? "")).length} icon={TriangleAlert} tone="warning" />
-        {data.schedules ? <StatCard label="Evaluations to publish" value={pendingPublish.length} icon={CalendarClock} tone={pendingPublish.length ? "warning" : "success"} hint={overdue.length ? `${overdue.length} missed` : "On track"} /> : <StatCard label="Evaluations to publish" value={0} icon={CalendarClock} tone="neutral" hint="Schedule board pending" />}
+        {data.schedules ? <StatCard label="Evaluations due" value={dueSoon.length} icon={CalendarClock} tone={dueSoon.length ? "warning" : "success"} hint={dueSoon.length ? "Due now or overdue" : "On track"} /> : <StatCard label="Evaluations due" value={0} icon={CalendarClock} tone="neutral" hint="Cadence board pending" />}
         <StatCard label="Avg training" value={`${Math.round(roster.reduce((n, t) => n + t.trainingProgress, 0) / Math.max(roster.length, 1))}%`} icon={GraduationCap} tone="success" />
       </div>
 
@@ -220,7 +210,7 @@ function Mentorship() {
         <Tabs<Tab> variant="pills" className="w-fit" ariaLabel="Mentorship sections" value={tab} onChange={(v) => setTab(v)} items={[
           { value: "team", label: "My team", count: roster.length },
           { value: "program", label: "Academy & Assignments", count: (data.assignments ?? []).filter((a) => a.assignment.status === "active").length },
-          ...(data.schedules ? [{ value: "evaluations" as Tab, label: "Evaluations", count: data.schedules.filter((s) => !s.completed).length }] : []),
+          ...(data.schedules ? [{ value: "evaluations" as Tab, label: "Evaluations", count: schedules.length }] : []),
           { value: "warnings", label: "Warnings", count: teamWarnings.length },
         ]} />
         {tab === "team" && <SearchInput value={query} onChange={setQuery} placeholder="Search your team…" className="lg:w-72" />}
@@ -236,7 +226,8 @@ function Mentorship() {
                 key={m.id}
                 member={m}
                 warnings={teamWarnings.filter((w) => w.staffId === m.id).length}
-                schedule={schedules.filter((s) => s.staffId === m.id && !s.completed).sort((a, b) => a.scheduledFor.localeCompare(b.scheduledFor))[0] ?? null}
+                schedule={schedules.filter((s) => s.staffId === m.id).sort((a, b) => a.nextDueAt.localeCompare(b.nextDueAt))[0] ?? null}
+                todayKey={todayKey}
                 readOnly={readOnly}
                 onAssign={() => setAssignFor(m.id)}
                 onWarn={() => setWarningFor(m.id)}
@@ -255,6 +246,7 @@ function Mentorship() {
           schedules={schedules}
           onChanged={(s) => setData((d) => (d && d.schedules ? { ...d, schedules: d.schedules.map((x) => (x.id === s.id ? s : x)) } : d))}
           readOnly={readOnly}
+          todayKey={todayKey}
         />
       )}
 
@@ -518,7 +510,7 @@ function SectionList({ title, empty, items }: { title: string; empty: string; it
 }
 
 
-function MemberCard({ member, warnings, schedule, readOnly, onAssign, onWarn, onCommend, onRank }: { member: StaffMember; warnings: number; schedule: EvaluationSchedule | null; readOnly: boolean; onAssign(): void; onWarn(): void; onCommend(): void; onRank(): void }) {
+function MemberCard({ member, warnings, schedule, readOnly, onAssign, onWarn, onCommend, onRank, todayKey }: { member: StaffMember; warnings: number; schedule: EvaluationSchedule | null; readOnly: boolean; onAssign(): void; onWarn(): void; onCommend(): void; onRank(): void; todayKey: string }) {
   const me = useCurrentUser();
   const { can, canAny } = useAuth();
   return (
@@ -537,7 +529,7 @@ function MemberCard({ member, warnings, schedule, readOnly, onAssign, onWarn, on
         {schedule && (
           <div className="flex items-center justify-between rounded-lg bg-surface-2/70 px-2 py-1.5 text-xs">
             <span className="text-muted">Next evaluation</span>
-            <span className={cn("font-medium", schedule.published ? "text-fg" : "text-warning")}>{QUARTER_LABEL[schedule.quarter].split(" ")[0]} · {schedule.published ? formatDate(schedule.scheduledFor, "short") : "unpublished"}</span>
+            <span className={cn("font-medium", schedule.nextDueAt <= todayKey ? "text-warning" : "text-fg")}>{formatDate(`${schedule.nextDueAt}T12:00:00`, "short")} · every {schedule.cadenceDays}d</span>
           </div>
         )}
       </div>
@@ -554,7 +546,7 @@ function MemberCard({ member, warnings, schedule, readOnly, onAssign, onWarn, on
 }
 
 /* ------------------------------------------------------------------ */
-function EvaluationSchedules({ schedules, onChanged, readOnly }: { schedules: EvaluationSchedule[]; onChanged(s: EvaluationSchedule): void; readOnly: boolean }) {
+function EvaluationSchedules({ schedules, onChanged, readOnly, todayKey }: { schedules: EvaluationSchedule[]; onChanged(s: EvaluationSchedule): void; readOnly: boolean; todayKey: string }) {
   const me = useCurrentUser();
   const { can } = useAuth();
   const { get } = useStaffDirectory();
@@ -562,81 +554,85 @@ function EvaluationSchedules({ schedules, onChanged, readOnly }: { schedules: Ev
   const [busy, setBusy] = useState<string | null>(null);
   const [editing, setEditing] = useState<EvaluationSchedule | null>(null);
   const [date, setDate] = useState("");
+  const [cadence, setCadence] = useState("");
   const [editError, setEditError] = useState<string | null>(null);
 
-  const byQuarter = ([1, 2, 3, 4] as Quarter[]).map((q) => ({ q, rows: schedules.filter((s) => s.quarter === q).sort((a, b) => a.scheduledFor.localeCompare(b.scheduledFor)) }));
+  const groups = useMemo(() => {
+    const overdue = schedules.filter((s) => s.nextDueAt <= todayKey).sort((a, b) => a.nextDueAt.localeCompare(b.nextDueAt));
+    const upcoming = schedules.filter((s) => s.nextDueAt > todayKey).sort((a, b) => a.nextDueAt.localeCompare(b.nextDueAt));
+    return { overdue, upcoming };
+  }, [schedules, todayKey]);
 
-  const publish = async (s: EvaluationSchedule) => {
-    setBusy(s.id);
-    try {
-      onChanged(await teamService.publishSchedule(s.id, me.id));
-      toast.success("Evaluation published", `${get(s.staffId)?.displayName ?? "The member"} can now see it on their dashboard.`);
-    } catch (e) {
-      toast.error("Unable to publish", e instanceof Error ? e.message : undefined);
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const reschedule = async () => {
+  const saveEdit = async () => {
     if (!editing) return;
     setEditError(null);
     setBusy(editing.id);
     try {
-      onChanged(await teamService.rescheduleSchedule(editing.id, new Date(`${date}T17:00:00`).toISOString(), me.id));
-      toast.success("Evaluation rescheduled");
+      const cadenceDays = cadence.trim() ? Number(cadence) : undefined;
+      if (cadenceDays !== undefined && (!Number.isFinite(cadenceDays) || cadenceDays < 7 || cadenceDays > 365)) {
+        throw new Error("Cadence must be between 7 and 365 days.");
+      }
+      onChanged(await teamService.updateSchedule(editing.id, { nextDueAt: date.slice(0, 10), ...(cadenceDays !== undefined ? { cadenceDays } : {}) }, me.id));
+      toast.success("Cadence updated");
       setEditing(null);
     } catch (e) {
-      setEditError(e instanceof Error ? e.message : "That date is outside the quarter window.");
+      setEditError(e instanceof Error ? e.message : "Unable to save that cadence.");
     } finally {
       setBusy(null);
     }
   };
 
-  if (schedules.length === 0) return <EmptyState icon={CalendarClock} title="No scheduled evaluations" description="Evaluations are generated automatically for each remaining quarter when a member joins your team." />;
+  if (schedules.length === 0) return <EmptyState icon={CalendarClock} title="No evaluation cadences" description="Cadences are created automatically when a member joins your team. They repeat on a fixed interval — no quarters, no publishing step." />;
+
+  const renderRow = (s: EvaluationSchedule) => {
+    const member = get(s.staffId);
+    const overdue = s.nextDueAt <= todayKey;
+    const completedRecently = s.lastCompletedAt && (!s.nextDueAt || s.nextDueAt > todayKey);
+    return (
+      <li key={s.id} className="flex flex-wrap items-center gap-3 px-4 py-3 sm:px-5">
+        {member && <Avatar name={member.displayName} src={member.avatar} size="sm" rank={member.role} />}
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-medium text-fg">{member?.displayName ?? s.staffId}</span>
+          <span className="block text-xs text-muted">every {s.cadenceDays} days{s.lastCompletedAt ? ` · last completed ${formatDate(s.lastCompletedAt, "short")}` : ""}{s.assigneeId ? ` · assigned to ${get(s.assigneeId)?.displayName ?? "lead"}` : ""}</span>
+        </span>
+        <Badge tone={overdue ? "danger" : completedRecently ? "success" : "info"} size="sm">{overdue ? `Overdue — due ${formatDate(`${s.nextDueAt}T12:00:00`, "short")}` : `Due ${formatDate(`${s.nextDueAt}T12:00:00`, "short")}`}</Badge>
+        {!readOnly && can("team:schedule_evaluation") && (
+          <Button size="xs" variant="ghost" onClick={() => { setEditing(s); setDate(s.nextDueAt); setCadence(String(s.cadenceDays)); setEditError(null); }}>Edit cadence</Button>
+        )}
+      </li>
+    );
+  };
 
   return (
     <>
       <div className="mb-4 flex items-start gap-3 rounded-2xl border border-accent/25 bg-accent/8 p-4">
         <CalendarCheck className="mt-0.5 h-5 w-5 shrink-0 text-accent" />
         <p className="text-sm leading-6 text-muted">
-          The system schedules one evaluation per quarter for every member from the moment they join. Slots start <span className="font-medium text-fg">unpublished</span>. Review the date, move it anywhere inside that quarter, then publish so it appears on their dashboard. If a quarter closes without the evaluation being completed, a documented warning is recorded against you automatically.
+          Every member on your team is on a rolling evaluation cadence — typically <span className="font-medium text-fg">one evaluation every 90 days</span>. The date moves forward automatically once an evaluation is completed; you can adjust the cadence or the due date at any time.
         </p>
       </div>
-      <div className="space-y-5">
-        {byQuarter.filter((g) => g.rows.length > 0).map(({ q, rows }) => (
-          <Card key={q} padding="none" className="overflow-hidden">
-            <div className="flex items-center justify-between gap-3 border-b border-border bg-surface-2/50 px-5 py-3">
-              <p className="text-sm font-semibold text-fg">{QUARTER_LABEL[q]}</p>
-              <span className="text-xs text-muted">{rows.filter((r) => r.published).length} of {rows.length} published</span>
-            </div>
-            <ul className="divide-y divide-border">
-              {rows.map((s) => {
-                const member = get(s.staffId);
-                return (
-                  <li key={s.id} className="flex flex-wrap items-center gap-3 px-4 py-3 sm:px-5">
-                    {member && <Avatar name={member.displayName} src={member.avatar} size="sm" rank={member.role} />}
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium text-fg">{member?.displayName ?? s.staffId}</span>
-                      <span className="block text-xs text-muted">{formatDate(s.scheduledFor, "long")}</span>
-                    </span>
-                    {s.completed ? <Badge tone="success" size="sm">Completed</Badge> : s.missed ? <Badge tone="danger" size="sm">Missed</Badge> : s.published ? <Badge tone="info" size="sm">Published</Badge> : <Badge tone="warning" size="sm">Unpublished</Badge>}
-                    {!readOnly && !s.completed && (
-                      <span className="flex gap-1.5">
-                        {can("team:schedule_evaluation") && <Button size="xs" variant="ghost" onClick={() => { setEditing(s); setDate(s.scheduledFor.slice(0, 10)); }}>Reschedule</Button>}
-                        {can("team:publish_evaluation") && !s.published && <Button size="xs" variant="subtle" loading={busy === s.id} leftIcon={<Send className="h-3.5 w-3.5" />} onClick={() => void publish(s)}>Publish</Button>}
-                      </span>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          </Card>
-        ))}
-      </div>
+      {groups.overdue.length > 0 && (
+        <Card padding="none" className="mb-5 overflow-hidden border-danger/30">
+          <div className="flex items-center justify-between gap-3 border-b border-border bg-danger/8 px-5 py-3">
+            <p className="text-sm font-semibold text-fg">Due now</p>
+            <span className="text-xs text-muted">{groups.overdue.length} overdue</span>
+          </div>
+          <ul className="divide-y divide-border">{groups.overdue.map(renderRow)}</ul>
+        </Card>
+      )}
+      <Card padding="none" className="overflow-hidden">
+        <div className="flex items-center justify-between gap-3 border-b border-border bg-surface-2/50 px-5 py-3">
+          <p className="text-sm font-semibold text-fg">Upcoming</p>
+          <span className="text-xs text-muted">{groups.upcoming.length} scheduled</span>
+        </div>
+        {groups.upcoming.length === 0 ? <p className="px-5 py-4 text-sm text-muted">Nothing upcoming — everything on your team is due now.</p> : <ul className="divide-y divide-border">{groups.upcoming.map(renderRow)}</ul>}
+      </Card>
 
-      <Modal open={!!editing} onClose={() => setEditing(null)} size="sm" error={editError} title="Reschedule evaluation" description={editing ? `Must stay inside ${QUARTER_LABEL[editing.quarter]}.` : undefined} footer={<><Button variant="ghost" onClick={() => setEditing(null)}>Cancel</Button><Button loading={!!busy} onClick={() => void reschedule()}>Save date</Button></>}>
-        <Field label="New date" htmlFor="sched-date"><Input id="sched-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
+      <Modal open={!!editing} onClose={() => setEditing(null)} size="sm" error={editError} title="Edit evaluation cadence" description={editing ? `Currently every ${editing.cadenceDays} days.` : undefined} footer={<><Button variant="ghost" onClick={() => setEditing(null)}>Cancel</Button><Button loading={!!busy} onClick={() => void saveEdit()}>Save</Button></>}>
+        <div className="space-y-4">
+          <Field label="Next due date" htmlFor="sched-date"><Input id="sched-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
+          <Field label="Cadence (days)" htmlFor="sched-cadence" hint="Between 7 and 365 days."><Input id="sched-cadence" type="number" min={7} max={365} value={cadence} onChange={(e) => setCadence(e.target.value)} /></Field>
+        </div>
       </Modal>
     </>
   );
@@ -867,21 +863,19 @@ function CommendModal({ staffId, onClose, onDone }: { staffId: string | null; on
   const me = useCurrentUser();
   const { get } = useStaffDirectory();
   const toast = useToast();
-  const [title, setTitle] = useState("");
-  const [body, setBody] = useState("");
+  const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const staff = staffId ? get(staffId) : null;
 
   const submit = async () => {
     if (!staffId) return;
-    if (title.trim().length < 4) return setError("Give the commendation a title of at least 4 characters.");
+    if (message.trim().length < 4) return setError("Write at least a few words of recognition.");
     setError(null);
     setBusy(true);
     try {
-      await teamService.commend({ staffId, title: title.trim(), body: body.trim() }, me.id);
-      setTitle("");
-      setBody("");
+      await teamService.commend({ staffId, message: message.trim() }, me.id);
+      setMessage("");
       onDone();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Unable to record commendation.");
@@ -892,10 +886,7 @@ function CommendModal({ staffId, onClose, onDone }: { staffId: string | null; on
 
   return (
     <Modal open={!!staffId} onClose={onClose} size="sm" error={error} title={staff ? `Commend ${staff.displayName}` : "Commend"} description="Positive recognition notifies them and appears in the audit log." footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button loading={busy} onClick={() => void submit()}>Record</Button></>}>
-      <div className="space-y-4">
-        <Field label="Title" htmlFor="cm-title" required><Input id="cm-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Outstanding raid response" /></Field>
-        <Field label="Details" htmlFor="cm-body"><Textarea id="cm-body" rows={3} value={body} onChange={(e) => setBody(e.target.value)} placeholder="What did they do well?" /></Field>
-      </div>
+      <Field label="What did they do well?" htmlFor="cm-message" required><Textarea id="cm-message" rows={4} value={message} onChange={(e) => setMessage(e.target.value)} placeholder="Outstanding raid response — calm, decisive and kind throughout." /></Field>
     </Modal>
   );
 }

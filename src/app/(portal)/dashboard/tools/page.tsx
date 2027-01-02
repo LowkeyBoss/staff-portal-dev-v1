@@ -5,14 +5,14 @@ import { useState } from "react";
 import type { LucideIcon } from "lucide-react";
 import {
   ArrowRight, BookMarked, CalendarCog, ClipboardList, Download, FileSearch, FileStack, Fingerprint, KeyRound, Library, Lock, Palette, RefreshCw, ScrollText, ShieldCheck,
-  Network, Sparkles, Timer, UserRoundCog, Users, Wrench, History, FileLock2, ListChecks,
+  Network, UserRoundCog, Users, Wrench, History, FileLock2, ListChecks,
 } from "lucide-react";
 import { APP_CONFIG, IS_PRODUCTION } from "@/config/app.config";
 import type { Permission } from "@/lib/permissions";
 import { cn, formatDate } from "@/lib/utils";
 import { applicationsService, auditService, resetDemoData, teamService } from "@/services";
 import { useAsync } from "@/hooks/use-async";
-import { useAuth, useCurrentUser } from "@/providers/auth-provider";
+import { useAuth } from "@/providers/auth-provider";
 import { useToast } from "@/components/ui/toast";
 import { Card, PageHeader, StatCard } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -30,7 +30,7 @@ interface Tool {
   /** Navigates to a dedicated tool page… */
   href?: string;
   /** …or runs an inline action. */
-  action?: "reset" | "sweep" | "export";
+  action?: "reset" | "export";
   permission: Permission;
   group: "Governance" | "Team operations" | "Documentation" | "Portal" | "Data";
   accent: string;
@@ -48,7 +48,6 @@ const TOOLS: Tool[] = [
   { id: "staff-records", title: "Staff Records", description: "Restricted internal warnings, concerns, probation and administrative actions. Private records never appear in staff timelines.", icon: FileLock2, href: "/dashboard/tools/staff-records", permission: "view:staff_records", group: "Governance", accent: "#f87171" },
   { id: "staff-history", title: "Staff History Manager", description: "Create and maintain dated profile milestones, search the chronology and preview the staff timeline.", icon: History, href: "/dashboard/tools/staff-history", permission: "view:staff_history", group: "Team operations", accent: "#60a5fa" },
   { id: "applications", title: "Staff Applications", description: "Open or close public staff applications and set the message members see while they're closed.", icon: ClipboardList, href: "/dashboard/tools/applications", permission: "view:application_forms", group: "Team operations", accent: "#34d399" },
-  { id: "sweep", title: "Evaluation Sweep", description: "Check every quarter that has closed and flag mentors who missed a scheduled evaluation.", icon: Timer, action: "sweep", permission: "manage:evaluations", group: "Team operations", accent: "#fbbf24" },
   { id: "mentorship", title: "Academy & Assignments", description: "Your team's training dashboard: assigned tracks and modules, progress, deadlines and completion history.", icon: UserRoundCog, href: "/dashboard/mentorship", permission: "view:mentorship", group: "Team operations", accent: "#f472b6" },
   { id: "audit", title: "Audit Log", description: "Every recorded action in the portal, filterable by actor, severity and type, with CSV export.", icon: ScrollText, href: "/dashboard/audit", permission: "view:audit", group: "Governance", accent: "#22d3ee" },
   { id: "sessions", title: "Sessions & Tokens", description: "Active sessions across every account you administer: review devices, revoke sessions and rotate token versions.", icon: KeyRound, href: "/dashboard/tools/sessions", permission: "view:sessions", group: "Governance", accent: "#f87171" },
@@ -72,13 +71,10 @@ export default function ToolsPage() {
 }
 
 function ToolsHub() {
-  const me = useCurrentUser();
   const { can } = useAuth();
   const toast = useToast();
   const [query, setQuery] = useState("");
   const [confirmReset, setConfirmReset] = useState(false);
-  const [sweeping, setSweeping] = useState(false);
-  const [sweepResult, setSweepResult] = useState<number | null>(null);
 
   const { data, error, reload } = useAsync(async () => {
     // The tools hub needs only public availability; managers' form/submission data stays on the guarded manager endpoint.
@@ -96,19 +92,6 @@ function ToolsHub() {
   const supported = TOOLS.filter((tool) => !IS_PRODUCTION || PRODUCTION_TOOLS.has(tool.id));
   const available = supported.filter((t) => can(t.permission) && (!q || `${t.title} ${t.description} ${t.group}`.toLowerCase().includes(q)));
 
-  const runSweep = async () => {
-    setSweeping(true);
-    try {
-      const flagged = await teamService.sweepMissed(me.id);
-      setSweepResult(flagged);
-      toast.success(flagged ? `${flagged} missed evaluation(s) flagged` : "Nothing overdue", flagged ? "Documented warnings were recorded against the responsible mentors." : "Every closed quarter has a completed evaluation.");
-    } catch (e) {
-      toast.error("Sweep failed", e instanceof Error ? e.message : undefined);
-    } finally {
-      setSweeping(false);
-    }
-  };
-
   const exportData = async () => {
     // export:data holders still export without view:audit — audit stats are
     // simply omitted (they're a privacy-sensitive projection of the log).
@@ -125,7 +108,6 @@ function ToolsHub() {
 
   const onAction = (tool: Tool) => {
     if (tool.action === "reset") setConfirmReset(true);
-    if (tool.action === "sweep") void runSweep();
     if (tool.action === "export") void exportData();
   };
 
@@ -176,24 +158,13 @@ function ToolsHub() {
                 return tool.href ? (
                   <Link key={tool.id} href={tool.href} className={cls}>{inner}</Link>
                 ) : (
-                  <button key={tool.id} type="button" onClick={() => onAction(tool)} disabled={sweeping && tool.action === "sweep"} className={cn(cls, sweeping && tool.action === "sweep" && "opacity-60")}>{inner}</button>
+                  <button key={tool.id} type="button" onClick={() => onAction(tool)} className={cls}>{inner}</button>
                 );
               })}
             </div>
           </section>
         ))
       )}
-
-      <Modal open={sweepResult !== null} onClose={() => setSweepResult(null)} size="sm" title="Evaluation sweep complete" footer={<Button onClick={() => setSweepResult(null)}>Done</Button>}>
-        <div className="flex items-center gap-4">
-          <span className={cn("grid h-12 w-12 place-items-center rounded-2xl", sweepResult ? "bg-warning/15 text-warning" : "bg-success/15 text-success")}>
-            <Sparkles className="h-6 w-6" />
-          </span>
-          <p className="text-sm leading-6 text-muted">
-            {sweepResult ? <>Flagged <span className="font-semibold text-fg">{sweepResult}</span> missed evaluation{sweepResult === 1 ? "" : "s"}. A documented warning was recorded against each responsible mentor and written to the audit log.</> : "Every closed quarter has a completed evaluation. Nothing to flag."}
-          </p>
-        </div>
-      </Modal>
 
       <ConfirmDialog open={confirmReset} onClose={() => setConfirmReset(false)} tone="danger" confirmLabel="Reset data" title="Reset all demo data?" description="Teams, requests, suggestions, evaluations and audit entries return to the original sample dataset." onConfirm={() => { resetDemoData(); setConfirmReset(false); toast.success("Demo data reset"); setTimeout(() => window.location.reload(), 400); }} />
     </div>

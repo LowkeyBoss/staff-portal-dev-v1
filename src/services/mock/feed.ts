@@ -14,26 +14,25 @@ export const mockAnnouncementService: AnnouncementService = {
     requireDemoPermission("manage:announcements");
     await delay();
     const state = getState();
-    const announcement: Announcement = { id: uid("AN"), ...input, authorId, readBy: [authorId], createdAt: nowIso(), updatedAt: nowIso() };
+    const announcement: Announcement = { id: uid("AN"), title: input.title, body: input.body, authorId, status: "published", audience: "all", publishedAt: nowIso(), pinned: input.pinned, read: true, createdAt: nowIso(), updatedAt: nowIso() };
     state.announcements.unshift(announcement);
     pushActivity(authorId, "announcement", `${findStaff(authorId)?.displayName ?? "Staff"} posted “${input.title}”`, "/dashboard/announcements");
-    state.staff.filter((s) => s.id !== authorId).forEach((s) => pushNotification(s.id, "announcement", input.priority === "urgent" ? "Urgent announcement" : "New announcement", input.title, "/dashboard/announcements"));
+    state.staff.filter((s) => s.id !== authorId).forEach((s) => pushNotification(s.id, "announcement", "New announcement", input.title, "/dashboard/announcements"));
     commit();
     return clone(announcement);
   },
-  async markRead(id, userId) {
+  async markRead(id, _userId) {
     await delay(0.2);
     const a = getState().announcements.find((x) => x.id === id);
-    if (a && !a.readBy.includes(userId)) {
-      a.readBy.push(userId);
+    // The mock store has no per-viewer read rows; flip the single demo viewer's flag.
+    if (a && !a.read) {
+      a.read = true;
       commit();
     }
   },
-  async markAllRead(userId) {
+  async markAllRead(_userId) {
     await delay(0.3);
-    getState().announcements.forEach((a) => {
-      if (!a.readBy.includes(userId)) a.readBy.push(userId);
-    });
+    getState().announcements.forEach((a) => { a.read = true; });
     commit();
   },
 };
@@ -190,8 +189,6 @@ export const mockDashboardService: DashboardService = {
     await delay(1.1);
     const state = getState();
     const user = findStaff(userId);
-    const quarterStart = new Date();
-    quarterStart.setMonth(Math.floor(quarterStart.getMonth() / 3) * 3, 1);
     const visibleBirthdays = state.staff.filter((s) => s.birthday && s.birthdayVisible && daysUntilBirthday(s.birthday) <= 30);
     const today = new Date();
     today.setHours(0, 0, 0, 0);
@@ -199,10 +196,14 @@ export const mockDashboardService: DashboardService = {
       staffOnline: state.staff.filter((s) => s.status === "active").length,
       staffTotal: state.staff.length,
       evaluationsPending: state.evaluations.filter((e) => e.status !== "completed").length,
-      evaluationsCompletedThisQuarter: state.evaluations.filter((e) => e.status === "completed" && new Date(e.evaluationDate) >= quarterStart).length,
+      evaluationsCompleted: state.evaluations.filter((e) => e.status === "completed").length,
       trainingProgress: user?.trainingProgress ?? 0,
       upcomingBirthdays: visibleBirthdays.length,
-      nextBirthday: clone([...visibleBirthdays].sort((a, b) => nextBirthday(a.birthday).getTime() - nextBirthday(b.birthday).getTime())[0] ?? null),
+      nextBirthday: (() => {
+        const sorted = [...visibleBirthdays].sort((a, b) => nextBirthday(a.birthday).getTime() - nextBirthday(b.birthday).getTime());
+        const first = sorted[0];
+        return first ? { displayName: first.displayName, birthday: first.birthday } : null;
+      })(),
       activity: clone(state.activity).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 8),
       announcements: clone(state.announcements).sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.createdAt.localeCompare(a.createdAt)).slice(0, 3),
       upcoming: allEvents().filter((e) => new Date(e.start) >= today).slice(0, 7),

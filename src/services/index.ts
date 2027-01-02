@@ -24,6 +24,9 @@ import { apiSettingsService } from "./api/settings";
 import { apiBackgroundsService, apiBackgroundUploadService } from "./api/backgrounds";
 import { apiDocumentsAdminService, apiHandbookService, apiResourceService } from "./api/documents";
 import { apiCalendarService } from "./api/calendar";
+import { apiAnnouncementService, apiDashboardService, apiModerationService, apiRequestService, apiSearchService, apiSuggestionService } from "./api/portal";
+import { apiTeamService } from "./api/teams";
+import { apiAnalyticsService } from "./api/analytics";
 import { apiNotificationService } from "./api/notifications";
 import { apiStaffHistoryManagerService, apiStaffRecordsManagerService } from "./api/staff-governance";
 import { mockStaffHistoryManagerService, mockStaffRecordsManagerService } from "./mock/staff-governance";
@@ -56,29 +59,29 @@ export const handbookService: HandbookService = IS_PRODUCTION ? apiHandbookServi
  * behavior still require live verification.
  */
 export const documentsAdminService: DocumentsAdminService = IS_PRODUCTION ? apiDocumentsAdminService : mockDocumentsAdminService;
-export const moderationService: ModerationService = IS_PRODUCTION ? unavailableService<ModerationService>("moderationService") : mockModerationService;
-export const searchService: SearchService = IS_PRODUCTION ? unavailableService<SearchService>("searchService") : mockSearchService;
+export const moderationService: ModerationService = IS_PRODUCTION ? apiModerationService : mockModerationService;
+export const searchService: SearchService = IS_PRODUCTION ? apiSearchService : mockSearchService;
 export const trainingService: TrainingService = IS_PRODUCTION ? apiTrainingService : mockTrainingService;
-export const announcementService: AnnouncementService = IS_PRODUCTION ? unavailableService<AnnouncementService>("announcementService") : mockAnnouncementService;
+export const announcementService: AnnouncementService = IS_PRODUCTION ? apiAnnouncementService : mockAnnouncementService;
 export const notificationService: NotificationService = IS_PRODUCTION ? apiNotificationService : mockNotificationService;
 export const calendarService: CalendarService = IS_PRODUCTION ? apiCalendarService : mockCalendarService;
-export const dashboardService: DashboardService = IS_PRODUCTION ? unavailableService<DashboardService>("dashboardService") : mockDashboardService;
-export const requestService: RequestService = IS_PRODUCTION ? unavailableService<RequestService>("requestService") : mockRequestService;
-export const suggestionService: SuggestionService = IS_PRODUCTION ? unavailableService<SuggestionService>("suggestionService") : mockSuggestionService;
+export const dashboardService: DashboardService = IS_PRODUCTION ? apiDashboardService : mockDashboardService;
+export const requestService: RequestService = IS_PRODUCTION ? apiRequestService : mockRequestService;
+export const suggestionService: SuggestionService = IS_PRODUCTION ? apiSuggestionService : mockSuggestionService;
 export const auditService: AuditService = IS_PRODUCTION ? apiAuditService : mockAuditService;
 export const permissionsService: PermissionsService = IS_PRODUCTION ? apiPermissionsService : mockPermissionsService;
 export const sessionService: SessionService = IS_PRODUCTION ? apiSessionService : mockSessionService;
 /** Dedicated login-history security tool (separate from the audit log). */
 export const loginHistoryService: LoginHistoryService = IS_PRODUCTION ? apiLoginHistoryService : mockLoginHistoryService;
 export const mentorshipService: MentorshipService = IS_PRODUCTION ? apiMentorshipService : mockMentorshipService;
-export const analyticsService: AnalyticsService = IS_PRODUCTION ? unavailableService<AnalyticsService>("analyticsService") : mockAnalyticsService;
+export const analyticsService: AnalyticsService = IS_PRODUCTION ? apiAnalyticsService : mockAnalyticsService;
 export const settingsService: SettingsService = IS_PRODUCTION ? apiSettingsService : mockSettingsService;
 export const backgroundsService: BackgroundsService = IS_PRODUCTION ? apiBackgroundsService : mockBackgroundsService;
 /** Only backgrounds have a candidate external API adapter. Other upload types
  * remain explicitly unavailable instead of falling back to local fixtures. */
 export const backgroundUploadService: UploadService = IS_PRODUCTION ? apiBackgroundUploadService : mockUploadService;
 export const uploadService: UploadService = IS_PRODUCTION ? unavailableService<UploadService>("uploadService") : mockUploadService;
-export const teamService: TeamService = IS_PRODUCTION ? unavailableService<TeamService>("teamService") : mockTeamService;
+export const teamService: TeamService = IS_PRODUCTION ? apiTeamService : mockTeamService;
 export const applicationsService: ApplicationsService = IS_PRODUCTION ? apiApplicationsService : mockApplicationsService;
 export const staffRecordsManagerService: StaffRecordsManagerService = IS_PRODUCTION ? apiStaffRecordsManagerService : mockStaffRecordsManagerService;
 export const staffHistoryManagerService: StaffHistoryManagerService = IS_PRODUCTION ? apiStaffHistoryManagerService : mockStaffHistoryManagerService;

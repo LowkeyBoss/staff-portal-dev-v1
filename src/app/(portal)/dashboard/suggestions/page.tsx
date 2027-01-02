@@ -26,7 +26,6 @@ import { IconText } from "@/components/ui/icon";
 type Filter = "all" | "open" | SuggestionStatus;
 type Sort = "votes" | "newest";
 const STATUSES = Object.keys(SUGGESTION_STATUS_META) as SuggestionStatus[];
-const CATEGORIES = ["Process", "Events", "Training", "Portal", "Culture", "Tooling", "Policy", "Other"];
 
 export default function SuggestionsPage() {
   return (
@@ -47,15 +46,16 @@ function Suggestions() {
   const { data, loading, error, reload, setData } = useAsync(() => suggestionService.list(), [], { key: "suggestions" });
 
   const list = useMemo(() => {
-    const items = (data ?? []).filter((s) => (filter === "all" ? true : filter === "open" ? !["implemented", "declined"].includes(s.status) : s.status === filter));
-    return items.sort((a, b) => (sort === "votes" ? b.votes.length - a.votes.length || b.createdAt.localeCompare(a.createdAt) : b.createdAt.localeCompare(a.createdAt)));
+    const items = (data ?? []).filter((s) => (filter === "all" ? true : filter === "open" ? s.status === "open" || s.status === "planned" : s.status === filter));
+    return items.sort((a, b) => (sort === "votes" ? b.votes - a.votes || b.createdAt.localeCompare(a.createdAt) : b.createdAt.localeCompare(a.createdAt)));
   }, [data, filter, sort]);
 
   const vote = async (s: Suggestion) => {
-    const voted = s.votes.includes(user.id);
-    setData((d) => d?.map((x) => (x.id === s.id ? { ...x, votes: voted ? x.votes.filter((v) => v !== user.id) : [...x.votes, user.id] } : x)) ?? d);
+    const previous = s.votedByMe;
+    setData((d) => d?.map((x) => (x.id === s.id ? { ...x, votedByMe: !previous, votes: Math.max(0, x.votes + (previous ? -1 : 1)) } : x)) ?? d);
     try {
-      await suggestionService.toggleVote(s.id, user.id);
+      const updated = await suggestionService.setVote(s.id, !previous);
+      setData((d) => d?.map((x) => (x.id === s.id ? updated : x)) ?? d);
     } catch {
       toast.error("Unable to save your vote");
       reload();
@@ -86,21 +86,21 @@ function Suggestions() {
         <ul className="stagger mx-auto max-w-4xl space-y-3">
           {list.map((s) => {
             const author = get(s.authorId);
-            const voted = s.votes.includes(user.id);
+            const voted = s.votedByMe;
             return (
               <li key={s.id} className="card-hover flex gap-4 rounded-2xl border border-border bg-surface p-4 shadow-card sm:p-5">
-                <button type="button" onClick={() => void vote(s)} aria-pressed={voted} aria-label={`${voted ? "Remove upvote" : "Upvote"} (${s.votes.length} votes)`} className={cn("flex h-16 w-14 shrink-0 flex-col items-center justify-center gap-0.5 rounded-xl border text-sm font-semibold transition", voted ? "border-transparent bg-brand text-white shadow-glow" : "border-border bg-surface-2 text-muted hover:border-border-strong hover:text-fg")}>
+                <button type="button" onClick={() => void vote(s)} aria-pressed={voted} aria-label={`${voted ? "Remove upvote" : "Upvote"} (${s.votes} votes)`} className={cn("flex h-16 w-14 shrink-0 flex-col items-center justify-center gap-0.5 rounded-xl border text-sm font-semibold transition", voted ? "border-transparent bg-brand text-white shadow-glow" : "border-border bg-surface-2 text-muted hover:border-border-strong hover:text-fg")}>
                   <ChevronUp className="h-4 w-4" />
-                  <span className="tabular-nums">{s.votes.length}</span>
+                  <span className="tabular-nums">{s.votes}</span>
                 </button>
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <SuggestionStatusBadge status={s.status} />
-                    <span className="rounded-md bg-surface-3 px-1.5 py-0.5 text-[11px] font-medium text-muted">{s.category}</span>
                     <span className="ml-auto text-xs text-subtle">{formatRelative(s.createdAt)}</span>
                   </div>
                   <h3 className="mt-2 text-base font-semibold text-fg">{s.title}</h3>
                   <p className="mt-1 text-sm leading-6 text-muted">{s.description}</p>
+                  {s.statusNote && <p className="mt-2 text-xs leading-5 text-muted"><span className="font-medium text-fg">Team note:</span> {s.statusNote}</p>}
                   <div className="mt-3 flex items-center justify-between gap-3">
                     <span className="flex items-center gap-2 text-xs text-muted">{author && <Avatar name={author.displayName} src={author.avatar} size="xs" />}{author?.displayName ?? "Staff"}{s.authorId === user.id && <span className="text-accent">(you)</span>}</span>
                     {can("manage:suggestions") && (
@@ -131,7 +131,6 @@ function ComposeSuggestion({ open, onClose, onCreated }: { open: boolean; onClos
   const toast = useToast();
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
-  const [category, setCategory] = useState(CATEGORIES[0]!);
   const [errors, setErrors] = useState<{ title?: string; description?: string }>({});
   const [busy, setBusy] = useState(false);
 
@@ -144,9 +143,9 @@ function ComposeSuggestion({ open, onClose, onCreated }: { open: boolean; onClos
     if (Object.keys(errs).length) return;
     setBusy(true);
     try {
-      const created = await suggestionService.create({ title: title.trim(), description: description.trim(), category, authorId: user.id });
+      const created = await suggestionService.create({ title: title.trim(), description: description.trim(), authorId: user.id });
       toast.success("Suggestion posted", "Thanks for helping the team improve.");
-      setTitle(""); setDescription(""); setCategory(CATEGORIES[0]!);
+      setTitle(""); setDescription("");
       onCreated(created);
     } catch (err) {
       toast.error("Unable to post suggestion", err instanceof Error ? err.message : undefined);
@@ -159,7 +158,6 @@ function ComposeSuggestion({ open, onClose, onCreated }: { open: boolean; onClos
     <Modal open={open} onClose={onClose} title="New suggestion" description="Visible to the whole staff team." footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" form="compose-suggestion" loading={busy}>Post suggestion</Button></>}>
       <form id="compose-suggestion" onSubmit={submit} noValidate className="space-y-4">
         <Field label="Title" htmlFor="sg-title" required error={errors.title}><Input id="sg-title" value={title} onChange={(e) => setTitle(e.target.value)} invalid={!!errors.title} placeholder="e.g. Weekly mod-log digest in #staff-announcements" /></Field>
-        <Field label="Category" htmlFor="sg-cat"><SelectMenu ariaLabel="Category" value={category} onChange={setCategory} options={CATEGORIES.map((c) => ({ value: c, label: c }))} /></Field>
         <Field label="Description" htmlFor="sg-desc" required error={errors.description}><Textarea id="sg-desc" rows={5} value={description} onChange={(e) => setDescription(e.target.value)} invalid={!!errors.description} placeholder="What's the idea, who does it help, and what would it take?" /></Field>
       </form>
     </Modal>

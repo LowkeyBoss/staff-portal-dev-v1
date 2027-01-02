@@ -60,7 +60,8 @@ export function formatClock(input: string | Date, format: "12h" | "24h"): string
   ).format(d);
 }
 
-export function formatDate(input: string | Date, style: DateStyle = "medium"): string {
+export function formatDate(input: string | Date | null | undefined, style: DateStyle = "medium"): string {
+  if (input === null || input === undefined) return "—";
   const d = typeof input === "string" ? new Date(input) : input;
   if (Number.isNaN(d.getTime())) return "—";
   const opts: Record<DateStyle, Intl.DateTimeFormatOptions> = {
