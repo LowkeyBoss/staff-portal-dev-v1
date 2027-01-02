@@ -63,7 +63,7 @@ function LoginScreen() {
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     const nextErrors: typeof errors = {};
-    if (!identifier.trim()) nextErrors.identifier = "Enter your username or email.";
+    if (!identifier.trim()) nextErrors.identifier = "Enter your assigned staff username.";
     if (!password) nextErrors.password = "Enter your password.";
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length) return;
@@ -71,8 +71,9 @@ function LoginScreen() {
     setFailure(null);
     try {
       const user = await login(identifier, password, remember);
-      toast.success(`Welcome back, ${user.displayName}`, "Signed in to the Pride Haven Staff Portal.");
-      router.replace(next);
+      // AuthProvider shows the first-login gate instead of mounting this page.
+      // The authenticated effect navigates only after effective access is verified.
+      if (user) toast.success(`Welcome back, ${user.displayName}`, "Signed in to the Pride Haven Staff Portal.");
     } catch (err) {
       if (isAuthError(err)) {
         setFailure({ code: err.code, message: err.message, reason: err.reason, since: err.since });
@@ -175,8 +176,8 @@ function LoginScreen() {
                     <span>{failure.message}</span>
                   </div>
                 )}
-                <Field label="Username or email" htmlFor="identifier" error={errors.identifier} required>
-                  <Input id="identifier" name="identifier" autoComplete="username" value={identifier} onChange={(e) => setIdentifier(e.target.value)} invalid={!!errors.identifier} placeholder="Email or username" leftIcon={<UserRound className="h-4 w-4" />} />
+                <Field label="Username" htmlFor="identifier" hint="Use the staff username assigned by your administrator." error={errors.identifier} required>
+                  <Input id="identifier" name="identifier" autoComplete="username" value={identifier} onChange={(e) => setIdentifier(e.target.value)} invalid={!!errors.identifier} placeholder="Staff username" autoCapitalize="none" spellCheck={false} leftIcon={<UserRound className="h-4 w-4" />} />
                 </Field>
                 <Field label="Password" htmlFor="password" error={errors.password} required>
                   <Input
@@ -198,7 +199,7 @@ function LoginScreen() {
                 </Field>
                 <div className="flex items-center justify-between gap-3">
                   <Checkbox checked={remember} onChange={setRemember} label="Remember me" />
-                  <button type="button" onClick={() => toast.info("Password resets are handled by an administrator", "Ask in #staff-help and we'll sort it out.")} className="text-sm font-medium text-accent hover:underline">Forgot password?</button>
+                  <button type="button" onClick={() => toast.info("Password resets are handled by an administrator", "Contact an administrator privately. Never post your password.")} className="text-sm font-medium text-accent hover:underline">Forgot password?</button>
                 </div>
                 <Button type="submit" size="lg" fullWidth loading={submitting} rightIcon={<ArrowRight className="h-4 w-4" />}>
                   {submitting ? "Verifying…" : "Sign in"}
