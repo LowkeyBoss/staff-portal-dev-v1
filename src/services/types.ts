@@ -42,12 +42,19 @@ export interface NewStaffInput {
   mentorId?: string | null;
 }
 
+/** A validated first-login session is not a usable dashboard profile. */
+export type AuthIdentity = StaffMember | {
+  kind: "password_change_required";
+  id: string;
+  tokenVersion: number;
+};
+
 export interface AuthService {
   /** Throws `AuthError` with a specific code for disabled/terminated accounts. */
-  login(identifier: string, password: string, remember: boolean): Promise<StaffMember>;
+  login(identifier: string, password: string, remember: boolean): Promise<AuthIdentity>;
   logout(): Promise<void>;
   getSession(): Session | null;
-  getCurrentUser(): Promise<StaffMember | null>;
+  getCurrentUser(): Promise<AuthIdentity | null>;
   updateProfile(userId: string, patch: Partial<Pick<StaffMember, "displayName" | "pronouns" | "bio" | "timezone" | "birthdayVisible" | "avatar" | "banner">>): Promise<StaffMember>;
   changePassword(userId: string, current: string, next: string): Promise<void>;
   getDemoRole(): Role | null;
