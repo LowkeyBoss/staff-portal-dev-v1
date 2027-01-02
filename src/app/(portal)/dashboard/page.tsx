@@ -53,8 +53,8 @@ function Dashboard() {
         <ErrorState onRetry={reload} />
       ) : (
         <div className="stagger grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
-          <StatCard label="Staff Online" value={data.staffOnline} icon={Users} tone="success" hint={`of ${data.staffTotal} staff members`} delta={{ value: 2, label: " today" }} />
-          <StatCard label="Evaluations" value={data.evaluationsPending} icon={ClipboardList} tone="accent" hint={`${data.evaluationsCompletedThisQuarter} completed this quarter`} />
+          <StatCard label="Active Staff" value={data.staffOnline} icon={Users} tone="success" hint={`of ${data.staffTotal} staff members`} />
+          <StatCard label="Evaluations" value={data.evaluationsPending} icon={ClipboardList} tone="accent" hint={`${data.evaluationsCompleted} completed`} />
           <StatCard label="Training Progress" value={`${data.trainingProgress}%`} icon={GraduationCap} tone="info" hint={data.trainingProgress >= 100 ? "All modules complete" : "Keep going; you're close"} />
           <StatCard label="Upcoming Birthdays" value={data.upcomingBirthdays} icon={Cake} tone="pink" hint={data.nextBirthday ? `${data.nextBirthday.displayName.split(" ")[0]} ${daysUntilBirthday(data.nextBirthday.birthday) === 0 ? "today " : `in ${pluralize(daysUntilBirthday(data.nextBirthday.birthday), "day")}`}` : "Next 30 days"} />
         </div>
@@ -103,7 +103,7 @@ function Dashboard() {
             ) : data ? (
               <div className="space-y-3">
                 {data.announcements.map((a) => (
-                  <AnnouncementCard key={a.id} announcement={a} author={get(a.authorId)} read={a.readBy.includes(user.id)} compact />
+                  <AnnouncementCard key={a.id} announcement={a} author={a.authorId ? get(a.authorId) : undefined} read={a.read} compact />
                 ))}
               </div>
             ) : null}

@@ -134,20 +134,22 @@ function RouteTransition({ pathname, children }: { pathname: string; children: R
       scrollPage({ top: 0 });
       return;
     }
+    // Opacity-only hand-off: a transform would visibly "slide" the whole portal on every
+    // navigation; combined with permission revalidation that reads as the page reloading.
     setPhase("out");
     const t = setTimeout(() => {
       previous.current = pathname;
       setShown(children);
       setPhase("in");
       scrollPage({ top: 0, behavior: "auto" });
-    }, 110);
+    }, 90);
     return () => clearTimeout(t);
   }, [pathname, children, appearance.reduceMotion]);
 
   return (
     <div
-      className="min-h-[60vh] transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none"
-      style={{ opacity: phase === "out" ? 0 : 1, transform: phase === "out" ? "translateY(6px)" : "none" }}
+      className="min-h-[60vh] transition-opacity duration-150 ease-out motion-reduce:transition-none"
+      style={{ opacity: phase === "out" ? 0 : 1 }}
     >
       {shown}
     </div>

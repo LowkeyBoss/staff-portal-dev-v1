@@ -69,7 +69,9 @@ test("permission polling is passive and independent from token lifecycle", () =>
   assert.match(endpoint, /passive: true/);
   assert.doesNotMatch(endpoint, /tokenCookie|renewSession|tokenVersion:/);
   const provider = readFileSync(new URL("../src/providers/auth-provider.tsx", import.meta.url), "utf8");
-  assert.match(provider, /15_000/);
+  // Passive, detect-then-mask polling: one background refresh per minute, coalesced on focus/visibility storms.
+  assert.match(provider, /60_000/);
+  assert.match(provider, /2_000/);
   assert.match(provider, /visibilitychange/);
   assert.match(provider, /invalidateAsyncCache\(\)/);
 });

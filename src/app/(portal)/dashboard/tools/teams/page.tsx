@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Archive, ArchiveRestore, Check, Crown, Network, Plus, Trash2, Users } from "lucide-react";
-import type { Team, TeamFocus } from "@/lib/types";
+import { Archive, Check, Crown, Network, Plus, Users } from "lucide-react";
+import type { Team } from "@/lib/types";
 import { compareStaff, ROLE_META, roleRank } from "@/lib/permissions";
 import { cn, formatDate } from "@/lib/utils";
 import { teamService } from "@/services";
@@ -14,24 +14,22 @@ import { Card, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Field, Input, Textarea } from "@/components/ui/form";
-import { SelectMenu } from "@/components/ui/select-menu";
-import { ConfirmDialog, Modal } from "@/components/ui/modal";
+import { Modal } from "@/components/ui/modal";
 import { Avatar } from "@/components/ui/avatar";
 import { EmptyState, ErrorState, SkeletonList } from "@/components/ui/feedback";
-import { ImageField } from "@/components/domain/image-field";
 import { RoleBadge, ToneChip } from "@/components/domain/badges";
-import { TEAM_FOCUS_META, TEAM_FOCUS_ORDER } from "@/config/team-focus";
-import { BannerEditor } from "@/components/domain/banner-editor";
 import { RequirePermission } from "@/components/domain/require-permission";
 import { ToolPage } from "@/components/domain/tool-page";
-import { CoverImage } from "@/components/ui/media";
+
+const teamColor = (t: Team) => t.color ?? "#a78bfa";
+const slugify = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
 
 const COLORS = ["#a78bfa", "#60a5fa", "#34d399", "#f472b6", "#fbbf24", "#22d3ee", "#fb7185", "#818cf8"];
 
 export default function TeamManagerPage() {
   return (
     <RequirePermission permission="manage:teams">
-      <ToolPage title="Team Manager" description="Create teams, assign mentors, move members between teams and archive teams that are no longer active. Only the Owner can do this." icon={Network}>
+      <ToolPage title="Team Manager" description="Create teams, assign a lead, move members between teams and archive teams that are no longer active. Only the Owner can do this." icon={Network}>
         <TeamManager />
       </ToolPage>
     </RequirePermission>
@@ -44,11 +42,10 @@ function TeamManager() {
   const { staff, get } = useStaffDirectory();
   const [createOpen, setCreateOpen] = useState(false);
   const [editing, setEditing] = useState<Team | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState<Team | null>(null);
   const { data, loading, error, reload, setData } = useAsync(() => teamService.list(true), [], { key: "teams:manage" });
 
   const teams = useMemo(() => data ?? [], [data]);
-  const assigned = useMemo(() => new Set(teams.flatMap((t) => [...t.memberIds, ...t.mentorIds])), [teams]);
+  const assigned = useMemo(() => new Set(teams.flatMap((t) => (t.mentorId ? [...t.memberIds, t.mentorId] : [...t.memberIds]))), [teams]);
   const unassigned = staff.filter((s) => !assigned.has(s.id) && s.account.status !== "terminated");
 
   const patch = (t: Team) => setData((d) => d?.map((x) => (x.id === t.id ? t : x)) ?? d);
@@ -66,18 +63,15 @@ function TeamManager() {
         <div className="grid gap-4 xl:grid-cols-2">
           {teams.map((t) => (
             <Card key={t.id} className={cn("card-hover", t.archived && "opacity-70")} padding="none">
-              <div className="relative h-20 overflow-hidden" style={{ background: `linear-gradient(135deg, ${t.color}, color-mix(in oklab, ${t.color} 35%, #0b0a12))` }}>
-                {t.banner && <CoverImage src={t.banner} position={`50% ${t.bannerPosition ?? 50}%`} className="absolute inset-0" />}
-                <div className="absolute inset-0 bg-gradient-to-t from-surface via-surface/25 to-transparent" />
-              </div>
+              <div className="relative h-16 overflow-hidden" style={{ background: `linear-gradient(135deg, ${teamColor(t)}, color-mix(in oklab, ${teamColor(t)} 35%, #0b0a12))` }} />
               <div className="relative z-10 px-5 pb-5">
                 <div className="relative z-10 -mt-7 flex items-end justify-between gap-3">
-                  <span className="relative z-10 grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-2xl text-xl font-bold text-white ring-[3px] ring-surface" style={{ background: t.color }}>
-                    {t.avatar ? <CoverImage src={t.avatar} /> : t.name.slice(0, 1)}
+                  <span className="relative z-10 grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-2xl text-xl font-bold text-white ring-[3px] ring-surface" style={{ background: teamColor(t) }}>
+                    {t.name.slice(0, 1)}
                   </span>
                   <span className="flex flex-wrap items-center justify-end gap-1.5 pb-1">
                     {t.archived && <Badge tone="neutral" size="sm">Archived</Badge>}
-                    <ToneChip color={(TEAM_FOCUS_META[t.focus] ?? TEAM_FOCUS_META.training).hex} icon={(TEAM_FOCUS_META[t.focus] ?? TEAM_FOCUS_META.training).icon} size="xs">{(TEAM_FOCUS_META[t.focus] ?? TEAM_FOCUS_META.training).label}</ToneChip>
+                    <ToneChip color={teamColor(t)} size="xs">#{t.slug}</ToneChip>
                   </span>
                 </div>
                 <div className="mt-3 min-w-0">
@@ -87,19 +81,19 @@ function TeamManager() {
 
                 <div className="mt-4 space-y-3">
                   <div>
-                    <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-subtle">Mentors</p>
+                    <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-subtle">Team lead</p>
                     <div className="flex flex-wrap gap-1.5">
-                      {t.mentorIds.length === 0 && <span className="text-xs text-muted">No mentor assigned</span>}
-                      {t.mentorIds.map((id) => {
-                        const m = get(id);
+                      {!t.mentorId && <span className="text-xs text-muted">No lead assigned</span>}
+                      {t.mentorId && (() => {
+                        const m = get(t.mentorId);
                         return m ? (
-                          <span key={id} className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-2 py-1 pl-1 pr-2.5 text-xs">
+                          <span key={t.mentorId} className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-2 py-1 pl-1 pr-2.5 text-xs">
                             <Avatar name={m.displayName} src={m.avatar} size="xs" rank={m.role} />
                             <span className="font-medium text-fg">{m.displayName}</span>
                             <Crown className="h-3 w-3 text-amber-400" />
                           </span>
                         ) : null;
-                      })}
+                      })()}
                     </div>
                   </div>
                   <div>
@@ -116,8 +110,9 @@ function TeamManager() {
 
                 <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-border pt-3">
                   <Button size="xs" variant="secondary" onClick={() => setEditing(t)}>Manage</Button>
-                  <Button size="xs" variant="ghost" leftIcon={t.archived ? <ArchiveRestore className="h-3.5 w-3.5" /> : <Archive className="h-3.5 w-3.5" />} onClick={async () => { patch(await teamService.setArchived(t.id, !t.archived, me.id)); toast.success(t.archived ? "Team restored" : "Team archived", t.archived ? undefined : "It's hidden from the Teams page."); }}>{t.archived ? "Restore" : "Archive"}</Button>
-                  <Button size="xs" variant="ghost" className="ml-auto text-danger hover:bg-danger/10" leftIcon={<Trash2 className="h-3.5 w-3.5" />} onClick={() => setConfirmDelete(t)}>Delete</Button>
+                  {!t.archived && (
+                    <Button size="xs" variant="ghost" leftIcon={<Archive className="h-3.5 w-3.5" />} onClick={async () => { try { await teamService.archive(t.id, me.id); reload(); toast.success("Team archived", "It's hidden from the Teams page. This can't be undone."); } catch (e) { toast.error("Unable to archive", e instanceof Error ? e.message : undefined); } }}>Archive</Button>
+                  )}
                   <span className="w-full text-[11px] text-subtle">Created {formatDate(t.createdAt, "medium")}</span>
                 </div>
               </div>
@@ -143,7 +138,6 @@ function TeamManager() {
 
       <TeamEditor open={createOpen} team={null} onClose={() => setCreateOpen(false)} onSaved={(t) => { setData((d) => [...(d ?? []), t]); setCreateOpen(false); toast.success(`${t.name} created`); }} />
       <TeamEditor open={!!editing} team={editing} onClose={() => setEditing(null)} onSaved={(t) => { patch(t); setEditing(null); toast.success(`${t.name} updated`); }} />
-      <ConfirmDialog open={!!confirmDelete} onClose={() => setConfirmDelete(null)} tone="danger" confirmLabel="Delete team" title={`Delete ${confirmDelete?.name}?`} description="Members are unassigned and the team disappears from the Teams page. Consider archiving instead; that keeps the record." onConfirm={async () => { if (!confirmDelete) return; await teamService.remove(confirmDelete.id, me.id); setData((d) => d?.filter((x) => x.id !== confirmDelete.id) ?? d); setConfirmDelete(null); toast.success("Team deleted"); }} />
     </div>
   );
 }
@@ -153,13 +147,11 @@ function TeamEditor({ open, team, onClose, onSaved }: { open: boolean; team: Tea
   const toast = useToast();
   const { staff } = useStaffDirectory();
   const [name, setName] = useState("");
+  const [slug, setSlug] = useState("");
+  const [slugTouched, setSlugTouched] = useState(false);
   const [description, setDescription] = useState("");
-  const [color, setColor] = useState(COLORS[0]!);
-  const [focus, setFocus] = useState<TeamFocus>("training");
-  const [avatar, setAvatar] = useState<string | null>(null);
-  const [banner, setBanner] = useState<string | null>(null);
-  const [bannerPosition, setBannerPosition] = useState(50);
-  const [mentorIds, setMentorIds] = useState<string[]>([]);
+  const [color, setColor] = useState<string | null>(COLORS[0]!);
+  const [mentorId, setMentorId] = useState<string | null>(null);
   const [memberIds, setMemberIds] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
 
@@ -167,30 +159,30 @@ function TeamEditor({ open, team, onClose, onSaved }: { open: boolean; team: Tea
     if (!open) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- Opening a different team intentionally initializes the editor fields.
     setName(team?.name ?? "");
+    setSlug(team?.slug ?? "");
+    setSlugTouched(!!team);
     setDescription(team?.description ?? "");
     setColor(team?.color ?? COLORS[0]!);
-    setFocus(team?.focus ?? "training");
-    setAvatar(team?.avatar ?? null);
-    setBanner(team?.banner ?? null);
-    setBannerPosition(team?.bannerPosition ?? 50);
-    setMentorIds(team?.mentorIds ?? []);
+    setMentorId(team?.mentorId ?? null);
     setMemberIds(team?.memberIds ?? []);
   }, [open, team]);
 
   const mentorCandidates = staff.filter((s) => roleRank(s.role) >= roleRank("senior_mod"));
-  const memberCandidates = staff.filter((s) => roleRank(s.role) < roleRank("admin") && !mentorIds.includes(s.id));
+  const memberCandidates = staff.filter((s) => roleRank(s.role) < roleRank("admin") && s.id !== mentorId);
+  const effectiveSlug = slugTouched ? slugify(slug) : slugify(name);
 
   const save = async () => {
     if (name.trim().length < 3) return toast.error("Name the team", "At least 3 characters.");
+    if (!team && effectiveSlug.length < 2) return toast.error("Give the team a slug", "Lowercase letters, numbers and dashes.");
     setBusy(true);
     try {
       let saved: Team;
       if (team) {
-        saved = await teamService.update(team.id, { name: name.trim(), description: description.trim(), focus, color, avatar, banner, bannerPosition }, me.id);
-        saved = await teamService.setMentors(team.id, mentorIds, me.id);
+        saved = await teamService.update(team.id, { name: name.trim(), description: description.trim(), color, mentorId }, me.id);
         saved = await teamService.setMembers(team.id, memberIds, me.id);
       } else {
-        saved = await teamService.create({ name: name.trim(), description: description.trim(), focus, color, avatar, banner, bannerPosition, mentorIds, memberIds }, me.id);
+        saved = await teamService.create({ name: name.trim(), slug: effectiveSlug, description: description.trim() || undefined, color, mentorId }, me.id);
+        saved = await teamService.setMembers(saved.id, memberIds, me.id);
       }
       onSaved(saved);
     } catch (e) {
@@ -201,6 +193,7 @@ function TeamEditor({ open, team, onClose, onSaved }: { open: boolean; team: Tea
   };
 
   const toggle = (list: string[], set: (v: string[]) => void, id: string) => set(list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
+  const toggleLead = (id: string) => setMentorId((cur) => (cur === id ? null : id));
 
   return (
     <Modal
@@ -208,41 +201,38 @@ function TeamEditor({ open, team, onClose, onSaved }: { open: boolean; team: Tea
       onClose={onClose}
       size="xl"
       title={team ? `Manage ${team.name}` : "Create a team"}
-      description="Mentors lead the team and unlock the Mentorship console. A member belongs to one team at a time; adding someone here transfers them automatically."
+      description="The team lead runs the Mentorship console for this team. A member belongs to one team at a time; adding someone here transfers them automatically."
       footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button loading={busy} onClick={() => void save()}>{team ? "Save changes" : "Create team"}</Button></>}
     >
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,340px)]">
         {/* Left: identity */}
         <div className="space-y-5">
-          <BannerEditor value={banner} position={bannerPosition} onChange={setBanner} onPositionChange={setBannerPosition} color={color} overlayName={name || "Team"} overlayAvatar={avatar} />
+          <div className="relative h-24 overflow-hidden rounded-2xl" style={{ background: `linear-gradient(135deg, ${color ?? "#a78bfa"}, color-mix(in oklab, ${color ?? "#a78bfa"} 35%, #0b0a12))` }} aria-hidden />
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Team name" htmlFor="tm-name" required><Input id="tm-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Aurora Team" /></Field>
-            <Field label="Focus" htmlFor="tm-focus" hint="Every team also trains its members.">
-              <SelectMenu<TeamFocus> ariaLabel="Team focus" value={focus} onChange={setFocus} options={TEAM_FOCUS_ORDER.map((f) => ({ value: f, label: TEAM_FOCUS_META[f].label, icon: TEAM_FOCUS_META[f].icon, color: TEAM_FOCUS_META[f].hex, description: TEAM_FOCUS_META[f].description }))} />
-            </Field>
+            <Field label="Slug" htmlFor="tm-slug" required hint="Used in URLs. Lowercase, unique."><Input id="tm-slug" value={slugTouched ? slug : effectiveSlug} onChange={(e) => { setSlugTouched(true); setSlug(e.target.value); }} placeholder="aurora" disabled={!!team} /></Field>
           </div>
           <Field label="Description" htmlFor="tm-desc"><Textarea id="tm-desc" rows={2} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="What does this team focus on?" /></Field>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <ImageField label="Team profile picture" value={avatar} onChange={setAvatar} folder="teams" rounded="rounded-2xl" />
-            <Field label="Team colour" hint="Used across cards, banners and the roster.">
-              <div className="flex flex-wrap gap-2 pt-1">
-                {COLORS.map((c) => (
-                  <button key={c} type="button" aria-label={`Colour ${c}`} aria-pressed={color === c} onClick={() => setColor(c)} className={cn("h-9 w-9 rounded-xl ring-2 transition hover:scale-105", color === c ? "ring-accent" : "ring-transparent hover:ring-border-strong")} style={{ background: c }} />
-                ))}
-              </div>
-            </Field>
-          </div>
+          <Field label="Team colour" hint="Used across cards and the roster. Stored on the team — the rest of the portal derives from it.">
+            <div className="flex flex-wrap gap-2 pt-1">
+              {COLORS.map((c) => (
+                <button key={c} type="button" aria-label={`Colour ${c}`} aria-pressed={color === c} onClick={() => setColor(color === c ? null : c)} className={cn("h-9 w-9 rounded-xl ring-2 transition hover:scale-105", color === c ? "ring-accent" : "ring-transparent hover:ring-border-strong")} style={{ background: c }} />
+              ))}
+              <button type="button" aria-label="No colour" aria-pressed={color === null} onClick={() => setColor(null)} className={cn("h-9 w-9 rounded-xl border border-dashed text-[10px] font-semibold uppercase text-muted transition hover:text-fg", color === null ? "border-accent text-accent" : "border-border")}>None</button>
+            </div>
+          </Field>
         </div>
 
         {/* Right: people */}
         <div className="space-y-4 lg:border-l lg:border-border lg:pl-6">
           <PeoplePicker
-            title="Mentors"
-            hint="Senior Moderator and above. Mentors gain the Mentorship console for this team."
+            title="Team lead"
+            hint="Senior Moderator and above. The lead gains the Mentorship console for this team. Pick one — picking another replaces them."
             icon={Crown}
             options={mentorCandidates}
-            selected={mentorIds}
-            onToggle={(id) => toggle(mentorIds, setMentorIds, id)}
+            selected={mentorId ? [mentorId] : []}
+            onToggle={toggleLead}
+            single
           />
           <PeoplePicker
             title="Members"
@@ -258,8 +248,8 @@ function TeamEditor({ open, team, onClose, onSaved }: { open: boolean; team: Tea
   );
 }
 
-/** Compact, scrollable multi-select used for mentors and members. */
-function PeoplePicker({ title, hint, icon: Icon, options, selected, onToggle }: { title: string; hint: string; icon: typeof Users; options: ReturnType<typeof useStaffDirectory>["staff"]; selected: string[]; onToggle(id: string): void }) {
+/** Compact, scrollable select used for the team lead (single) and members (multi). */
+function PeoplePicker({ title, hint, icon: Icon, options, selected, onToggle, single = false }: { title: string; hint: string; icon: typeof Users; options: ReturnType<typeof useStaffDirectory>["staff"]; selected: string[]; onToggle(id: string): void; single?: boolean }) {
   const [filter, setFilter] = useState("");
   const q = filter.trim().toLowerCase();
   const list = options.filter((s) => !q || `${s.displayName} ${s.username} ${s.modId}`.toLowerCase().includes(q)).sort(compareStaff);

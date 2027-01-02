@@ -1,9 +1,6 @@
 import type { AuditAction, AuditEntry, AuditSeverity, PermissionOverride, StaffWarning, WarningSeverity } from "@/lib/types";
-import { ROLE_META, STANDING_META, STANDING_ORDER, roleRank } from "@/lib/permissions";
-import { meetsRankRequirement } from "@/lib/training";
-import { average, round1, uid } from "@/lib/utils";
-import { ALL_MODULES, TRAINING_TRACKS } from "@/data/training";
-import { REQUEST_STATUS_META, SUGGESTION_STATUS_META } from "@/data/community";
+import { ROLE_META, roleRank } from "@/lib/permissions";
+import { average, uid } from "@/lib/utils";
 import type { AnalyticsService, AuditService, MentorshipService, PermissionsService, PortalMetrics, SessionService } from "../types";
 import { clone, commit, delay, findStaff, getState, makeWarningMirror, nowIso, pushAudit, pushNotification, staffName } from "./store";
 import { assertDemoCeiling, assertDemoStrictlyAbove, can, DemoAccessError, demoActor, isDemoImpersonating, mockAdminSessions, requireDemoPermission, requireDemoPermissionAny, sessionOwner } from "./security";
@@ -61,7 +58,7 @@ export const mockAuditService: AuditService = {
       today: rows.filter((r) => new Date(r.at).toDateString() === today).length,
       critical: rows.filter((r) => r.severity === "critical").length,
       byAction: [...byAction.entries()].map(([action, count]) => ({ action, count })).sort((a, b) => b.count - a.count),
-      bySeverity: STANDING_ORDER.length ? (["critical", "warning", "notice", "info"] as AuditSeverity[]).map((s) => ({ severity: s, count: bySeverity.get(s) ?? 0 })) : [],
+      bySeverity: (["critical", "warning", "notice", "info"] as AuditSeverity[]).map((s) => ({ severity: s, count: bySeverity.get(s) ?? 0 })),
       byActor: [...byActor.entries()].map(([actor, count]) => ({ actor, count })).sort((a, b) => b.count - a.count).slice(0, 8),
       timeline: days,
     };
@@ -262,145 +259,38 @@ export const mockMentorshipService: MentorshipService = {
 const severityLabel = (s: WarningSeverity) => (s === "verbal" ? "Verbal" : s === "documented" ? "Documented" : "Final");
 
 /* ------------------------------------------------------------------ */
-/*  Deep analytics                                                     */
+/*  Deep analytics — mirrors the production /analytics wire contract   */
 /* ------------------------------------------------------------------ */
 export const mockAnalyticsService: AnalyticsService = {
   async getMetrics(): Promise<PortalMetrics> {
     await delay(1.4);
     const s = getState();
     const staff = s.staff.filter((m) => m.account.status !== "terminated");
-    const tenure = (d: string) => Math.max(0, Math.round((Date.now() - new Date(d).getTime()) / (86_400_000 * 30.44)));
+    const last30 = Date.now() - 30 * 86_400_000;
+    const last90 = Date.now() - 90 * 86_400_000;
     const completedEvals = s.evaluations.filter((e) => e.status === "completed");
-    const scoreDist = Array.from({ length: 10 }, (_, i) => completedEvals.filter((e) => Math.floor(e.overallScore) === i).length);
-    const categoryAvg = (k: keyof (typeof completedEvals)[number]["scores"]) => round1(average(completedEvals.map((e) => e.scores[k]).filter((n) => n > 0)));
-    const hourly = Array.from({ length: 24 }, (_, h) => Math.round(average(staff.map((m) => m.statistics.hourly[h] ?? 0))));
-    const weekly = Array.from({ length: 12 }, (_, i) => Math.round(average(staff.map((m) => m.statistics.activityTrend[Math.min(7, Math.floor((i / 12) * 8))] ?? 0))) + ((i * 7) % 11) - 4);
-    const migrations: Array<{ from: string; to: string; count: number }> = [];
-    staff.forEach((m) => {
-      const hist = m.standingHistory;
-      for (let i = 1; i < hist.length; i++) {
-        const from = STANDING_ORDER.find((k) => STANDING_META[k].min <= (hist[i - 1]!.score ?? 0)) ?? "satisfactory";
-        const to = STANDING_ORDER.find((k) => STANDING_META[k].min <= (hist[i]!.score ?? 0)) ?? "satisfactory";
-        if (from !== to) {
-          const key = `${from}→${to}`;
-          const found = migrations.find((x) => `${x.from}→${x.to}` === key);
-          if (found) found.count += 1;
-          else migrations.push({ from, to, count: 1 });
-        }
-      }
-    });
-    const resolvedRequests = s.requests.filter((r) => r.status === "approved" || r.status === "denied" || r.status === "resolved");
-    const funnel = TRAINING_TRACKS.map((t) => ({
-      label: t.title,
-      started: s.trainingProgress.filter((p) => t.modules.some((m) => m.id === p.moduleId) && p.status !== "not_started").length,
-      completed: s.trainingProgress.filter((p) => t.modules.some((m) => m.id === p.moduleId) && p.status === "completed").length,
-      total: ALL_MODULES.filter((m) => m.trackId === t.id).length * Math.max(1, staff.filter((m) => meetsRankRequirement(t, m.role)).length),
-    }));
-
+    const byRank: Record<string, number> = {};
+    for (const m of staff) byRank[m.role] = (byRank[m.role] ?? 0) + 1;
     return {
       generatedAt: nowIso(),
-      team: {
+      staff: {
         total: staff.length,
         active: staff.filter((m) => m.status === "active").length,
-        away: staff.filter((m) => m.status === "away").length,
-        onLeave: staff.filter((m) => m.status === "on_leave").length,
-        inactive: staff.filter((m) => m.status === "inactive").length,
-        newThisQuarter: staff.filter((m) => tenure(m.staffSince) <= 3).length,
-        avgTenureMonths: Math.round(average(staff.map((m) => tenure(m.staffSince)))),
-        byRole: ["owner", "admin", "senior_mod", "moderator", "junior_mod"].map((r) => ({ label: ROLE_META[r as keyof typeof ROLE_META].label, value: staff.filter((m) => m.role === r).length, hex: ROLE_META[r as keyof typeof ROLE_META].hex })),
-        byTimezone: [...new Set(staff.map((m) => m.timezone.split("/")[0]))].map((tz) => ({ label: tz, value: staff.filter((m) => m.timezone.startsWith(tz)).length })),
+        suspended: staff.filter((m) => m.account.status === "disabled").length,
+        goodStanding: staff.filter((m) => m.standing === "good").length,
+        joinedLast30: staff.filter((m) => { const t = new Date(m.staffSince).getTime(); return !Number.isNaN(t) && t >= last30; }).length,
+        byRank,
       },
-      standing: {
-        average: round1(average(staff.map((m) => m.standingScore ?? 0))),
-        distribution: STANDING_ORDER.map((k) => ({ label: STANDING_META[k].label, value: staff.filter((m) => m.standing === k).length, hex: STANDING_META[k].hex })),
-        migrations,
-        trend: Array.from({ length: 6 }, (_, i) => round1(average(staff.map((m) => m.standingHistory[Math.min(m.standingHistory.length - 1, i)]?.score ?? m.standingScore ?? 0)))),
-      },
-      moderation: {
-        reports: staff.reduce((n, m) => n + m.statistics.reportsHandled, 0),
-        tickets: staff.reduce((n, m) => n + m.statistics.ticketsHandled, 0),
-        actions: staff.reduce((n, m) => n + m.statistics.moderations, 0),
-        mix: [
-          { label: "Warnings", value: staff.reduce((n, m) => n + m.statistics.actionMix.warnings, 0), hex: "#34d399" },
-          { label: "Mutes", value: staff.reduce((n, m) => n + m.statistics.actionMix.mutes, 0), hex: "#60a5fa" },
-          { label: "Kicks", value: staff.reduce((n, m) => n + m.statistics.actionMix.kicks, 0), hex: "#fbbf24" },
-          { label: "Bans", value: staff.reduce((n, m) => n + m.statistics.actionMix.bans, 0), hex: "#f87171" },
-        ],
-        avgResponseMinutes: Math.round(average(staff.map((m) => m.statistics.avgResponseMinutes))),
-        hourly,
-        weekly: weekly.map((v) => Math.max(0, v)),
-        perMember: staff.map((m) => ({ label: m.displayName, value: m.statistics.reportsHandled + m.statistics.ticketsHandled })).sort((a, b) => b.value - a.value).slice(0, 10),
-      },
-      training: {
-        completion: Math.round(average(staff.map((m) => m.trainingProgress))),
-        byTrack: funnel.map((f) => ({ label: f.label.split(" ")[0]!, value: f.total ? Math.round((f.completed / f.total) * 100) : 0 })),
-        funnel,
-        quizAverage: Math.round(average(s.trainingProgress.filter((p) => p.score != null).map((p) => p.score!))),
-        overdue: s.trainingProgress.filter((p) => p.dueDate && p.status !== "completed" && new Date(p.dueDate) < new Date()).length,
-        assigned: s.trainingProgress.filter((p) => p.dueDate && p.status !== "completed").length,
-      },
+      documents: { total: s.documents.length, published: s.documents.filter((d) => d.status === "published").length, drafts: s.documents.filter((d) => d.status === "draft").length },
+      training: { assignments: s.trainingProgress.length, completed: s.trainingProgress.filter((p) => p.status === "completed").length },
       evaluations: {
-        completed: completedEvals.length,
-        scheduled: s.evaluations.filter((e) => e.status !== "completed").length,
-        avgScore: round1(average(completedEvals.map((e) => e.overallScore))),
-        scoreDistribution: scoreDist,
-        byCategory: [
-          { label: "Moderation", value: categoryAvg("moderation") },
-          { label: "Communication", value: categoryAvg("communication") },
-          { label: "Teamwork", value: categoryAvg("teamwork") },
-          { label: "Activity", value: categoryAvg("activity") },
-          { label: "Judgment", value: categoryAvg("judgment") },
-        ],
-        acknowledgementRate: Math.round((completedEvals.filter((e) => e.acknowledged).length / Math.max(1, completedEvals.length)) * 100),
+        total: s.evaluations.length,
+        completedLast90: completedEvals.filter((e) => new Date(e.evaluationDate).getTime() >= last90).length,
+        averageScore: completedEvals.length ? Math.round(average(completedEvals.map((e) => e.overallScore))) : null,
       },
-      requests: {
-        total: s.requests.length,
-        byType: [...new Set(s.requests.map((r) => r.type))].map((t) => ({ label: t, value: s.requests.filter((r) => r.type === t).length })),
-        byStatus: Object.keys(REQUEST_STATUS_META).map((k) => ({ label: REQUEST_STATUS_META[k as keyof typeof REQUEST_STATUS_META].label, value: s.requests.filter((r) => r.status === k).length })),
-        avgResolutionHours: 34,
-        slaBreaches: s.requests.filter((r) => r.status === "pending" && Date.now() - new Date(r.createdAt).getTime() > 86_400_000 * 3).length,
-      },
-      suggestions: {
-        total: s.suggestions.length,
-        byStatus: Object.keys(SUGGESTION_STATUS_META).map((k) => ({ label: SUGGESTION_STATUS_META[k as keyof typeof SUGGESTION_STATUS_META].label, value: s.suggestions.filter((x) => x.status === k).length })),
-        implementationRate: Math.round((s.suggestions.filter((x) => x.status === "implemented").length / Math.max(1, s.suggestions.length)) * 100),
-        topVoted: [...s.suggestions].sort((a, b) => b.votes.length - a.votes.length).slice(0, 5).map((x) => ({ label: x.title, value: x.votes.length })),
-        totalVotes: s.suggestions.reduce((n, x) => n + x.votes.length, 0),
-      },
-      engagement: {
-        messages: staff.reduce((n, m) => n + m.statistics.messages30d, 0),
-        voiceHours: staff.reduce((n, m) => n + m.statistics.voiceHours30d, 0),
-        activityByRole: ["owner", "admin", "senior_mod", "moderator", "junior_mod"].map((r) => ({ label: ROLE_META[r as keyof typeof ROLE_META].short, value: Math.round(average(staff.filter((m) => m.role === r).map((m) => m.statistics.activityScore)) || 0) })),
-        busiest: [...staff].sort((a, b) => b.statistics.messages30d - a.statistics.messages30d).slice(0, 6).map((m) => ({ label: m.displayName, value: m.statistics.messages30d })),
-      },
-      security: {
-        sessionsActive: s.sessions.filter((x) => new Date(x.expiresAt) > new Date()).length,
-        sessionsExpired: s.sessions.filter((x) => new Date(x.expiresAt) <= new Date()).length,
-        failedLogins: s.counters.failedLogins,
-        impersonations: s.counters.impersonations,
-        accountsDisabled: s.staff.filter((m) => m.account.status === "disabled").length,
-        accountsTerminated: s.staff.filter((m) => m.account.status === "terminated").length,
-        auditEvents: s.audit.length,
-        criticalEvents: s.audit.filter((a) => a.severity === "critical").length,
-        permissionOverrides: s.overrides.length,
-        warnings: s.warnings.length,
-      },
-      portal: {
-        pageViews: [
-          { label: "Dashboard", value: 1284 }, { label: "Directory", value: 642 }, { label: "Handbook", value: 588 }, { label: "Moderation", value: 511 },
-          { label: "Training", value: 470 }, { label: "Evaluations", value: 322 }, { label: "Requests", value: 289 }, { label: "Calendar", value: 264 },
-          { label: "Resources", value: 241 }, { label: "Standing", value: 198 }, { label: "Suggestions", value: 176 }, { label: "Announcements", value: 164 },
-        ],
-        searchQueries: [
-          { label: "ban template", value: 42 }, { label: "raid", value: 38 }, { label: "escalation", value: 31 }, { label: "warning", value: 27 },
-          { label: "leave request", value: 19 }, { label: "evaluation", value: 16 }, { label: "yuko", value: 12 }, { label: "doxxing", value: 9 },
-        ],
-        featureAdoption: [
-          { label: "Global search", value: 92 }, { label: "Bookmarks", value: 61 }, { label: "Training centre", value: 78 }, { label: "Requests", value: 54 },
-          { label: "Suggestions", value: 47 }, { label: "Calendar", value: 69 },
-        ],
-        deviceMix: [{ label: "Desktop", value: 71 }, { label: "Mobile", value: 24 }, { label: "Tablet", value: 5 }],
-      },
+      applications: { total: 0, last30: 0, accepted: 0 },
+      suggestions: { total: s.suggestions.length, open: s.suggestions.filter((x) => x.status === "open").length, implemented: s.suggestions.filter((x) => x.status === "implemented").length },
+      sensitive: null,
     };
   },
 };

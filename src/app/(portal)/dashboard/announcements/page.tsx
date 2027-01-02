@@ -2,7 +2,6 @@
 
 import { useMemo, useState, type FormEvent } from "react";
 import { CheckCheck, Megaphone, Plus } from "lucide-react";
-import type { AnnouncementPriority } from "@/lib/types";
 import { announcementService } from "@/services";
 import { useAsync } from "@/hooks/use-async";
 import { useStaffDirectory } from "@/hooks/use-staff";
@@ -13,14 +12,12 @@ import { Button } from "@/components/ui/button";
 import { FilterChips } from "@/components/ui/controls";
 import { Modal } from "@/components/ui/modal";
 import { Checkbox, Field, Input, Textarea } from "@/components/ui/form";
-import { SelectMenu } from "@/components/ui/select-menu";
 import { EmptyState, ErrorState, SkeletonCard } from "@/components/ui/feedback";
 import { AnnouncementCard } from "@/components/domain/cards";
-import { PRIORITY_META } from "@/config/announcement-meta";
 import { RequirePermission } from "@/components/domain/require-permission";
 import { MetaIcon } from "@/components/ui/icon";
 
-type Filter = "all" | "unread" | AnnouncementPriority;
+type Filter = "all" | "unread";
 
 export default function AnnouncementsPage() {
   return (
@@ -39,18 +36,27 @@ function Announcements() {
   const [composeOpen, setComposeOpen] = useState(false);
   const { data, loading, error, reload, setData } = useAsync(() => announcementService.list(), [], { key: "announcements" });
 
-  const unread = (data ?? []).filter((a) => !a.readBy.includes(user.id)).length;
-  const list = useMemo(() => (data ?? []).filter((a) => (filter === "all" ? true : filter === "unread" ? !a.readBy.includes(user.id) : a.priority === filter)), [data, filter, user.id]);
+  const unread = (data ?? []).filter((a) => !a.read).length;
+  const list = useMemo(() => (data ?? []).filter((a) => (filter === "all" ? true : !a.read)), [data, filter]);
 
   const markRead = async (id: string) => {
-    setData((d) => d?.map((a) => (a.id === id ? { ...a, readBy: [...a.readBy, user.id] } : a)) ?? d);
-    await announcementService.markRead(id, user.id);
-    toast.success("Announcement marked as read");
+    setData((d) => d?.map((a) => (a.id === id ? { ...a, read: true } : a)) ?? d);
+    try {
+      await announcementService.markRead(id, user.id);
+    } catch {
+      toast.error("Couldn't mark as read", "The announcement is still unread. Try again.");
+      reload();
+    }
   };
   const markAll = async () => {
-    setData((d) => d?.map((a) => (a.readBy.includes(user.id) ? a : { ...a, readBy: [...a.readBy, user.id] })) ?? d);
-    await announcementService.markAllRead(user.id);
-    toast.success("All announcements marked as read");
+    setData((d) => d?.map((a) => (a.read ? a : { ...a, read: true })) ?? d);
+    try {
+      await announcementService.markAllRead(user.id);
+      toast.success("All announcements marked as read");
+    } catch {
+      toast.error("Couldn't mark all as read", "Some announcements are still unread. Try again.");
+      reload();
+    }
   };
 
   return (
@@ -74,9 +80,6 @@ function Announcements() {
         options={[
           { value: "all", label: "All", count: data?.length },
           { value: "unread", label: "Unread", count: unread },
-          { value: "urgent", label: "Urgent", icon: PRIORITY_META.urgent.icon, color: PRIORITY_META.urgent.hex },
-          { value: "important", label: "Important", icon: PRIORITY_META.important.icon, color: PRIORITY_META.important.hex },
-          { value: "info", label: "Informational", icon: PRIORITY_META.info.icon, color: PRIORITY_META.info.hex },
         ]}
       />
       {loading ? (
@@ -88,7 +91,7 @@ function Announcements() {
       ) : (
         <div className="stagger mx-auto max-w-3xl space-y-4">
           {list.map((a) => (
-            <AnnouncementCard key={a.id} announcement={a} author={get(a.authorId)} read={a.readBy.includes(user.id)} onMarkRead={() => void markRead(a.id)} defaultExpanded={a.pinned} />
+            <AnnouncementCard key={a.id} announcement={a} author={a.authorId ? get(a.authorId) : undefined} read={a.read} onMarkRead={() => void markRead(a.id)} />
           ))}
         </div>
       )}
@@ -103,7 +106,6 @@ function ComposeModal({ open, onClose, onCreated }: { open: boolean; onClose(): 
   const toast = useToast();
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
-  const [priority, setPriority] = useState<AnnouncementPriority>("info");
   const [pinned, setPinned] = useState(false);
   const [errors, setErrors] = useState<{ title?: string; content?: string }>({});
   const [busy, setBusy] = useState(false);
@@ -117,9 +119,9 @@ function ComposeModal({ open, onClose, onCreated }: { open: boolean; onClose(): 
     if (Object.keys(errs).length) return;
     setBusy(true);
     try {
-      await announcementService.create({ title: title.trim(), content: content.trim(), priority, pinned }, user.id);
-      toast.success("Announcement published", "Every staff member has been notified.");
-      setTitle(""); setContent(""); setPriority("info"); setPinned(false);
+      await announcementService.create({ title: title.trim(), body: content.trim(), pinned }, user.id);
+      toast.success("Announcement published");
+      setTitle(""); setContent(""); setPinned(false);
       onCreated();
     } catch (err) {
       toast.error("Unable to publish", err instanceof Error ? err.message : undefined);
@@ -132,13 +134,8 @@ function ComposeModal({ open, onClose, onCreated }: { open: boolean; onClose(): 
     <Modal open={open} onClose={onClose} title="New announcement" description="Published to the whole staff team." footer={<><Button variant="ghost" onClick={onClose}>Cancel</Button><Button type="submit" form="compose-announcement" loading={busy}>Publish</Button></>}>
       <form id="compose-announcement" onSubmit={submit} noValidate className="space-y-4">
         <Field label="Title" htmlFor="an-title" required error={errors.title}><Input id="an-title" value={title} onChange={(e) => setTitle(e.target.value)} invalid={!!errors.title} placeholder="e.g. Handbook v3.3: Ticket policy updated" /></Field>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Priority" htmlFor="an-priority">
-            <SelectMenu<AnnouncementPriority> ariaLabel="Priority" value={priority} onChange={setPriority} options={(Object.keys(PRIORITY_META) as AnnouncementPriority[]).map((p) => ({ value: p, label: PRIORITY_META[p].label, icon: PRIORITY_META[p].icon, color: PRIORITY_META[p].hex }))} />
-          </Field>
-          <div className="flex items-end pb-2"><Checkbox checked={pinned} onChange={setPinned} label="Pin to the top" /></div>
-        </div>
-        <Field label="Content" htmlFor="an-content" required error={errors.content} hint="Markdown supported: **bold**, lists, > quotes."><Textarea id="an-content" rows={7} value={content} onChange={(e) => setContent(e.target.value)} invalid={!!errors.content} placeholder="What does the team need to know?" /></Field>
+        <div className="flex items-end pb-2"><Checkbox checked={pinned} onChange={setPinned} label="Pin to the top" /></div>
+        <Field label="Body" htmlFor="an-content" required error={errors.content} hint="Markdown supported: **bold**, lists, > quotes."><Textarea id="an-content" rows={7} value={content} onChange={(e) => setContent(e.target.value)} invalid={!!errors.content} placeholder="What does the team need to know?" /></Field>
       </form>
     </Modal>
   );

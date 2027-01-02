@@ -211,7 +211,6 @@ export type Permission =
   | "team:commend"
   | "team:change_rank"
   | "team:schedule_evaluation"
-  | "team:publish_evaluation"
   /* Training system (Training Builder + team training management) */
   | "view:team_training"
   | "view:training_builder"
@@ -245,7 +244,7 @@ const ADMIN: Permission[] = [
   ...SENIOR, "view:sessions", "manage:sessions", "export:data", "manage:account_status", "view:staff_records", "create:staff_records", "edit:staff_records", "resolve:staff_records", "archive:staff_records", "create:staff_history", "edit:staff_history", "archive:staff_history", "manage:standing", "manage:mentorship", "view:team_evaluations", "view:analytics", "view:management", "view:sensitive_info", "view:audit",
   "view:impersonation", "manage:staff", "manage:evaluations", "manage:training", "manage:announcements", "manage:suggestions",
   "view:tools", "team:edit_profile", "team:assign_training", "team:issue_warning", "team:change_rank",
-  "team:schedule_evaluation", "team:publish_evaluation",
+  "team:schedule_evaluation",
   // Handbook is maintained by the Admin team; Resources/Articles oversight is administrative.
   "view:handbook_manager", "manage:handbook", "publish:handbook", "restore:handbook_versions",
   "manage:resources", "view:article_manager", "manage:other_authors_articles",

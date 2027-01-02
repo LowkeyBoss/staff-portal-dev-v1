@@ -2,10 +2,9 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowRight, BookOpen, ClipboardList, CornerDownLeft, GraduationCap, Library, Loader2, Megaphone, Search, Sparkles, Users, X } from "lucide-react";
+import { ArrowRight, BookOpen, CalendarDays, ClipboardList, CornerDownLeft, FileText, GraduationCap, Library, Loader2, Megaphone, Newspaper, Search, Sparkles, Users, X } from "lucide-react";
 import type { SearchResult, SearchResultType } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { IS_PRODUCTION } from "@/config/app.config";
 import { NAV_GROUPS } from "@/config/navigation";
 import { searchService } from "@/services";
 import { useAuth } from "@/providers/auth-provider";
@@ -17,13 +16,17 @@ import { useStaffDirectory } from "@/hooks/use-staff";
 
 const TYPE_META: Record<SearchResultType, { label: string; icon: typeof Users; hex: string }> = {
   staff: { label: "Staff", icon: Users, hex: "#a78bfa" },
+  documents: { label: "Documents", icon: FileText, hex: "#60a5fa" },
   handbook: { label: "Handbook", icon: BookOpen, hex: "#60a5fa" },
   resource: { label: "Resources", icon: Library, hex: "#34d399" },
   announcement: { label: "Announcements", icon: Megaphone, hex: "#fbbf24" },
   training: { label: "Training", icon: GraduationCap, hex: "#22d3ee" },
   evaluation: { label: "Evaluations", icon: ClipboardList, hex: "#f472b6" },
+  changelog: { label: "Changelog", icon: Newspaper, hex: "#fb923c" },
+  calendar: { label: "Calendar", icon: CalendarDays, hex: "#38bdf8" },
 };
-const ORDER: SearchResultType[] = ["staff", "handbook", "resource", "announcement", "training", "evaluation"];
+// Backend search returns documents/staff/changelog/calendar; the rest are demo-only.
+const ORDER: SearchResultType[] = ["staff", "documents", "handbook", "resource", "announcement", "training", "evaluation", "changelog", "calendar"];
 
 export function GlobalSearch({ open, onClose }: { open: boolean; onClose(): void }) {
   const router = useRouter();
@@ -46,12 +49,12 @@ export function GlobalSearch({ open, onClose }: { open: boolean; onClose(): void
   }, [onClose]);
 
   const quickLinks = useMemo(
-    () => NAV_GROUPS.flatMap((g) => g.items).filter((i) => can(i.permission) && (!IS_PRODUCTION || i.label.toLowerCase().includes(debounced.trim().toLowerCase()))).slice(0, 10).map((i) => ({ href: i.href, label: i.label, description: i.description ?? "", icon: i.icon })),
+    () => NAV_GROUPS.flatMap((g) => g.items).filter((i) => can(i.permission) && i.label.toLowerCase().includes(debounced.trim().toLowerCase())).slice(0, 10).map((i) => ({ href: i.href, label: i.label, description: i.description ?? "", icon: i.icon })),
     [can, debounced],
   );
 
   useEffect(() => {
-    if (!open || !user || IS_PRODUCTION || debounced.trim().length < 2) return;
+    if (!open || !user || debounced.trim().length < 2) return;
     let alive = true;
     searchService.search(debounced, user).then((r) => {
       if (alive) {
@@ -67,7 +70,7 @@ export function GlobalSearch({ open, onClose }: { open: boolean; onClose(): void
     };
   }, [debounced, open, user]);
 
-  const isQuery = !IS_PRODUCTION && query.trim().length >= 2;
+  const isQuery = query.trim().length >= 2;
   const orderedResults = ORDER.flatMap((type) => results.filter((result) => result.type === type));
   const resultIndices = new Map(orderedResults.map((result, index) => [`${result.type}-${result.id}`, index] as const));
   const flat: Array<{ href: string; label: string }> = isQuery ? orderedResults.map((result) => ({ href: result.href, label: result.title })) : quickLinks;
@@ -105,8 +108,8 @@ export function GlobalSearch({ open, onClose }: { open: boolean; onClose(): void
           <input
             data-autofocus
             value={query}
-            onChange={(e) => { const next = e.target.value; setQuery(next); setResults([]); setLoading(!IS_PRODUCTION && !!user && next.trim().length >= 2); setActive(0); }}
-            placeholder={IS_PRODUCTION ? "Find a page (content search pending)…" : "Search the portal…"}
+            onChange={(e) => { const next = e.target.value; setQuery(next); setResults([]); setLoading(!!user && next.trim().length >= 2); setActive(0); }}
+            placeholder="Search the portal…"
             aria-label="Search"
             className="h-16 flex-1 bg-transparent text-base text-fg placeholder:text-subtle focus:outline-none sm:text-lg"
           />
@@ -144,7 +147,7 @@ export function GlobalSearch({ open, onClose }: { open: boolean; onClose(): void
             <div className="px-4 py-14 text-center">
               <span className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-surface-2 text-subtle"><Search className="h-5 w-5" /></span>
               <p className="mt-3 text-sm font-medium text-fg">No results for “{query}”</p>
-              <p className="mt-1 text-xs text-muted">Try a staff name, a handbook topic or a template.</p>
+              <p className="mt-1 text-xs text-muted">Try a name, a document, a calendar event or a changelog entry.</p>
             </div>
           )}
 

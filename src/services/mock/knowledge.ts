@@ -98,8 +98,8 @@ export const mockSearchService: SearchService = {
     liveDocuments("resource").filter((r) => norm(`${r.title} ${r.description} ${r.tags.join(" ")} ${r.content}`).includes(q)).slice(0, 5)
       .forEach((r) => results.push({ type: "resource", id: r.id, title: r.title, subtitle: r.description, href: `/dashboard/resources/${r.slug}` }));
 
-    announcements.filter((a) => norm(`${a.title} ${a.content}`).includes(q)).slice(0, 4)
-      .forEach((a) => results.push({ type: "announcement", id: a.id, title: a.title, subtitle: `by ${staffName(a.authorId)}`, href: "/dashboard/announcements" }));
+    announcements.filter((a) => norm(`${a.title} ${a.body}`).includes(q)).slice(0, 4)
+      .forEach((a) => results.push({ type: "announcement", id: a.id, title: a.title, subtitle: a.authorId ? `by ${staffName(a.authorId)}` : "Announcement", href: "/dashboard/announcements" }));
 
     ALL_MODULES.filter((m) => norm(`${m.title} ${m.description}`).includes(q)).slice(0, 4)
       .forEach((m) => results.push({ type: "training", id: m.id, title: m.title, subtitle: TRAINING_TRACKS.find((t) => t.id === m.trackId)?.title ?? "Training", href: `/dashboard/training/${m.id}` }));

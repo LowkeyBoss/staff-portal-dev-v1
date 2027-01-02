@@ -30,6 +30,9 @@ function overrideFingerprint(list: PermissionOverride[]): string {
     .join("|");
 }
 
+// Capability fingerprint only: expiry timestamps and the permission catalogue are deliberately
+// EXCLUDED so unchanged background polls never look like "the session changed". The catalog still
+// re-renders through context when the snapshot object is replaced; it just does not remount the tree.
 function permissionSnapshotFingerprint(snapshot: PermissionSnapshot | null): string {
   if (!snapshot) return "none";
   return JSON.stringify({
@@ -40,7 +43,6 @@ function permissionSnapshotFingerprint(snapshot: PermissionSnapshot | null): str
     impersonationId: snapshot.impersonationId,
     invalidImpersonation: snapshot.invalidImpersonation,
     permissions: [...snapshot.permissions].sort(),
-    catalog: snapshot.catalog,
   });
 }
 
@@ -213,13 +215,17 @@ export function AuthProvider({
     activeCheck.current?.abort();
     const controller = new AbortController();
     activeCheck.current = controller;
-    setPermissionChecking(true);
+    // Detect-then-mask: a silent poll whose snapshot is byte-identical to the last one must not
+    // set `checking` — masking hides the entire portal and would flash on every focus event.
+    let masked = false;
     const timeout = setTimeout(() => controller.abort(), 10_000);
     try {
       const next = await loadPermissionSnapshot(controller.signal);
       if (sequence !== requestSequence.current) return false;
       const changed = permissionSnapshotFingerprint(snapshotRef.current) !== permissionSnapshotFingerprint(next);
       if (changed) {
+        masked = true;
+        setPermissionChecking(true);
         const current = await authService.getCurrentUser();
         if (sequence !== requestSequence.current) return false;
         if (current && "kind" in current) {
@@ -255,9 +261,12 @@ export function AuthProvider({
       setSessionExpiresAt(expiry);
       setTokenVersion(next.user.tokenVersion ?? null);
       setPermissionError(next.invalidImpersonation);
+      if (!masked && next.invalidImpersonation) setPermissionChecking(false);
       return !next.invalidImpersonation;
     } catch (error) {
       if (sequence !== requestSequence.current) return false;
+      masked = true;
+      setPermissionChecking(true);
       setPermissionError(true);
       invalidateAsyncCache();
       if (error instanceof ApiError && error.code === "password_change_required") {
@@ -274,31 +283,37 @@ export function AuthProvider({
       return false;
     } finally {
       clearTimeout(timeout);
-      if (sequence === requestSequence.current) setPermissionChecking(false);
+      if (sequence === requestSequence.current && masked) setPermissionChecking(false);
     }
   }, [acceptIdentity, clearAccess, refresh]);
 
+  const lastAutoRevalidate = useRef(0);
+  const autoRevalidate = useCallback(() => {
+    if (document.visibilityState !== "visible") return;
+    // Focus/visibility storms (Alt-Tab, dock, breakpoints) coalesce into one check per 2 s.
+    if (Date.now() - lastAutoRevalidate.current < 2_000) return;
+    lastAutoRevalidate.current = Date.now();
+    void revalidatePermissions();
+  }, [revalidatePermissions]);
+
   useEffect(() => {
     if (!IS_PRODUCTION || status !== "authenticated") return;
-    const refreshVisible = () => { if (document.visibilityState === "visible") void revalidatePermissions(); };
-    const visibility = () => {
-      if (document.visibilityState === "hidden") setPermissionChecking(true);
-      else refreshVisible();
-    };
     const initialCheck = setTimeout(() => void revalidatePermissions(), 0);
     const sequenceRef = requestSequence;
     const checkRef = activeCheck;
-    const timer = setInterval(refreshVisible, 15_000);
-    window.addEventListener("focus", refreshVisible);
-    window.addEventListener("online", refreshVisible);
-    document.addEventListener("visibilitychange", visibility);
+    // Presence-free freshness: the backend is authoritative on every call; this loop only keeps the
+    // effective-permission snapshot warm. It runs silently (see revalidatePermissions).
+    const timer = setInterval(autoRevalidate, 60_000);
+    window.addEventListener("focus", autoRevalidate);
+    window.addEventListener("online", autoRevalidate);
+    document.addEventListener("visibilitychange", autoRevalidate);
     return () => {
       clearTimeout(initialCheck); clearInterval(timer); ++sequenceRef.current; checkRef.current?.abort();
-      window.removeEventListener("focus", refreshVisible);
-      window.removeEventListener("online", refreshVisible);
-      document.removeEventListener("visibilitychange", visibility);
+      window.removeEventListener("focus", autoRevalidate);
+      window.removeEventListener("online", autoRevalidate);
+      document.removeEventListener("visibilitychange", autoRevalidate);
     };
-  }, [status, revalidatePermissions, realUser?.id, realUser?.account.tokenVersion]);
+  }, [status, revalidatePermissions, autoRevalidate, realUser?.id, realUser?.account.tokenVersion]);
 
   // Mask existing content, including portals, while current permissions are checked.
   // Keep mounted state on an unchanged revision; changed revisions remount below.

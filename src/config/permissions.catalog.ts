@@ -167,14 +167,13 @@ export const PERMISSION_CATALOG: PermissionGroup[] = [
     label: "Team & mentor actions",
     description: "Granular control over what a mentor may do inside their own team. Revoke any of these to hide or disable the matching control.",
     items: [
-      { id: "team:edit_profile", label: "Edit team profile", description: "Change the team name, description, avatar and banner.", kind: "do" },
+      { id: "team:edit_profile", label: "Edit team profile", description: "Change the team name, description and colour.", kind: "do" },
       { id: "team:post_bulletin", label: "Post bulletins", description: "Publish notes to the team bulletin board.", kind: "do" },
       { id: "team:assign_training", label: "Assign training", description: "Assign tracks and modules with a due date to team members.", kind: "do" },
       { id: "team:issue_warning", label: "Issue warnings", description: "Record verbal, documented or final warnings.", kind: "do" },
       { id: "team:commend", label: "Commend members", description: "Record positive recognition for a team member.", kind: "do" },
       { id: "team:change_rank", label: "Promote & demote", description: "Move team members between Junior Moderator and Moderator.", kind: "do" },
-      { id: "team:schedule_evaluation", label: "Schedule evaluations", description: "Move a quarterly evaluation inside its quarter window.", kind: "do" },
-      { id: "team:publish_evaluation", label: "Publish evaluations", description: "Make a scheduled evaluation visible to the staff member.", kind: "do" },
+      { id: "team:schedule_evaluation", label: "Schedule evaluations", description: "Create and edit a member's evaluation cadence and its due date.", kind: "do" },
     ],
   },
   {

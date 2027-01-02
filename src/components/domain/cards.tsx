@@ -10,7 +10,7 @@ import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Markdown } from "@/components/ui/markdown";
-import { PriorityBadge, ToneChip } from "./badges";
+import { ToneChip } from "./badges";
 import { MetaIcon } from "@/components/ui/icon";
 
 export function ResourceCard({ resource, author, favorite, onToggleFavorite }: { resource: Resource; author?: StaffMember | null; favorite: boolean; onToggleFavorite(): void }) {
@@ -53,13 +53,11 @@ export function ResourceCard({ resource, author, favorite, onToggleFavorite }: {
 
 export function AnnouncementCard({ announcement, author, read, onMarkRead, compact, defaultExpanded }: { announcement: Announcement; author?: StaffMember | null; read: boolean; onMarkRead?(): void; compact?: boolean; defaultExpanded?: boolean }) {
   const [expanded, setExpanded] = useState(defaultExpanded ?? false);
-  const urgent = announcement.priority === "urgent";
   return (
-    <article className={cn("card-hover relative overflow-hidden rounded-2xl border bg-surface shadow-card", read ? "border-border" : "border-accent/35 ring-1 ring-accent/15", urgent && !read && "border-red-500/45 ring-red-500/20")}>
-      {!read && <span className={cn("absolute inset-y-0 left-0 w-1", urgent ? "bg-red-500" : "bg-brand")} aria-hidden />}
+    <article className={cn("card-hover relative overflow-hidden rounded-2xl border bg-surface shadow-card", read ? "border-border" : "border-accent/35 ring-1 ring-accent/15")}>
+      {!read && <span className="absolute inset-y-0 left-0 w-1 bg-brand" aria-hidden />}
       <div className={cn("p-5", compact && "p-4")}>
         <div className="flex flex-wrap items-center gap-2">
-          <PriorityBadge priority={announcement.priority} />
           {announcement.pinned && <Badge tone="neutral" size="sm"><Pin className="h-3 w-3" />Pinned</Badge>}
           {!read && <Badge tone="accent" size="sm">New</Badge>}
           <span className="ml-auto text-xs text-subtle" title={formatDate(announcement.createdAt, "long")}>{formatRelative(announcement.createdAt)}</span>
@@ -72,9 +70,9 @@ export function AnnouncementCard({ announcement, author, read, onMarkRead, compa
           <span>{formatDate(announcement.createdAt, "long")}</span>
         </div>
         {expanded ? (
-          <Markdown content={announcement.content} className="mt-3 [&_p]:my-2 [&_p]:text-sm [&_li]:text-sm [&_ul]:my-2" />
+          <Markdown content={announcement.body} className="mt-3 [&_p]:my-2 [&_p]:text-sm [&_li]:text-sm [&_ul]:my-2" />
         ) : (
-          <p className="mt-3 line-clamp-2 text-sm leading-6 text-muted">{announcement.content.replace(/[#*`>\-]/g, "").replace(/\n+/g, " ")}</p>
+          <p className="mt-3 line-clamp-2 text-sm leading-6 text-muted">{announcement.body.replace(/[#*`>\-]/g, "").replace(/\n+/g, " ")}</p>
         )}
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <Button size="xs" variant="ghost" onClick={() => setExpanded((e) => !e)} aria-expanded={expanded}>
