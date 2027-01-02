@@ -32,6 +32,18 @@ function items(payload: unknown, service: string): Record<string, unknown>[] {
   return data.items as Record<string, unknown>[];
 }
 
+/** The backend's calendar days are MM-DD-YYYY on the wire; the FE speaks ISO YYYY-MM-DD internally. */
+function wireDayToIso(value: string): string | null {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value; // already ISO (e.g. if backend defaults ever change)
+  const m = /^(\d{2})-(\d{2})-(\d{4})$/.exec(value);
+  return m ? `${m[3]}-${m[1]}-${m[2]}` : null;
+}
+function isoDayToWire(value: string): string | null {
+  if (/^\d{2}-\d{2}-\d{4}$/.test(value)) return value; // already wire format
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  return m ? `${m[2]}-${m[3]}-${m[1]}` : null;
+}
+
 interface TeamRow { id: string; slug: string; name: string; description: string; color: string | null; leadId: string | null; archivedAt: string | null; createdAt: string; createdBy: string | null }
 interface BulletinRow { id: string; teamId: string; title: string; body: string; pinned: boolean; createdAt: string; createdBy: string | null }
 
@@ -206,7 +218,11 @@ export const apiTeamService: TeamService = {
       body: JSON.stringify({
         staffId: input.staffId,
         ...(input.cadenceDays !== undefined ? { cadenceDays: input.cadenceDays } : {}),
-        ...(input.nextDueAt !== undefined && input.nextDueAt !== null ? { nextDueAt: input.nextDueAt } : {}),
+        ...(() => {
+          if (input.nextDueAt === undefined || input.nextDueAt === null) return {};
+          const wire = isoDayToWire(input.nextDueAt);
+          return wire ? { nextDueAt: wire } : {};
+        })(),
         ...(input.assigneeId !== undefined ? { assigneeId: input.assigneeId } : {}),
       }),
     }), "Evaluation schedules");
@@ -218,7 +234,11 @@ export const apiTeamService: TeamService = {
       body: JSON.stringify({
         id,
         ...(patch.cadenceDays !== undefined ? { cadenceDays: patch.cadenceDays } : {}),
-        ...(patch.nextDueAt !== undefined ? { nextDueAt: patch.nextDueAt } : {}),
+        ...(() => {
+          if (patch.nextDueAt === undefined) return {};
+          const wire = isoDayToWire(patch.nextDueAt);
+          return wire ? { nextDueAt: wire } : {};
+        })(),
         ...(patch.assigneeId !== undefined ? { assigneeId: patch.assigneeId } : {}),
       }),
     }), "Evaluation schedules");
@@ -227,9 +247,13 @@ export const apiTeamService: TeamService = {
 };
 
 function scheduleDto(row: Record<string, unknown>): EvaluationSchedule {
-  const id = str(row.id), staffId = str(row.staffId), nextDueAt = str(row.nextDueAt), createdAt = str(row.createdAt), updatedAt = str(row.updatedAt);
-  if (!id || !staffId || !nextDueAt || !createdAt || !updatedAt) {
+  const id = str(row.id), staffId = str(row.staffId), rawDue = str(row.nextDueAt), createdAt = str(row.createdAt), updatedAt = str(row.updatedAt);
+  if (!id || !staffId || !rawDue || !createdAt || !updatedAt) {
     throw new ApiError(502, "The evaluation-schedules service returned an incomplete schedule.", "invalid_response");
+  }
+  const nextDueAt = wireDayToIso(rawDue);
+  if (!nextDueAt) {
+    throw new ApiError(502, "The evaluation-schedules service returned an unrecognized date.", "invalid_response");
   }
   const cadenceDays = intVal(row.cadenceDays);
   if (cadenceDays === null || cadenceDays < 7 || cadenceDays > 365) {

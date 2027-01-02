@@ -154,29 +154,32 @@ export interface LoginFailure {
 /* ------------------------------------------------------------------ */
 /*  Performance                                                        */
 /* ------------------------------------------------------------------ */
+/** Score values are null until the evaluation is completed (backend sends nulls for scheduled rows). */
 export interface EvaluationScores {
-  moderation: number;
-  communication: number;
-  teamwork: number;
-  activity: number;
-  judgment: number;
+  moderation: number | null;
+  communication: number | null;
+  teamwork: number | null;
+  activity: number | null;
+  judgment: number | null;
 }
 export type EvaluationStatus = "completed" | "scheduled" | "in_progress";
 export interface Evaluation {
   id: string;
   staffId: string;
-  evaluatorId: string;
-  evaluationDate: string;
+  /** The backend nulls attribution for rows created by system flows. */
+  evaluatorId: string | null;
+  /** Null until the evaluation is completed. */
+  evaluationDate: string | null;
   period: string;
   status: EvaluationStatus;
   scores: EvaluationScores;
-  overallScore: number;
+  overallScore: number | null;
   /** Informational only: standing is a separate manual decision, never derived from the score. */
   standing: Standing | null;
   strengths: string[];
   improvements: string[];
   notes: string;
-  nextEvaluationDate: string;
+  nextEvaluationDate: string | null;
   acknowledged: boolean;
   createdAt: string;
   updatedAt: string;

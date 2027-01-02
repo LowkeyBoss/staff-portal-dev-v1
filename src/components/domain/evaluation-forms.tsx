@@ -66,11 +66,12 @@ export function ScheduleEvaluationModal({ open, onClose, staff, initialStaffId, 
   );
 }
 
-const DEFAULT_SCORES: EvaluationScores = { moderation: 8, communication: 8, teamwork: 8, activity: 8, judgment: 8 };
+type ScoreInput = Record<keyof EvaluationScores, number>;
+const DEFAULT_SCORES: ScoreInput = { moderation: 8, communication: 8, teamwork: 8, activity: 8, judgment: 8 };
 
 export function CompleteEvaluationModal({ evaluation, staff, open, onClose, onCompleted }: { evaluation: Evaluation | null; staff: StaffMember | null; open: boolean; onClose(): void; onCompleted(e: Evaluation): void }) {
   const toast = useToast();
-  const [scores, setScores] = useState<EvaluationScores>(DEFAULT_SCORES);
+  const [scores, setScores] = useState<ScoreInput>(DEFAULT_SCORES);
   const [strengths, setStrengths] = useState("");
   const [improvements, setImprovements] = useState("");
   const [notes, setNotes] = useState("");

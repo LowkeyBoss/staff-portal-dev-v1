@@ -36,7 +36,7 @@ export function EvaluationCard({ evaluation, staff, evaluator, onOpen, showStaff
           </span>
         ) : (
           <div className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl text-white shadow-glow" style={{ background: `linear-gradient(135deg, ${m.hex}, var(--brand-from))` }}>
-            <span className="font-display text-xl font-semibold leading-none">{evaluation.overallScore.toFixed(1)}</span>
+            <span className="font-display text-xl font-semibold leading-none">{evaluation.overallScore === null ? "—" : evaluation.overallScore.toFixed(1)}</span>
           </div>
         )}
         <div className="min-w-0 flex-1">
@@ -50,7 +50,7 @@ export function EvaluationCard({ evaluation, staff, evaluator, onOpen, showStaff
             <p className="mt-0.5 text-base font-semibold text-fg">{scheduled ? "Scheduled evaluation" : `${m.label}`}</p>
           )}
           <p className="mt-1 truncate text-[13px] text-muted">
-            {scheduled ? `Scheduled for ${formatDate(evaluation.evaluationDate, "long")}` : `Evaluated ${formatDate(evaluation.evaluationDate, "medium")}`}
+            {scheduled ? `Scheduled for ${formatDate(evaluation.nextEvaluationDate, "long")}` : `Evaluated ${formatDate(evaluation.evaluationDate, "medium")}`}
             {evaluator && ` · by ${evaluator.displayName}`}
           </p>
         </div>
@@ -61,8 +61,8 @@ export function EvaluationCard({ evaluation, staff, evaluator, onOpen, showStaff
           {SCORE_LABELS.slice(0, 4).map(({ key, label }) => (
             <div key={key} className="flex items-center gap-3 text-xs">
               <span className="w-28 shrink-0 truncate text-muted">{label}</span>
-              <ProgressBar value={evaluation.scores[key]} max={10} size="xs" tone={scoreTone(evaluation.scores[key])} className="flex-1" />
-              <span className="w-7 text-right font-semibold tabular-nums text-fg">{evaluation.scores[key].toFixed(1)}</span>
+              <ProgressBar value={evaluation.scores[key] ?? 0} max={10} size="xs" tone={scoreTone(evaluation.scores[key] ?? 0)} className="flex-1" />
+              <span className="w-7 text-right font-semibold tabular-nums text-fg">{evaluation.scores[key]?.toFixed(1) ?? "—"}</span>
             </div>
           ))}
         </div>
@@ -104,7 +104,9 @@ export function EvaluationDetailModal({ evaluation, staff, evaluator, open, onCl
       onClose={onClose}
       size="lg"
       title={`${evaluation.period}${staff ? `: ${staff.displayName}` : ""}`}
-      description={`Evaluated ${formatDate(evaluation.evaluationDate, "long")}${evaluator ? ` by ${evaluator.displayName}` : ""}`}
+      description={evaluation.status === "completed"
+        ? `Evaluated ${formatDate(evaluation.evaluationDate, "long")}${evaluator ? ` by ${evaluator.displayName}` : ""}`
+        : `Scheduled for ${formatDate(evaluation.nextEvaluationDate, "long")}`}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>Close</Button>
@@ -117,18 +119,18 @@ export function EvaluationDetailModal({ evaluation, staff, evaluator, open, onCl
       <div className="grid gap-6 md:grid-cols-[240px_1fr]">
         <div className="flex flex-col items-center rounded-2xl border border-border bg-surface-2/60 p-4 text-center">
           <p className="text-[11px] font-semibold uppercase tracking-wider text-subtle">Overall score</p>
-          <p className="mt-1 font-display text-5xl font-semibold text-fg">{evaluation.overallScore.toFixed(1)}</p>
+          <p className="mt-1 font-display text-5xl font-semibold text-fg">{evaluation.overallScore === null ? "—" : evaluation.overallScore.toFixed(1)}</p>
           <p className="text-sm text-muted">out of 10</p>
           <StandingBadge standing={evaluation.standing} className="mt-3" />
-          <RadarChart size={210} data={SCORE_LABELS.map(({ key, label }) => ({ label: label.split(" ")[0]!, value: evaluation.scores[key] }))} color={m.hex} className="mt-2" />
+          <RadarChart size={210} data={SCORE_LABELS.map(({ key, label }) => ({ label: label.split(" ")[0]!, value: evaluation.scores[key] ?? 0 }))} color={m.hex} className="mt-2" />
         </div>
         <div className="space-y-5">
           <div className="space-y-2.5">
             {SCORE_LABELS.map(({ key, label }) => (
               <div key={key} className="flex items-center gap-3 text-sm">
                 <span className="w-44 shrink-0 text-muted">{label}</span>
-                <ProgressBar value={evaluation.scores[key]} max={10} size="sm" tone={scoreTone(evaluation.scores[key])} className="flex-1" />
-                <span className="w-8 text-right font-semibold tabular-nums text-fg">{evaluation.scores[key].toFixed(1)}</span>
+                <ProgressBar value={evaluation.scores[key] ?? 0} max={10} size="sm" tone={scoreTone(evaluation.scores[key] ?? 0)} className="flex-1" />
+                <span className="w-8 text-right font-semibold tabular-nums text-fg">{evaluation.scores[key]?.toFixed(1) ?? "—"}</span>
               </div>
             ))}
           </div>

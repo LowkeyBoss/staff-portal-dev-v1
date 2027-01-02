@@ -47,7 +47,7 @@ function Analytics() {
   const toast = useToast();
   const { data, loading, error, reload } = useAsync(async () => {
     const [metrics, staff, evaluations] = await Promise.all([analyticsService.getMetrics(), staffService.list(), evaluationService.listAll()]);
-    return { metrics, staff, scheduled: evaluations.filter((e) => e.status !== "completed").sort((a, b) => a.evaluationDate.localeCompare(b.evaluationDate)) };
+    return { metrics, staff, scheduled: evaluations.filter((e) => e.status !== "completed").sort((a, b) => (a.evaluationDate ?? a.nextEvaluationDate ?? "").localeCompare(b.evaluationDate ?? b.nextEvaluationDate ?? "")) };
   }, [], { key: "analytics:metrics" });
 
   if (loading) return <ToolPage title="Analytics & Overview" icon={Gauge}><SkeletonStats count={4} /><div className="grid gap-6 xl:grid-cols-2"><SkeletonCard lines={6} /><SkeletonCard lines={6} /></div></ToolPage>;
@@ -185,7 +185,7 @@ function Analytics() {
                   <li key={e.id} className="flex items-center gap-3 rounded-xl border border-border p-3">
                     {s && <Avatar name={s.displayName} src={s.avatar} size="sm" rank={s.role} />}
                     <span className="min-w-0 flex-1"><span className="block truncate text-sm font-medium text-fg">{s?.displayName ?? "Staff"} · {e.period}</span><span className="block text-xs text-muted">with {data.staff.find((x) => x.id === e.evaluatorId)?.displayName ?? "evaluator"}</span></span>
-                    <span className="shrink-0 text-xs font-medium text-fg">{formatDate(e.evaluationDate, "short")}</span>
+                    <span className="shrink-0 text-xs font-medium text-fg">{formatDate(e.evaluationDate ?? e.nextEvaluationDate, "short")}</span>
                   </li>
                 );
               })}

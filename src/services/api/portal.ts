@@ -175,8 +175,14 @@ export const apiSuggestionService: SuggestionService = {
     return { ...suggestionDto(row), votes: 0, votedByMe: false };
   },
   async setVote(id, voted) {
-    // Idempotent: re-POSTing an existing vote returns the current state.
-    await apiRequest<unknown>(`/suggestions/${encodeURIComponent(id)}/vote`, { method: voted ? "POST" : "DELETE" });
+    // Vote-on is unique-constrained server-side (one vote per staff member):
+    // a duplicate POST answers 409. Tolerate it so a racing double-click stays
+    // idempotent instead of erroring; vote-off is already idempotent server-side.
+    try {
+      await apiRequest<unknown>(`/suggestions/${encodeURIComponent(id)}/vote`, { method: voted ? "POST" : "DELETE" });
+    } catch (error) {
+      if (!(voted && error instanceof ApiError && error.status === 409)) throw error;
+    }
     // The vote endpoints answer 201/200 without the updated row; re-read the list for the caller.
     const list = await apiSuggestionService.list();
     const updated = list.find((s) => s.id === id);

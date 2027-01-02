@@ -332,7 +332,7 @@ export interface RequestService {
 export interface SuggestionService {
   list(): Promise<Suggestion[]>;
   create(input: { title: string; description: string; authorId: string }): Promise<Suggestion>;
-  /** Idempotent: POSTing an existing vote is a no-op server-side; resolves to the current vote state. */
+  /** Vote-on is unique server-side (duplicate ⇒ 409); the transport treats that as a no-op and resolves to the current vote state. */
   setVote(id: string, voted: boolean): Promise<Suggestion>;
   updateStatus(id: string, status: SuggestionStatus, statusNote?: string | null): Promise<Suggestion>;
 }

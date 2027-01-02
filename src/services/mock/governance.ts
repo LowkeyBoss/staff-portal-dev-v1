@@ -269,6 +269,7 @@ export const mockAnalyticsService: AnalyticsService = {
     const last30 = Date.now() - 30 * 86_400_000;
     const last90 = Date.now() - 90 * 86_400_000;
     const completedEvals = s.evaluations.filter((e) => e.status === "completed");
+    const scoresOf = (rows: typeof completedEvals) => rows.map((e) => e.overallScore).filter((n): n is number => typeof n === "number");
     const byRank: Record<string, number> = {};
     for (const m of staff) byRank[m.role] = (byRank[m.role] ?? 0) + 1;
     return {
@@ -285,8 +286,8 @@ export const mockAnalyticsService: AnalyticsService = {
       training: { assignments: s.trainingProgress.length, completed: s.trainingProgress.filter((p) => p.status === "completed").length },
       evaluations: {
         total: s.evaluations.length,
-        completedLast90: completedEvals.filter((e) => new Date(e.evaluationDate).getTime() >= last90).length,
-        averageScore: completedEvals.length ? Math.round(average(completedEvals.map((e) => e.overallScore))) : null,
+        completedLast90: completedEvals.filter((e) => e.evaluationDate !== null && new Date(e.evaluationDate).getTime() >= last90).length,
+        averageScore: scoresOf(completedEvals).length ? Math.round(average(scoresOf(completedEvals))) : null,
       },
       applications: { total: 0, last30: 0, accepted: 0 },
       suggestions: { total: s.suggestions.length, open: s.suggestions.filter((x) => x.status === "open").length, implemented: s.suggestions.filter((x) => x.status === "implemented").length },

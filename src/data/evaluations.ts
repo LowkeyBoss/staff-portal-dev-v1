@@ -18,7 +18,7 @@ interface Seed {
 }
 
 export const overallFromScores = (s: EvaluationScores) =>
-  round1((s.moderation + s.communication + s.teamwork + s.activity + s.judgment) / 5);
+  round1(((s.moderation ?? 0) + (s.communication ?? 0) + (s.teamwork ?? 0) + (s.activity ?? 0) + (s.judgment ?? 0)) / 5);
 
 function build(s: Seed): Evaluation {
   const overallScore = overallFromScores(s.scores);
